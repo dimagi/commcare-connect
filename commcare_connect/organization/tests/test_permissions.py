@@ -5,13 +5,15 @@ from django.utils.decorators import method_decorator
 from django.views import View
 
 from commcare_connect.organization.decorators import (
+    is_user_pm_org_admin,
     org_admin_access_required,
     org_standard_access_required,
     org_view_access_required,
 )
+from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.organization.urls import urlpatterns as org_url_patterns
-from commcare_connect.users.tests.factories import UserFactory
-from commcare_connect.utils.test_utils import check_basic_permissions
+from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory, UserFactory
+from commcare_connect.utils.test_utils import check_basic_permissions, grant_all_org_access
 
 
 class TestAllOrgAccessPermission:
@@ -57,3 +59,31 @@ class TestAllOrgAccessPermission:
     def test_permissions(self, url_name, organization):
         url = reverse(f"organization:{url_name}", args=(organization.slug,))
         check_basic_permissions(UserFactory(), url, "all_org_access", 404)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "program_manager, role, all_org_access, expected",
+    [
+        (True, UserOrganizationMembership.Role.ADMIN, False, True),
+        (True, UserOrganizationMembership.Role.MEMBER, False, False),
+        (True, None, True, True),
+        (False, UserOrganizationMembership.Role.ADMIN, False, False),
+        # ALL_ORG_ACCESS stands in for admin rights, not for the org being a program manager.
+        (False, None, True, False),
+    ],
+)
+def test_is_user_pm_org_admin(program_manager, role, all_org_access, expected):
+    organization = OrganizationFactory(program_manager=program_manager)
+    user = UserFactory()
+    if role:
+        MembershipFactory(user=user, organization=organization, role=role)
+    if all_org_access:
+        user = grant_all_org_access(user)
+
+    assert is_user_pm_org_admin(user=user, organization=organization) is expected
+
+
+@pytest.mark.django_db
+def test_is_user_pm_org_admin_without_org():
+    assert is_user_pm_org_admin(user=grant_all_org_access(UserFactory()), organization=None) is False
