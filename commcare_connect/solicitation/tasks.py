@@ -6,7 +6,12 @@ from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from commcare_connect.solicitation.models import Solicitation, SolicitationInvitation, SolicitationReviewer
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationInvitation,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tasks import send_mail_async
 from config import celery_app
 
@@ -87,3 +92,16 @@ def _take_scheduled_solicitations_live():
     if live_ids:
         logger.info("Took %s scheduled solicitation(s) live", len(live_ids))
     send_solicitation_invite_emails(held_invitation_ids)
+
+
+@celery_app.task()
+def send_application_submitted_email(application_id):
+    """Confirms a submitted application to the person who submitted it."""
+    application = SolicitationApplication.objects.select_related("solicitation", "organization").get(pk=application_id)
+    context = {"application": application, "application_url": build_absolute_uri(None, application.applicant_url)}
+    send_mail_async.delay(
+        subject=f"Application submitted: {application.solicitation.title}",
+        message=render_to_string("solicitation/email/application_submitted.txt", context),
+        recipient_list=[application.submitter_email],
+        html_message=render_to_string("solicitation/email/application_submitted.html", context),
+    )
