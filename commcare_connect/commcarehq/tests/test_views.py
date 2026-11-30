@@ -7,7 +7,7 @@ from django.test import RequestFactory
 from django.utils.html import escape
 
 from commcare_connect.commcarehq.views import (
-    API_KEY_NOT_FOUND_CHOICE,
+    API_KEY_NOT_ALLOWED_CHOICE,
     INVALID_DOMAIN_CHOICE,
     _get_api_key,
     application_options,
@@ -88,7 +88,7 @@ def test_options_for_api_key_when_key_is_not_the_users(api_key, user):
     request = RequestFactory().get("/")
     request.user = user  # not the key's owner
     options = options_for_api_key(request, api_key.hq_server_id, api_key.pk, lambda key: pytest.fail("built options"))
-    assert options == [API_KEY_NOT_FOUND_CHOICE]
+    assert options == [API_KEY_NOT_ALLOWED_CHOICE]
 
 
 def test_options_for_api_key_builds_options_for_the_users_key(api_key):

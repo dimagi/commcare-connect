@@ -25,7 +25,9 @@ from commcare_connect.utils.commcarehq_api import (
 
 logger = logging.getLogger(__name__)
 
-API_KEY_NOT_FOUND_CHOICE = ("", _("API key not found. Select another API key."))
+# The Edit page can show the opportunity's current key though a colleague added it. The selects only ever use
+# the user's own keys, so for any other key they say what to do instead.
+API_KEY_NOT_ALLOWED_CHOICE = ("", _("Select one of your own API keys to load project spaces and apps."))
 INVALID_DOMAIN_CHOICE = ("", _("This isn't a valid project space name. Select another domain."))
 
 
@@ -63,7 +65,7 @@ def options_for_api_key(request, hq_server, api_key_id, build_options):
     """Return `build_options(api_key)` for the user's API key, or a message option when the key isn't theirs."""
     api_key = _get_api_key(request, hq_server, api_key_id)
     if api_key is None:
-        return [API_KEY_NOT_FOUND_CHOICE]
+        return [API_KEY_NOT_ALLOWED_CHOICE]
     return build_options(api_key)
 
 
