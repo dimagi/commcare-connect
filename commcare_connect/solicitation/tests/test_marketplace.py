@@ -464,3 +464,13 @@ def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_u
     form = MarketplaceFilterSet(data={}, queryset=Solicitation.objects.public(), request=request).form
 
     assert list(form.fields["delivery_type"].queryset) == [invited]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "data, count", [({}, 0), ({"type": "rfp"}, 1), ({"type": "rfp", "deadline_range": "next_30_days"}, 2)]
+)
+def test_filter_button_counts_the_filters_applied(client, data, count):
+    listed()
+
+    assert client.get(MARKETPLACE_URL, data).context["filters_applied_count"] == count

@@ -561,6 +561,19 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         # Soonest deadline first.
         return Solicitation.objects.public().select_related(*CARD_RELATED).order_by("application_deadline", "pk")
 
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            filter_form=self.filterset.form,
+            filters_applied_count=self._filters_applied_count(),
+            **kwargs,
+        )
+
+    def _filters_applied_count(self):
+        form = self.filterset.form
+        if not form.is_valid():
+            return 0
+        return sum(1 for value in form.cleaned_data.values() if value)
+
 
 class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
     """One open solicitation's scope, budget and deadline, without its questions or criteria. Private ones are
