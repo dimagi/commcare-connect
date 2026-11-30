@@ -56,6 +56,7 @@ from commcare_connect.solicitation.tables import (
 )
 from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
 from commcare_connect.utils.file import stored_file_response
+from commcare_connect.utils.middleware import is_safe_redirect_url
 from commcare_connect.utils.tables import get_validated_page_size
 from commcare_connect.utils.views import HtmxModalFormMixin
 
@@ -345,7 +346,8 @@ class BaseSolicitationClosureView(
 ):
     """Ends a solicitation with a reason, after which it can't be edited or applied to.
 
-    The form is the modal on the list page.
+    The form is the modal on the page it was opened from: the `next` URL when it is on this host, otherwise the
+    organization's solicitation list.
     """
 
     form_class = SolicitationClosureForm
@@ -354,6 +356,9 @@ class BaseSolicitationClosureView(
     hint = None
 
     def get_success_url(self):
+        next_url = self.request.GET.get("next")
+        if is_safe_redirect_url(self.request, next_url):
+            return next_url
         return reverse("solicitation:list", args=[self.request.org.slug])
 
 

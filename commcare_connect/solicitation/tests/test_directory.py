@@ -66,9 +66,9 @@ class TestSolicitationDirectoryFilterSet:
 @pytest.mark.parametrize(
     "factory_kwargs, url_names",
     [
-        ({"status": Status.DRAFT}, {"details"}),
+        ({"status": Status.DRAFT}, {"details", "cancel"}),
         ({"scheduled": True}, {"invitations"}),
-        ({"status": Status.ACTIVE}, {"details", "invitations"}),
+        ({"status": Status.ACTIVE}, {"details", "invitations", "close", "cancel"}),
         ({"status": Status.CLOSED}, set()),
         ({"status": Status.CANCELLED}, set()),
     ],
@@ -78,7 +78,11 @@ def test_row_actions_link_to_the_solicitations_organization(factory_kwargs, url_
     actions = SolicitationDirectoryTable([solicitation]).rows[0].get_cell("actions")
 
     args = (solicitation.organization.slug, solicitation.solicitation_id)
-    linked = {name for name in ("details", "invitations") if reverse(f"solicitation:{name}", args=args) in actions}
+    linked = {
+        name
+        for name in ("details", "invitations", "close", "cancel")
+        if reverse(f"solicitation:{name}", args=args) in actions
+    }
     assert linked == url_names
 
 

@@ -18,4 +18,26 @@
       <i class="fa-solid fa-envelope" aria-hidden="true"></i>
     </a>
   {% endif %}
+  {% if record.is_open %}
+    <button type="button"
+            class="button-icon"
+            hx-get="{% url 'solicitation:close' record.organization.slug record.solicitation_id %}?next={{ request.get_full_path|urlencode }}"
+            hx-target="#directory-form"
+            aria-label="{% blocktranslate with title=record.title %}Close {{ title }}{% endblocktranslate %}"
+            x-data
+            x-tooltip.raw="{% translate 'Close' %}">
+      <i class="fa-solid fa-lock" aria-hidden="true"></i>
+    </button>
+  {% endif %}
+  {% if record.is_editable %}
+    <button type="button"
+            class="button-icon"
+            hx-get="{% url 'solicitation:cancel' record.organization.slug record.solicitation_id %}?next={{ request.get_full_path|urlencode }}"
+            hx-target="#directory-form"
+            aria-label="{% blocktranslate with title=record.title %}Cancel {{ title }}{% endblocktranslate %}"
+            x-data
+            x-tooltip.raw="{% translate 'Cancel' %}">
+      <i class="fa-solid fa-ban" aria-hidden="true"></i>
+    </button>
+  {% endif %}
 </div>
