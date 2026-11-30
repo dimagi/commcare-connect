@@ -319,16 +319,19 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
                 self.initial["end_date"] = self.instance.end_date
             self.currently_active = self.instance.active
         if self.instance.pk:
-            _first_unit_date, last_unit_date = payment_unit_date_bounds(self.instance)
-            today = now().date()
-            set_date_limits(
-                field=self.fields["end_date"],
-                earliest=max(today, last_unit_date or today),
-                saved=self.instance.end_date,
-            )
-            if last_unit_date:
-                end_help_text = cover_units_help_text(on_or_after=last_unit_date)
-                self.fields["end_date"].help_text = f"{self.fields['end_date'].help_text} {end_help_text}"
+            self._set_end_date_limits()
+
+    def _set_end_date_limits(self):
+        _first_unit_date, last_unit_date = payment_unit_date_bounds(self.instance)
+        today = now().date()
+        set_date_limits(
+            field=self.fields["end_date"],
+            earliest=max(today, last_unit_date or today),
+            saved=self.instance.end_date,
+        )
+        if last_unit_date:
+            end_help_text = cover_units_help_text(on_or_after=last_unit_date)
+            self.fields["end_date"].help_text = f"{self.fields['end_date'].help_text} {end_help_text}"
 
     def add_credential_fields(self, credential_config=None):
         self.fields["enable_credentials"] = forms.BooleanField(
@@ -355,18 +358,27 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         _verify_api_key_access(self, cleaned_data.get("api_key"), _stored_apps(self.instance))
         end_date = cleaned_data.get("end_date")
         if end_date and "end_date" in self.changed_data:
-            if end_date < now().date():
-                self.add_error("end_date", gettext("End date can't be in the past."))
-            elif end_date <= self.instance.start_date:
-                self.add_error("end_date", gettext("End date must be after start date"))
-            else:
-                try:
-                    validate_payment_unit_end_date(self.instance, end_date)
-                except ValidationError as e:
-                    self.add_error(None, e)
-        if cleaned_data.get("users") and self.opportunity.has_ended and (not end_date or end_date < now().date()):
+            self._validate_end_date(end_date)
+        if cleaned_data.get("users") and self._stays_ended(end_date):
             self.add_error("users", gettext("This opportunity has ended. You cannot invite more workers."))
         return cleaned_data
+
+    def _validate_end_date(self, end_date):
+        if end_date < now().date():
+            self.add_error("end_date", gettext("End date can't be in the past."))
+            return
+        if end_date <= self.instance.start_date:
+            self.add_error("end_date", gettext("End date must be after start date"))
+            return
+        try:
+            validate_payment_unit_end_date(self.instance, end_date)
+        except ValidationError as e:
+            self.add_error(None, e)
+
+    def _stays_ended(self, end_date):
+        if not self.opportunity.has_ended:
+            return False
+        return not end_date or end_date < now().date()
 
     def clean_users(self):
         # Overrides the invite form's check for an ended opportunity, which clean() does with the new end date
@@ -1146,20 +1158,23 @@ class OpportunityFinalizeForm(forms.ModelForm):
         return self.current_start_date == today and self.opportunity.has_payable_visits()
 
     def _validate_dates_cover_payment_units(self, start_date, end_date):
-        # A unit's blank date takes the opportunity's, so each date is checked against both of a unit's dates
-        units = self.opportunity.paymentunit_set
         if "start_date" in self.changed_data:
-            if unit := units.filter(start_date__lt=start_date).order_by("start_date").first():
-                message = gettext("Start date can't be after the start date of payment unit %(name)s (%(date)s).")
-                self.add_error("start_date", message % {"name": unit.name, "date": unit.start_date})
-            elif unit := units.filter(end_date__lt=start_date).order_by("end_date").first():
-                message = gettext("Start date can't be after the end date of payment unit %(name)s (%(date)s).")
-                self.add_error("start_date", message % {"name": unit.name, "date": unit.end_date})
+            self._validate_start_date_covers_payment_units(start_date)
         if "end_date" in self.changed_data:
             try:
                 validate_payment_unit_end_date(self.opportunity, end_date)
             except ValidationError as e:
                 self.add_error(None, e)
+
+    def _validate_start_date_covers_payment_units(self, start_date):
+        # A unit's blank date takes the opportunity's, so the start is checked against both of a unit's dates
+        units = self.opportunity.paymentunit_set
+        if unit := units.filter(start_date__lt=start_date).order_by("start_date").first():
+            message = gettext("Start date can't be after the start date of payment unit %(name)s (%(date)s).")
+            self.add_error("start_date", message % {"name": unit.name, "date": unit.start_date})
+        elif unit := units.filter(end_date__lt=start_date).order_by("end_date").first():
+            message = gettext("Start date can't be after the end date of payment unit %(name)s (%(date)s).")
+            self.add_error("start_date", message % {"name": unit.name, "date": unit.end_date})
 
 
 class VisitExportForm(forms.Form):
