@@ -58,6 +58,14 @@ class TestAppAccessErrors:
         assert len(errors) == 2
         assert all(error is not None and not isinstance(error, CommCareHQAccessDenied) for error in errors)
 
+    def test_a_key_with_a_non_ascii_character_is_returned_not_raised(self, key):
+        """httpx can only send ASCII headers, so a key pasted with a zero-width space must not cause a 500."""
+        key.api_key = "secret\u200b"
+        errors = check_api_key_access(key, [app_path("dom", "app1"), app_path("dom", "app2")])
+        assert len(errors) == 2
+        assert all(isinstance(error, CommCareHQAPIException) for error in errors)
+        assert "secret" not in str(errors[0])
+
     def test_a_check_that_outlasts_the_deadline_is_not_access_denied(self, httpx_mock, key, monkeypatch):
         """httpx times each phase separately, so a slow server is cut off by the overall deadline instead."""
         monkeypatch.setattr(commcarehq_api, "HQ_ACCESS_TIMEOUT", 0.1)
@@ -111,6 +119,10 @@ class TestListCalls:
 
     def test_transport_error_raises_hq_exception(self, httpx_mock, fetch):
         httpx_mock.add_exception(httpx.ReadTimeout("timed out"))
+        _assert_hq_failure(fetch)
+
+    def test_a_key_with_a_non_ascii_character_raises_hq_exception(self, key, fetch):
+        key.api_key = "secret\u200b"
         _assert_hq_failure(fetch)
 
     def test_call_that_outlasts_the_deadline_raises_hq_exception(self, httpx_mock, fetch):

@@ -97,6 +97,16 @@ class HQApiKeyCreateForm(forms.ModelForm):
         model = HQApiKey
         fields = ("hq_server", "api_key")
 
+    def clean_api_key(self):
+        # The key is sent in an HTTP header, which can only carry ASCII. A paste can bring along an invisible
+        # character, such as a zero-width space, that would make every request with the key fail.
+        api_key = self.cleaned_data["api_key"]
+        if not api_key.isascii():
+            raise forms.ValidationError(
+                _("The API key has a character that isn't in CommCare HQ API keys. Copy it from HQ again.")
+            )
+        return api_key
+
 
 class OpportunityUserInviteForm(forms.Form):
     def __init__(self, *args, **kwargs):

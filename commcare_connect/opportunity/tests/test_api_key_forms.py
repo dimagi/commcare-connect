@@ -202,6 +202,12 @@ class TestHQApiKeyCreateForm:
         assert form.is_valid(), form.errors
         assert form.cleaned_data["hq_server"] == (server if pinned else other)
 
+    def test_rejects_a_key_with_a_non_ascii_character(self):
+        """A paste can bring an invisible character along, which HTTP headers can't carry."""
+        form = HQApiKeyCreateForm(data={"hq_server": HQServerFactory().id, "api_key": "a-new-api-key\u200b"})
+        assert not form.is_valid()
+        assert "api_key" in form.errors
+
 
 @pytest.mark.parametrize(
     "choices, pending, current_key_id, expected",

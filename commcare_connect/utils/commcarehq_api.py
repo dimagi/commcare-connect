@@ -34,6 +34,9 @@ HQ_LIST_TIMEOUT = 25
 HQ_APP_LIST_TIMEOUT = 25
 # HQ can answer an error with a whole HTML page; keep enough of it to tell what went wrong.
 ERROR_BODY_LIMIT = 500
+# httpx sends headers as ASCII, so a key or email with any other character can't go in the Authorization header.
+# The error names only the character and its position, never the key.
+_NON_ASCII_CREDENTIALS = "the API key or its user's email has a character HTTP headers can't carry"
 # HQ project space names (its legacy_domain_re): letters, digits, "_", "-", "." and ":", so never "/" or "?".
 HQ_DOMAIN_RE = re.compile(r"[\w.:-]+", re.ASCII)
 
@@ -102,14 +105,19 @@ def _fetch_app(api_key, cc_domain, cc_app_id, timeout) -> httpx.Response:
         response.raise_for_status()
     except httpx.HTTPStatusError:
         raise _domain_response_error(response, "Failed to fetch app structure")
-    except httpx.RequestError as e:
+    except (httpx.RequestError, UnicodeEncodeError) as e:
         raise CommCareHQAPIException(f"Failed to fetch app structure: {e}")
     return response
 
 
 @async_to_sync
 async def _check_access(hq_server_url, auth_header, paths):
-    async with httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_ACCESS_TIMEOUT) as client:
+    try:
+        client = httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_ACCESS_TIMEOUT)
+    except UnicodeEncodeError as e:
+        error = CommCareHQAPIException(f"Failed to check access: {_NON_ASCII_CREDENTIALS} ({e})")
+        return [error for _path in paths]
+    async with client:
         return await asyncio.gather(
             *(_check_path(client, hq_server_url, path) for path in paths),
             return_exceptions=True,
@@ -176,6 +184,8 @@ async def _get_within_deadline(hq_server_url, auth_header, path, action, timeout
     # it), OverflowError for a port out of range.
     except (httpx.RequestError, httpx.InvalidURL, OverflowError) as e:
         raise CommCareHQAPIException(f"{action}: {e}")
+    except UnicodeEncodeError as e:
+        raise CommCareHQAPIException(f"{action}: {_NON_ASCII_CREDENTIALS} ({e})")
     except TimeoutError:
         raise CommCareHQAPIException(f"{action}: no answer within {timeout}s")
 
