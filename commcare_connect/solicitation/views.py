@@ -1,6 +1,7 @@
 from functools import cached_property, partial
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -557,12 +558,21 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
     context_object_name = "solicitations"
     paginate_by = 12  # fills whole rows of the 1, 2 and 3 column grid
 
+    invited_tab = False
+
     def get_queryset(self):
+        solicitations = (
+            Solicitation.objects.invited_to(self.request.user) if self.invited_tab else Solicitation.objects.public()
+        )
         # Soonest deadline first.
-        return Solicitation.objects.public().select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+        return solicitations.select_related(*CARD_RELATED).order_by("application_deadline", "pk")
 
     def get_context_data(self, **kwargs):
+        tab_counts = {"public": Solicitation.objects.public().count()}
+        if self.request.user.is_authenticated:
+            tab_counts["invited"] = Solicitation.objects.invited_to(self.request.user).count()
         return super().get_context_data(
+            tab_counts=tab_counts,
             filter_form=self.filterset.form,
             filters_applied_count=self._filters_applied_count(),
             **kwargs,
@@ -573,6 +583,10 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         if not form.is_valid():
             return 0
         return sum(1 for value in form.cleaned_data.values() if value)
+
+
+class InvitedMarketplaceView(LoginRequiredMixin, MarketplaceListView):
+    invited_tab = True
 
 
 class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
