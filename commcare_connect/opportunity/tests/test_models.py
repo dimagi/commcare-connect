@@ -13,6 +13,7 @@ from commcare_connect.opportunity.models import (
     AssignedTask,
     AssignedTaskStatus,
     AudioAttachment,
+    HQApiKey,
     InvoiceStatus,
     Opportunity,
     OpportunityActiveEvent,  # added via pghistory
@@ -24,6 +25,7 @@ from commcare_connect.opportunity.models import (
     UserVisit,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     CompletedModuleFactory,
@@ -1126,6 +1128,39 @@ class TestOpportunityApiKey:
         assert event.pgh_label == "api_key_update"
         assert event.api_key_id == new_key.id
         assert event.pgh_context.metadata["user_email"] == "admin@example.com"
+
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("abcdef1234567890wxyz", "abcd...wxyz"),
+            ("abcdefghijklm", "abcd...jklm"),
+            ("abc12345", "****"),
+            ("", "****"),
+        ],
+    )
+    def test_masked_never_shows_a_short_key_in_full(self, value, expected):
+        assert HQApiKey(api_key=value).masked == expected
+
+
+@pytest.mark.parametrize(
+    "hours, minutes, expected",
+    [
+        ("2", None, (2, 120)),  # legacy form, hours only
+        ("1", "10", (1, 10)),
+        (None, "90", (2, 90)),  # hours rounded up for older apps
+        ("1", "150", (3, 150)),  # minutes win when the two disagree
+        ("3", "", (3, 180)),  # blank minutes treated as missing
+        (None, None, (None, None)),
+    ],
+)
+def test_resolve_time_estimate(hours, minutes, expected):
+    assert resolve_time_estimate(hours, minutes, "module_1") == expected
+
+
+@pytest.mark.parametrize("hours, warns", [("3", False), ("1", True)])
+def test_resolve_time_estimate_warns_on_mismatch(caplog, hours, warns):
+    resolve_time_estimate(hours, "150", "module_1")
+    assert ("module_1" in caplog.text) == warns
 
 
 @pytest.mark.django_db

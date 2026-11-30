@@ -45,6 +45,7 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tasks import (
     download_inaccessibility_request_attachments,
     download_user_visit_attachments,
@@ -70,19 +71,28 @@ def is_a_uuid(value):
         return False
 
 
-def process_xform(xform: XForm, hq_server: HQServer):
-    """Process a form received from CommCare HQ."""
+def process_xform(xform: XForm, hq_server: HQServer) -> str | None:
+    """Process a form received from CommCare HQ.
+
+    Returns the type of app the form was processed for ("deliver" or "learn"), or None if no active
+    opportunity uses the app.
+    """
     user = get_user(xform)
+    app_type = None
 
     opportunity = get_opportunity(xform.domain, hq_server, deliver_app_id=xform.app_id)
     if opportunity:
         app = opportunity.deliver_app
         process_deliver_form(user, xform, app, opportunity)
+        app_type = "deliver"
 
     opportunity = get_opportunity(xform.domain, hq_server, learn_app_id=xform.app_id)
     if opportunity:
         app = opportunity.learn_app
         process_learn_form(user, xform, app, opportunity)
+        app_type = "learn"
+
+    return app_type
 
 
 def process_learn_form(user, xform: XForm, app: CommCareApp, opportunity: Opportunity):
@@ -104,13 +114,24 @@ def _get_matching_blocks(jsonpath, xform):
 
 
 def get_or_create_learn_module(app, module_data):
+    slug = module_data["@id"]
+    # Resolve estimates only for a new module, so a mismatch warning isn't logged on every submission.
+    module = LearnModule.objects.filter(app=app, slug=slug).first()
+    if module:
+        return module
+    hours, minutes = resolve_time_estimate(
+        module_data.get("time_estimate"), module_data.get("time_estimate_minutes"), slug
+    )
+    if hours is None:
+        raise ProcessingError(f"Learn module {slug} has no time estimate")
     module, _ = LearnModule.objects.get_or_create(
         app=app,
-        slug=module_data["@id"],
+        slug=slug,
         defaults=dict(
             name=module_data["name"],
             description=module_data["description"],
-            time_estimate=module_data["time_estimate"],
+            time_estimate=hours,
+            time_estimate_minutes=minutes,
         ),
     )
     return module
