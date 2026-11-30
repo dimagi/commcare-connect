@@ -3,7 +3,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.functions import Now
+from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, Now
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
@@ -33,6 +34,18 @@ class SolicitationQuerySet(models.QuerySet):
     def editable(self):
         """Drafts and open solicitations; closed and cancelled ones are finished."""
         return self.filter(status=Solicitation.Status.DRAFT) | self.open()
+
+    def visible_to(self, user):
+        """Public solicitations, and private ones that ``user``'s organization posted or was invited to."""
+        if not user.is_authenticated:
+            return self.filter(public=True)
+        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user)
+        posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
+        return self.filter(Q(public=True) | Q(Exists(invited)) | Q(Exists(posted)))
+
+
+# An open solicitation with fewer days than this left before its deadline is closing soon.
+CLOSES_SOON_DAYS = 14
 
 
 class Solicitation(BaseModel):
@@ -92,6 +105,21 @@ class Solicitation(BaseModel):
     @property
     def is_open(self):
         return self.effective_status == self.Status.ACTIVE
+
+    @property
+    def closes_soon(self):
+        """Open, with fewer than CLOSES_SOON_DAYS whole days left."""
+        return self.is_open and self.days_until_deadline < CLOSES_SOON_DAYS
+
+    @property
+    def days_until_deadline(self):
+        """Whole days left before the deadline; 0 on its last day."""
+        return (self.application_deadline - now()).days
+
+    @property
+    def apply_label(self):
+        """What the button that starts an application says."""
+        return _("Express interest") if self.type == self.Type.EOI else _("Submit proposal")
 
     @property
     def is_editable(self):
@@ -163,8 +191,45 @@ class SolicitationInvitation(BaseModel):
         constraints = [models.UniqueConstraint(fields=["solicitation", "organization"], name="one_invitation_per_org")]
 
 
+class SolicitationApplicationQuerySet(models.QuerySet):
+    def newest_first(self):
+        """Most recently submitted first; pk breaks ties so rows don't move between pages."""
+        return self.order_by(F("submitted_date").desc(nulls_last=True), "pk")
+
+    def responses(self):
+        return self.exclude(status__in=SolicitationApplication.NON_RESPONSE_STATUSES)
+
+    def with_review_summary(self):
+        """Annotates each application from its submitted reviews and its solicitation's reviewers.
+
+        average_score and the <recommendation>_count fields use every submitted review. reviewer_count is the
+        number of reviewers on the application's solicitation, and reviewed_count only counts reviews by them, so
+        the two measure progress against the current reviewers.
+        """
+        # Observers don't score, so only reviewers count towards review progress.
+        reviewers = SolicitationReviewer.objects.filter(
+            solicitation=OuterRef("solicitation"), role=SolicitationReviewer.Role.REVIEWER
+        )
+        reviewer_count = reviewers.values("solicitation").annotate(count=Count("pk")).values("count")
+        submitted = Q(reviews__submitted_date__isnull=False)
+        recommendation_counts = {
+            f"{recommendation}_count": Count("reviews", filter=submitted & Q(reviews__recommendation=recommendation))
+            for recommendation in SolicitationApplicationReview.Recommendation
+        }
+        return self.annotate(
+            average_score=Avg("reviews__overall_score", filter=submitted),
+            reviewer_count=Coalesce(Subquery(reviewer_count), 0),
+            reviewed_count=Count(
+                "reviews", filter=submitted & Q(reviews__reviewer_id__in=reviewers.values("user_id"))
+            ),
+            **recommendation_counts,
+        )
+
+
 class SolicitationApplication(BaseModel):
     """One submission from an organization in response to a solicitation."""
+
+    objects = SolicitationApplicationQuerySet.as_manager()
 
     class Status(models.TextChoices):
         DRAFT = "draft", _("Draft")
@@ -173,6 +238,9 @@ class SolicitationApplication(BaseModel):
         AWARDED = "awarded", _("Awarded")
         REJECTED = "rejected", _("Rejected")
         WITHDRAWN = "withdrawn", _("Withdrawn")
+
+    # Drafts haven't been sent yet and withdrawn applications were taken back, so neither is a response.
+    NON_RESPONSE_STATUSES = (Status.DRAFT, Status.WITHDRAWN)
 
     application_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="applications")
