@@ -20,11 +20,13 @@ from commcare_connect.utils.commcarehq_api import (
     CommCareHQAPIException,
     get_applications_for_user_by_domain,
     get_domains_for_user,
+    is_valid_hq_domain_name,
 )
 
 logger = logging.getLogger(__name__)
 
 API_KEY_NOT_FOUND_CHOICE = ("", _("API key not found. Select another API key."))
+INVALID_DOMAIN_CHOICE = ("", _("This isn't a valid project space name. Select another domain."))
 
 
 # used for loading domain dropdown
@@ -48,6 +50,9 @@ def get_application(request):
     domain = request.GET.get("learn_app_domain") or request.GET.get("deliver_app_domain")
     if not hq_server or not api_key_id or not domain:
         return _render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
+    # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
+    if not is_valid_hq_domain_name(domain):
+        return _render_options([INVALID_DOMAIN_CHOICE])
 
     return _render_options(
         options_for_api_key(request, hq_server, api_key_id, lambda api_key: application_options(api_key, domain))

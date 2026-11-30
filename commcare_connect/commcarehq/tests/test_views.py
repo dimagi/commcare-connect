@@ -4,12 +4,15 @@ from unittest.mock import patch
 
 import pytest
 from django.test import RequestFactory
+from django.utils.html import escape
 
 from commcare_connect.commcarehq.views import (
     API_KEY_NOT_FOUND_CHOICE,
+    INVALID_DOMAIN_CHOICE,
     _get_api_key,
     application_options,
     domain_options,
+    get_application,
     options_for_api_key,
 )
 from commcare_connect.opportunity.tests.factories import HQApiKeyFactory, OpportunityFactory
@@ -117,3 +120,15 @@ def test_get_api_key_returns_the_users_key(api_key):
     request = RequestFactory().get("/")
     request.user = api_key.user
     assert _get_api_key(request, api_key.hq_server_id, api_key.pk) == api_key
+
+
+@pytest.mark.parametrize("domain", ["../../oauth", "dom/x", "dom#frag", "dom?x=1", ".."])
+def test_app_select_does_not_send_a_domain_that_is_not_a_project_space_to_hq(api_key, domain):
+    request = RequestFactory().get(
+        "/", {"hq_server": api_key.hq_server_id, "api_key": api_key.pk, "learn_app_domain": domain}
+    )
+    request.user = api_key.user
+    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain") as get_apps:
+        response = get_application(request)
+    get_apps.assert_not_called()
+    assert escape(str(INVALID_DOMAIN_CHOICE[1])) in response.content.decode()
