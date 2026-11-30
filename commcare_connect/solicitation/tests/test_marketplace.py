@@ -20,7 +20,6 @@ from commcare_connect.solicitation.tests.factories import (
     SolicitationInvitationFactory,
     SolicitationQuestionFactory,
 )
-from commcare_connect.solicitation.tests.test_solicitation_statuses import DEADLINE_CASES
 from commcare_connect.users.tests.factories import OrganizationFactory
 
 pytestmark = pytest.mark.django_db
@@ -52,11 +51,11 @@ def custom_range(from_days, to_days):
 
 
 @pytest.mark.parametrize("public", [True, False])
-@pytest.mark.parametrize("status, deadline_offset, expected_status", DEADLINE_CASES)
-def test_public_means_public_and_open(public, status, deadline_offset, expected_status):
-    solicitation = SolicitationFactory(public=public, status=status, application_deadline=now() + deadline_offset)
+@pytest.mark.parametrize("status", Solicitation.Status)
+def test_public_means_public_and_open(public, status):
+    solicitation = SolicitationFactory(public=public, status=status, go_live_date=now())
 
-    expected = public and expected_status == Solicitation.Status.ACTIVE
+    expected = public and status == Solicitation.Status.ACTIVE
     assert Solicitation.objects.public().filter(pk=solicitation.pk).exists() is expected
 
 
@@ -64,7 +63,7 @@ def test_public_means_public_and_open(public, status, deadline_offset, expected_
 def test_logged_out_visitor_sees_only_public_solicitations(client):
     listed(title="Open public RFP")
     SolicitationFactory(status=Solicitation.Status.ACTIVE, public=False, title="Private RFP")
-    listed(title="Expired RFP", deadline_passed=True)
+    SolicitationFactory(status=Solicitation.Status.CLOSED, public=True, title="Closed RFP")
     SolicitationFactory(public=True, title="Draft RFP")
 
     response = client.get(MARKETPLACE_URL)
@@ -176,12 +175,14 @@ def test_custom_deadline_range_takes_in_the_whole_of_both_days(deadline):
 
 
 def test_choices_come_only_from_listed_solicitations():
-    shown, private, expired, draft = DeliveryTypeFactory.create_batch(4)
+    shown, private, closed, draft = DeliveryTypeFactory.create_batch(4)
     listed(country=Country.objects.get(code="KEN"), delivery_type=shown)
     SolicitationFactory(
         status=Solicitation.Status.ACTIVE, public=False, country=Country.objects.get(code="UGA"), delivery_type=private
     )
-    listed(deadline_passed=True, country=Country.objects.get(code="NGA"), delivery_type=expired)
+    SolicitationFactory(
+        status=Solicitation.Status.CLOSED, public=True, country=Country.objects.get(code="NGA"), delivery_type=closed
+    )
     SolicitationFactory(public=True, country=Country.objects.get(code="MWI"), delivery_type=draft)
 
     form = marketplace_filter({}).form
@@ -402,8 +403,6 @@ NOT_OPEN = [
     pytest.param({"status": Solicitation.Status.DRAFT}, id="draft"),
     pytest.param({"status": Solicitation.Status.CLOSED}, id="closed"),
     pytest.param({"status": Solicitation.Status.CANCELLED}, id="cancelled"),
-    # Before the hourly sweep moves it to closed.
-    pytest.param({"status": Solicitation.Status.ACTIVE, "deadline_passed": True}, id="past its deadline"),
 ]
 
 

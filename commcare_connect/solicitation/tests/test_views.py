@@ -56,22 +56,18 @@ def test_queryset_counts(rf, program_manager_org):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "status, deadline_passed, items",
+    "status, items",
     [
-        (Solicitation.Status.DRAFT, False, ["Manage Review Team", "Cancel"]),
-        (Solicitation.Status.ACTIVE, False, ["Manage Review Team", "Close", "Cancel"]),
-        # Past its deadline but not yet closed by update_solicitation_statuses.
-        (Solicitation.Status.ACTIVE, True, ["Manage Review Team"]),
-        (Solicitation.Status.CLOSED, False, ["Manage Review Team"]),
-        (Solicitation.Status.CANCELLED, False, []),
+        (Solicitation.Status.DRAFT, ["Manage Review Team", "Cancel"]),
+        (Solicitation.Status.ACTIVE, ["Manage Review Team", "Close", "Cancel"]),
+        (Solicitation.Status.CLOSED, ["Manage Review Team"]),
+        (Solicitation.Status.CANCELLED, []),
     ],
 )
-def test_row_menu(rf, program_manager_org, status, deadline_passed, items):
+def test_row_menu(rf, program_manager_org, status, items):
     request = rf.get("/")
     request.org = program_manager_org
-    solicitation = SolicitationFactory(
-        organization=program_manager_org, status=status, deadline_passed=deadline_passed
-    )
+    solicitation = SolicitationFactory(organization=program_manager_org, status=status)
     table = SolicitationTable([solicitation])
     table.request = request
 
@@ -274,22 +270,10 @@ class TestSolicitationSteps:
         assert list(solicitation.questions.all()) == [question]
 
     @pytest.mark.parametrize("step", STEPS)
-    @pytest.mark.parametrize(
-        "status, deadline_passed",
-        [
-            (Solicitation.Status.CLOSED, False),
-            (Solicitation.Status.CANCELLED, False),
-            # Past its deadline but not yet closed by update_solicitation_statuses.
-            (Solicitation.Status.ACTIVE, True),
-        ],
-    )
+    @pytest.mark.parametrize("status", [Solicitation.Status.CLOSED, Solicitation.Status.CANCELLED])
     @pytest.mark.parametrize("method", ["get", "post"])
-    def test_finished_solicitations_are_not_editable(
-        self, pm_client, program_manager_org, status, deadline_passed, method, step
-    ):
-        solicitation = SolicitationFactory(
-            organization=program_manager_org, status=status, deadline_passed=deadline_passed
-        )
+    def test_finished_solicitations_are_not_editable(self, pm_client, program_manager_org, status, method, step):
+        solicitation = SolicitationFactory(organization=program_manager_org, status=status)
 
         assert getattr(pm_client, method)(step_url(step, solicitation)).status_code == HTTPStatus.NOT_FOUND
 
@@ -331,8 +315,6 @@ class TestSolicitationSteps:
                 {"status": Solicitation.Status.ACTIVE, "public": True},
                 {"details", "cancel", "invitations", "close", "reviewers"},
             ),
-            # Past its deadline but not yet closed by update_solicitation_statuses.
-            ({"status": Solicitation.Status.ACTIVE, "deadline_passed": True}, {"reviewers"}),
             ({"status": Solicitation.Status.CLOSED}, {"reviewers"}),
             ({"status": Solicitation.Status.CANCELLED}, set()),
             # Not editable until its review page moves it back to draft, but organizations can already be invited.
@@ -383,8 +365,6 @@ class TestSolicitationUnschedule:
         [
             ({"status": Solicitation.Status.DRAFT}, True),
             ({"status": Solicitation.Status.ACTIVE}, True),
-            # Its go-live date has passed, so it's live even before update_solicitation_statuses runs.
-            ({"scheduled": True, "go_live_date": now() - timedelta(hours=1)}, True),
             ({"scheduled": True}, False),
         ],
     )
@@ -414,15 +394,13 @@ ACTIONS = {"close": Solicitation.Status.CLOSED, "cancel": Solicitation.Status.CA
 @pytest.mark.parametrize("action", ACTIONS)
 class TestSolicitationClosure:
     @pytest.mark.parametrize(
-        "status, deadline_passed, allowed_actions",
+        "status, allowed_actions",
         [
             # A draft was never open to applications, so it can only be cancelled.
-            (Solicitation.Status.DRAFT, False, {"cancel"}),
-            (Solicitation.Status.ACTIVE, False, {"close", "cancel"}),
-            # Past its deadline but not yet closed by update_solicitation_statuses.
-            (Solicitation.Status.ACTIVE, True, set()),
-            (Solicitation.Status.CLOSED, False, set()),
-            (Solicitation.Status.CANCELLED, False, set()),
+            (Solicitation.Status.DRAFT, {"cancel"}),
+            (Solicitation.Status.ACTIVE, {"close", "cancel"}),
+            (Solicitation.Status.CLOSED, set()),
+            (Solicitation.Status.CANCELLED, set()),
         ],
     )
     def test_transitions(
@@ -432,12 +410,9 @@ class TestSolicitationClosure:
         program_manager_org_user_admin,
         action,
         status,
-        deadline_passed,
         allowed_actions,
     ):
-        solicitation = SolicitationFactory(
-            organization=program_manager_org, status=status, deadline_passed=deadline_passed
-        )
+        solicitation = SolicitationFactory(organization=program_manager_org, status=status)
 
         response = pm_client.post(
             step_url(action, solicitation), {"closure_reason": "Funding withdrawn"}, HTTP_HX_REQUEST="true"
@@ -728,28 +703,24 @@ class TestSolicitationParticipants:
         assert type(other).objects.filter(pk=other.pk).exists()
 
     @pytest.mark.parametrize(
-        "page, status, own_org, deadline_passed, found",
+        "page, status, own_org, found",
         [
             # Organizations are invited only while the solicitation is open.
-            ("invitations", Solicitation.Status.DRAFT, True, False, False),
-            ("invitations", Solicitation.Status.CLOSED, True, False, False),
-            ("invitations", Solicitation.Status.CANCELLED, True, False, False),
-            ("invitations", Solicitation.Status.ACTIVE, False, False, False),
-            # Past its deadline but not yet closed by update_solicitation_statuses.
-            ("invitations", Solicitation.Status.ACTIVE, True, True, False),
+            ("invitations", Solicitation.Status.DRAFT, True, False),
+            ("invitations", Solicitation.Status.CLOSED, True, False),
+            ("invitations", Solicitation.Status.CANCELLED, True, False),
+            ("invitations", Solicitation.Status.ACTIVE, False, False),
             # Reviewers are managed until the solicitation is cancelled.
-            ("reviewers", Solicitation.Status.DRAFT, True, False, True),
-            ("reviewers", Solicitation.Status.ACTIVE, True, True, True),
-            ("reviewers", Solicitation.Status.CLOSED, True, False, True),
-            ("reviewers", Solicitation.Status.CANCELLED, True, False, False),
-            ("reviewers", Solicitation.Status.ACTIVE, False, False, False),
+            ("reviewers", Solicitation.Status.DRAFT, True, True),
+            ("reviewers", Solicitation.Status.ACTIVE, True, True),
+            ("reviewers", Solicitation.Status.CLOSED, True, True),
+            ("reviewers", Solicitation.Status.CANCELLED, True, False),
+            ("reviewers", Solicitation.Status.ACTIVE, False, False),
         ],
     )
-    def test_only_own_manageable_solicitations(
-        self, pm_client, program_manager_org, page, status, own_org, deadline_passed, found
-    ):
+    def test_only_own_manageable_solicitations(self, pm_client, program_manager_org, page, status, own_org, found):
         organization = program_manager_org if own_org else OrganizationFactory()
-        solicitation = SolicitationFactory(organization=organization, status=status, deadline_passed=deadline_passed)
+        solicitation = SolicitationFactory(organization=organization, status=status)
         participant = PARTICIPANT_FACTORIES[page](solicitation=solicitation)
         # Always the PM's own org slug, so another org's solicitation is reached through this org's URLs.
         url_args = (program_manager_org.slug, solicitation.solicitation_id)

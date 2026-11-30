@@ -1,7 +1,6 @@
 """RFPs and EOIs in every state the marketplace and the program manager's list tell apart: public and open (across
 countries, delivery types and deadlines), private with an invited organization, a draft, a public one scheduled to go
-live that the marketplace doesn't show yet, one past its deadline that the hourly task hasn't closed yet, and one it
-has closed."""
+live that the marketplace doesn't show yet, and one the hourly task has closed."""
 
 from django.urls import reverse
 
@@ -19,9 +18,6 @@ PUBLISHED_DAYS_AGO = 10
 # Closed by the hourly task: published long ago, with a deadline that passed weeks ago.
 CLOSED_PUBLISHED_DAYS_AGO = 40
 CLOSED_DEADLINE_DAYS_AGO = 20
-# Past its deadline, but built after the task ran, so still active until it next runs.
-EXPIRED_PUBLISHED_DAYS_AGO = 30
-EXPIRED_DEADLINE_DAYS_AGO = 2
 
 # (title, type, country, delivery type, days until the deadline). The first two are the small build: both types,
 # two countries and two delivery types. The rest spread the deadlines over the next six months and fill more than
@@ -51,7 +47,6 @@ def build(sim, *, small):
     public = PUBLIC[:2] if small else PUBLIC
     # Worked out from the real now, before sim.at moves the clock.
     closed_deadline = _common.days_ago(CLOSED_DEADLINE_DAYS_AGO)
-    expired_deadline = _common.days_ago(EXPIRED_DEADLINE_DAYS_AGO)
     open_deadline = _common.days_ahead(30)
     go_live = _common.days_ahead(7)
     public_deadlines = [_common.days_ahead(days) for *_, days in public]
@@ -59,10 +54,6 @@ def build(sim, *, small):
     with sim.at(_common.days_ago(CLOSED_PUBLISHED_DAYS_AGO)):
         sim.solicitation(pm_org, SolicitationSpec(title="Closed: malaria mapping", deadline=closed_deadline))
     sim.close_expired_solicitations()
-    with sim.at(_common.days_ago(EXPIRED_PUBLISHED_DAYS_AGO)):
-        sim.solicitation(
-            pm_org, SolicitationSpec(title="Expired: nutrition survey", type=EOI, deadline=expired_deadline)
-        )
     with sim.at(_common.days_ago(PUBLISHED_DAYS_AGO)):
         for index, ((title, kind, country, delivery_type, _days), deadline) in enumerate(
             zip(public, public_deadlines, strict=True)

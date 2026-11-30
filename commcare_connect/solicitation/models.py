@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
-from django.db.models.functions import Coalesce, Now
+from django.db.models.functions import Coalesce
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
@@ -15,35 +15,12 @@ from commcare_connect.utils.db import BaseModel
 
 
 class SolicitationQuerySet(models.QuerySet):
-    """A solicitation goes live at its go-live date and closes at its deadline even before the sweep task updates
-    its stored status, so check openness through open() / Solicitation.is_open, never by comparing status directly."""
-
-    def _live(self):
-        return self.filter(
-            Q(status=Solicitation.Status.ACTIVE) | Q(status=Solicitation.Status.SCHEDULED, go_live_date__lte=Now())
-        )
-
-    def open(self):
-        return self._live().filter(application_deadline__gt=Now())
-
-    def expired(self):
-        return self._live().filter(application_deadline__lte=Now())
-
-    def scheduled(self):
-        """Scheduled solicitations that haven't gone live yet."""
-        return self.filter(status=Solicitation.Status.SCHEDULED, go_live_date__gt=Now())
-
-    def invitable(self):
-        """Organizations can be invited from when a solicitation is scheduled or published until its deadline."""
-        return self.open() | self.scheduled()
+    """The stored status is the source of truth: update_solicitation_statuses takes solicitations live at their
+    go-live date and closes them at their deadline, so either can lag by up to an hour."""
 
     def public(self):
         """Public and still open for applications: what the marketplace shows to everyone."""
-        return self.open().filter(public=True)
-
-    def editable(self):
-        """Drafts and open solicitations; closed and cancelled ones are finished."""
-        return self.filter(status=Solicitation.Status.DRAFT) | self.open()
+        return self.filter(status=Solicitation.Status.ACTIVE, public=True)
 
     def visible_to(self, user):
         """Public solicitations, and private ones that ``user``'s organization posted or was invited to."""
@@ -77,7 +54,7 @@ class Solicitation(BaseModel):
     solicitation_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     title = models.CharField(max_length=255)
     type = models.CharField(max_length=10, choices=Type.choices)
-    # Updated by the hourly task after go_live_date or application_deadline passes, so read effective_status instead.
+    # Updated by the hourly task after go_live_date or application_deadline passes.
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     public = models.BooleanField(default=False)
 
@@ -118,22 +95,13 @@ class Solicitation(BaseModel):
         return self.title
 
     @property
-    def effective_status(self):
-        status = self.Status(self.status)
-        if status == self.Status.SCHEDULED and self.go_live_date <= now():
-            status = self.Status.ACTIVE
-        if status == self.Status.ACTIVE and self.application_deadline <= now():
-            return self.Status.CLOSED
-        return status
-
-    @property
     def is_open(self):
-        return self.effective_status == self.Status.ACTIVE
+        return self.status == self.Status.ACTIVE
 
     @property
     def is_scheduled(self):
-        """Scheduled and not yet live: hidden from other organizations, and back to draft is still possible."""
-        return self.effective_status == self.Status.SCHEDULED
+        """Not live yet: hidden from other organizations, and back to draft is still possible."""
+        return self.status == self.Status.SCHEDULED
 
     @property
     def is_invitable(self):
@@ -142,7 +110,7 @@ class Solicitation(BaseModel):
 
     @property
     def is_publishable(self):
-        """Not live yet, so the PM still decides when it goes live: a draft, or scheduled before its go-live date."""
+        """Not live yet, so the PM still decides when it goes live: a draft or a scheduled solicitation."""
         return self.status == self.Status.DRAFT or self.is_scheduled
 
     @property
@@ -152,8 +120,8 @@ class Solicitation(BaseModel):
 
     @property
     def days_until_deadline(self):
-        """Whole days left before the deadline; 0 on its last day."""
-        return (self.application_deadline - now()).days
+        """Whole days left before the deadline; 0 on its last day, and until the sweep task closes it."""
+        return max((self.application_deadline - now()).days, 0)
 
     @property
     def apply_label(self):

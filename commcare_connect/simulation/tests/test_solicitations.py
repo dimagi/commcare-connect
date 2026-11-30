@@ -38,7 +38,7 @@ def test_solicitation_is_published_with_criteria_and_questions(sim, pm_org, user
 
     solicitation = sim.solicitation(pm_org, spec)
 
-    assert Solicitation.objects.open().filter(pk=solicitation.pk).exists()
+    assert solicitation.status == Solicitation.Status.ACTIVE
     assert (solicitation.type, solicitation.public, solicitation.country_id) == (Solicitation.Type.EOI, True, "KEN")
     assert solicitation.delivery_type.name == "Malaria"
     assert (solicitation.organization, solicitation.created_by) == (pm_org, user.email)
@@ -53,7 +53,6 @@ def test_unpublished_solicitation_stays_a_draft(sim, pm_org):
 
     assert solicitation.status == Solicitation.Status.DRAFT
     assert not solicitation.public
-    assert not Solicitation.objects.open().exists()
 
 
 def test_solicitation_is_scheduled_to_go_live(sim, pm_org):
@@ -64,7 +63,6 @@ def test_solicitation_is_scheduled_to_go_live(sim, pm_org):
     )
 
     assert (solicitation.status, solicitation.go_live_date) == (Solicitation.Status.SCHEDULED, go_live)
-    assert not Solicitation.objects.open().exists()
 
 
 def test_solicitation_built_in_the_past_has_expired_by_now(sim, pm_org):
@@ -74,7 +72,7 @@ def test_solicitation_built_in_the_past_has_expired_by_now(sim, pm_org):
         solicitation = sim.solicitation(pm_org, SolicitationSpec(title="Expired", deadline=deadline))
 
     assert solicitation.status == Solicitation.Status.ACTIVE
-    assert Solicitation.objects.expired().filter(pk=solicitation.pk).exists()
+    assert solicitation.application_deadline < now()
 
 
 def test_refused_publish_creates_nothing(sim, pm_org):

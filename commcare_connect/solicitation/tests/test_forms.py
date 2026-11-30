@@ -139,7 +139,6 @@ def test_publish_form_go_live_date(schedule, go_live_days, valid):
         ({}, 90),
         # Live already, so there's nothing left to publish.
         ({"status": Solicitation.Status.ACTIVE}, 100),
-        ({"scheduled": True, "go_live_date": now() - timedelta(hours=1)}, 100),
     ],
 )
 def test_publish_form_rejects_what_cant_be_published(factory_kwargs, weight):

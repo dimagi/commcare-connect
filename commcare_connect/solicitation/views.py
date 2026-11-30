@@ -129,7 +129,9 @@ class EditableSolicitationMixin(WaffleSwitchMixin):
     slug_url_kwarg = "solicitation_id"
 
     def get_queryset(self):
-        return Solicitation.objects.editable().filter(organization=self.request.org)
+        return Solicitation.objects.filter(
+            organization=self.request.org, status__in=[Solicitation.Status.DRAFT, Solicitation.Status.ACTIVE]
+        )
 
 
 class SolicitationStatusChangeMixin:
@@ -242,7 +244,10 @@ class SolicitationPublishView(SolicitationStepMixin, UpdateView):
 
     def get_queryset(self):
         return (
-            (super().get_queryset() | Solicitation.objects.scheduled().filter(organization=self.request.org))
+            (
+                super().get_queryset()
+                | Solicitation.objects.filter(organization=self.request.org, status=Solicitation.Status.SCHEDULED)
+            )
             .select_related("currency", "country", "delivery_type", "program")
             .prefetch_related(
                 Prefetch("criteria", queryset=SolicitationEvaluationCriterion.objects.order_by("pk")),
@@ -288,7 +293,7 @@ class SolicitationUnscheduleView(
     success_message = _("Solicitation moved back to draft.")
 
     def get_queryset(self):
-        return Solicitation.objects.scheduled().filter(organization=self.request.org)
+        return Solicitation.objects.filter(organization=self.request.org, status=Solicitation.Status.SCHEDULED)
 
     def form_valid(self, form):
         # Locked so the hourly task can't take it live between loading it and saving the draft.
@@ -326,7 +331,7 @@ class SolicitationCloseView(BaseSolicitationClosureView):
 
     def get_queryset(self):
         # A draft was never open to applications, so there is nothing to close.
-        return super().get_queryset().open()
+        return super().get_queryset().filter(status=Solicitation.Status.ACTIVE)
 
 
 class SolicitationCancelView(BaseSolicitationClosureView):
@@ -424,7 +429,8 @@ class SolicitationParticipantsDeleteView(SolicitationParticipantsMixin, FormView
 class InvitationsMixin(SolicitationParticipantsMixin):
     url_name = "invitations"
     participant_model = SolicitationInvitation
-    solicitations = Solicitation.objects.invitable()
+    # Organizations can be invited from when a solicitation is scheduled or published until it closes.
+    solicitations = Solicitation.objects.filter(status__in=[Solicitation.Status.SCHEDULED, Solicitation.Status.ACTIVE])
 
 
 class SolicitationInvitationsView(InvitationsMixin, SolicitationParticipantsView):
@@ -568,7 +574,7 @@ class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
 
     def get_queryset(self):
         return (
-            Solicitation.objects.open()
+            Solicitation.objects.filter(status=Solicitation.Status.ACTIVE)
             .visible_to(self.request.user)
             .select_related(*CARD_RELATED)
             .prefetch_related("attachments")
@@ -591,7 +597,7 @@ class MarketplaceAttachmentView(WaffleSwitchMixin, View):
         attachment = get_object_or_404(
             SolicitationAttachment,
             pk=attachment_id,
-            solicitation__in=Solicitation.objects.open().visible_to(request.user),
+            solicitation__in=Solicitation.objects.filter(status=Solicitation.Status.ACTIVE).visible_to(request.user),
             solicitation__solicitation_id=solicitation_id,
         )
         return stored_file_response(attachment.file, filename=attachment.filename)

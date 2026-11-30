@@ -14,25 +14,13 @@ FUTURE = timedelta(days=1)
 
 pytestmark = pytest.mark.django_db
 
-# (stored status, deadline offset, status once the deadline rule applies)
+# (stored status, deadline offset, status once update_solicitation_statuses runs)
 DEADLINE_CASES = [
     (Status.ACTIVE, FUTURE, Status.ACTIVE),
     (Status.ACTIVE, PAST, Status.CLOSED),
     (Status.DRAFT, PAST, Status.DRAFT),
     (Status.CANCELLED, PAST, Status.CANCELLED),
 ]
-
-
-@pytest.mark.parametrize("status, deadline_offset, expected_status", DEADLINE_CASES)
-def test_deadline_rule(status, deadline_offset, expected_status):
-    solicitation = SolicitationFactory(status=status, application_deadline=now() + deadline_offset)
-    solicitation.refresh_from_db()  # the stored status loads as a plain string
-    expected_open = expected_status == Status.ACTIVE
-
-    assert solicitation.effective_status == expected_status
-    assert solicitation.effective_status.label == expected_status.label
-    assert solicitation.is_open is expected_open
-    assert Solicitation.objects.open().filter(pk=solicitation.pk).exists() is expected_open
 
 
 @pytest.mark.parametrize("status, deadline_offset, expected_status", DEADLINE_CASES)
@@ -46,7 +34,7 @@ def test_update_solicitation_statuses(status, deadline_offset, expected_status):
     assert solicitation.status == expected_status
 
 
-# (go-live offset, deadline offset, status once the date rules apply)
+# (go-live offset, deadline offset, status once update_solicitation_statuses runs)
 SCHEDULE_CASES = [
     (FUTURE, 2 * FUTURE, Status.SCHEDULED),
     (PAST, FUTURE, Status.ACTIVE),
@@ -58,20 +46,6 @@ def scheduled_solicitation(go_live_offset, deadline_offset):
     return SolicitationFactory(
         status=Status.SCHEDULED, go_live_date=now() + go_live_offset, application_deadline=now() + deadline_offset
     )
-
-
-@pytest.mark.parametrize("go_live_offset, deadline_offset, expected_status", SCHEDULE_CASES)
-def test_go_live_rule(go_live_offset, deadline_offset, expected_status):
-    solicitation = scheduled_solicitation(go_live_offset, deadline_offset)
-    solicitation.refresh_from_db()  # the stored status loads as a plain string
-    expected_open = expected_status == Status.ACTIVE
-    expected_scheduled = expected_status == Status.SCHEDULED
-
-    assert solicitation.effective_status == expected_status
-    assert solicitation.is_open is expected_open
-    assert solicitation.is_scheduled is expected_scheduled
-    assert Solicitation.objects.open().filter(pk=solicitation.pk).exists() is expected_open
-    assert Solicitation.objects.scheduled().filter(pk=solicitation.pk).exists() is expected_scheduled
 
 
 @pytest.mark.parametrize("go_live_offset, deadline_offset, expected_status", SCHEDULE_CASES)
@@ -97,7 +71,8 @@ def test_update_solicitation_statuses_takes_scheduled_live(
     [
         (Status.ACTIVE, timedelta(days=CLOSES_SOON_DAYS, minutes=-1), True),
         (Status.ACTIVE, timedelta(days=CLOSES_SOON_DAYS, minutes=1), False),
-        (Status.ACTIVE, PAST, False),
+        # Closes today until update_solicitation_statuses closes it.
+        (Status.ACTIVE, PAST, True),
         (Status.DRAFT, FUTURE, False),
     ],
 )
@@ -107,7 +82,9 @@ def test_closes_soon(status, deadline_offset, expected):
     assert solicitation.closes_soon is expected
 
 
-@pytest.mark.parametrize("deadline_offset, expected", [(timedelta(hours=5), 0), (timedelta(days=3, hours=5), 3)])
+@pytest.mark.parametrize(
+    "deadline_offset, expected", [(PAST, 0), (timedelta(hours=5), 0), (timedelta(days=3, hours=5), 3)]
+)
 def test_days_until_deadline(deadline_offset, expected):
     solicitation = SolicitationFactory(application_deadline=now() + deadline_offset)
 
