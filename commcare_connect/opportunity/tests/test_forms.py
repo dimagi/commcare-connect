@@ -216,6 +216,20 @@ class TestOpportunityChangeForm:
         if expected_error:
             assert expected_error in form.errors["end_date"][0]
 
+    @pytest.mark.parametrize("new_end, expect_error", [(5, True), (10, True), (11, False)])
+    def test_end_date_after_start_date(self, valid_opportunity, base_form_data, new_end, expect_error):
+        # With no payment unit dates to check against, the start date is the only lower bound in the future
+        valid_opportunity.start_date = _days_from_today(10)
+        valid_opportunity.end_date = _days_from_today(60)
+        valid_opportunity.save()
+        data = {**base_form_data, "end_date": _days_from_today(new_end).isoformat(), "users": ""}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        assert form.is_valid() is not expect_error, form.errors
+        if expect_error:
+            assert form.errors["end_date"] == ["End date must be after start date"]
+
     @pytest.mark.parametrize(
         "saved_end, new_end, expect_error",
         [

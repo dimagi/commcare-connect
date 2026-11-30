@@ -338,6 +338,8 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         if end_date and "end_date" in self.changed_data:
             if end_date < now().date():
                 self.add_error("end_date", gettext("End date can't be in the past."))
+            elif end_date <= self.instance.start_date:
+                self.add_error("end_date", gettext("End date must be after start date"))
             else:
                 try:
                     validate_payment_unit_end_date(self.instance, end_date)
