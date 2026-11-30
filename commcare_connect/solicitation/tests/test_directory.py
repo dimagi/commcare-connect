@@ -64,16 +64,17 @@ class TestSolicitationDirectoryFilterSet:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "status, url_names",
+    "factory_kwargs, url_names",
     [
-        (Status.DRAFT, {"details"}),
-        (Status.ACTIVE, {"details", "invitations"}),
-        (Status.CLOSED, set()),
-        (Status.CANCELLED, set()),
+        ({"status": Status.DRAFT}, {"details"}),
+        ({"scheduled": True}, {"invitations"}),
+        ({"status": Status.ACTIVE}, {"details", "invitations"}),
+        ({"status": Status.CLOSED}, set()),
+        ({"status": Status.CANCELLED}, set()),
     ],
 )
-def test_row_actions_link_to_the_solicitations_organization(status, url_names):
-    solicitation = SolicitationFactory(status=status)
+def test_row_actions_link_to_the_solicitations_organization(factory_kwargs, url_names):
+    solicitation = SolicitationFactory(**factory_kwargs)
     actions = SolicitationDirectoryTable([solicitation]).rows[0].get_cell("actions")
 
     args = (solicitation.organization.slug, solicitation.solicitation_id)

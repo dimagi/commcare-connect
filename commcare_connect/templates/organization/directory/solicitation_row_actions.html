@@ -9,7 +9,7 @@
       <i class="fa-solid fa-pen" aria-hidden="true"></i>
     </a>
   {% endif %}
-  {% if record.is_open %}
+  {% if record.is_invitable %}
     <a href="{% url 'solicitation:invitations' record.organization.slug record.solicitation_id %}"
        class="button-icon"
        aria-label="{% blocktranslate with title=record.title %}Invitations for {{ title }}{% endblocktranslate %}"
