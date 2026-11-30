@@ -452,3 +452,15 @@ def test_attachment_missing_from_storage_is_not_found(client):
     attachment.file.storage.delete(attachment.file.name)
 
     assert client.get(attachment_url(attachment)).status_code == 404
+
+
+def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_user_member, organization):
+    invited, other = DeliveryTypeFactory.create_batch(2)
+    invite(private(delivery_type=invited), organization, invited=True)
+    invite(private(delivery_type=other), organization, invited=False)
+    request = rf.get(MARKETPLACE_URL)
+    request.user = org_user_member
+
+    form = MarketplaceFilterSet(data={}, queryset=Solicitation.objects.public(), request=request).form
+
+    assert list(form.fields["delivery_type"].queryset) == [invited]
