@@ -3,7 +3,8 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.functions import Now
+from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
@@ -14,25 +15,24 @@ from commcare_connect.utils.db import BaseModel
 
 
 class SolicitationQuerySet(models.QuerySet):
-    """A solicitation closes at its deadline even before the sweep task updates its stored status,
-    so check openness through open() / Solicitation.is_open, never by comparing status directly."""
-
-    def _active(self):
-        return self.filter(status=Solicitation.Status.ACTIVE)
-
-    def open(self):
-        return self._active().filter(application_deadline__gt=Now())
-
-    def expired(self):
-        return self._active().filter(application_deadline__lte=Now())
+    """The stored status is the source of truth: update_solicitation_statuses takes solicitations live at their
+    go-live date and closes them at their deadline, so either can lag by up to an hour."""
 
     def public(self):
         """Public and still open for applications: what the marketplace shows to everyone."""
-        return self.open().filter(public=True)
+        return self.filter(status=Solicitation.Status.ACTIVE, public=True)
 
-    def editable(self):
-        """Drafts and open solicitations; closed and cancelled ones are finished."""
-        return self.filter(status=Solicitation.Status.DRAFT) | self.open()
+    def visible_to(self, user):
+        """Public solicitations, and private ones that ``user``'s organization posted or was invited to."""
+        if not user.is_authenticated:
+            return self.filter(public=True)
+        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user)
+        posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
+        return self.filter(Q(public=True) | Q(Exists(invited)) | Q(Exists(posted)))
+
+
+# An open solicitation with fewer days than this left before its deadline is closing soon.
+CLOSES_SOON_DAYS = 14
 
 
 class Solicitation(BaseModel):
@@ -46,6 +46,7 @@ class Solicitation(BaseModel):
 
     class Status(models.TextChoices):
         DRAFT = "draft", _("Draft")
+        SCHEDULED = "scheduled", _("Scheduled")
         ACTIVE = "active", _("Active")
         CLOSED = "closed", _("Closed")
         CANCELLED = "cancelled", _("Cancelled")
@@ -53,6 +54,7 @@ class Solicitation(BaseModel):
     solicitation_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     title = models.CharField(max_length=255)
     type = models.CharField(max_length=10, choices=Type.choices)
+    # Updated by the hourly task after go_live_date or application_deadline passes.
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     public = models.BooleanField(default=False)
 
@@ -70,6 +72,8 @@ class Solicitation(BaseModel):
     expected_start_date = models.DateField(null=True, blank=True)
     expected_end_date = models.DateField(null=True, blank=True)
     application_deadline = models.DateTimeField()
+    # When a scheduled solicitation goes live; empty when it was published straight away.
+    go_live_date = models.DateTimeField(null=True, blank=True)
     estimated_scale = models.CharField(max_length=255, blank=True)  # e.g. "5,000 households, 3 districts"
     contact_email = models.EmailField()
 
@@ -80,18 +84,49 @@ class Solicitation(BaseModel):
     hide_scores_until_submit = models.BooleanField(default=True)
     closure_reason = models.TextField(blank=True)  # given when a PM closes early or cancels
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(status="scheduled") | Q(go_live_date__isnull=False), name="scheduled_has_go_live_date"
+            )
+        ]
+
     def __str__(self):
         return self.title
 
     @property
-    def effective_status(self):
-        if self.status == self.Status.ACTIVE and self.application_deadline <= now():
-            return self.Status.CLOSED
-        return self.Status(self.status)
+    def is_open(self):
+        return self.status == self.Status.ACTIVE
 
     @property
-    def is_open(self):
-        return self.effective_status == self.Status.ACTIVE
+    def is_scheduled(self):
+        """Not live yet: hidden from other organizations, and back to draft is still possible."""
+        return self.status == self.Status.SCHEDULED
+
+    @property
+    def is_invitable(self):
+        """Organizations can be invited from when it's scheduled or published until its deadline."""
+        return self.is_open or self.is_scheduled
+
+    @property
+    def is_publishable(self):
+        """Not live yet, so the PM still decides when it goes live: a draft or a scheduled solicitation."""
+        return self.status == self.Status.DRAFT or self.is_scheduled
+
+    @property
+    def closes_soon(self):
+        """Open, with fewer than CLOSES_SOON_DAYS whole days left."""
+        return self.is_open and self.days_until_deadline < CLOSES_SOON_DAYS
+
+    @property
+    def days_until_deadline(self):
+        """Whole days left before the deadline; 0 on its last day, and until the sweep task closes it."""
+        return max((self.application_deadline - now()).days, 0)
+
+    @property
+    def apply_label(self):
+        """What the button that starts an application says."""
+        return _("Express interest") if self.type == self.Type.EOI else _("Submit proposal")
 
     @property
     def is_editable(self):
@@ -163,8 +198,45 @@ class SolicitationInvitation(BaseModel):
         constraints = [models.UniqueConstraint(fields=["solicitation", "organization"], name="one_invitation_per_org")]
 
 
+class SolicitationApplicationQuerySet(models.QuerySet):
+    def newest_first(self):
+        """Most recently submitted first; pk breaks ties so rows don't move between pages."""
+        return self.order_by(F("submitted_date").desc(nulls_last=True), "pk")
+
+    def responses(self):
+        return self.exclude(status__in=SolicitationApplication.NON_RESPONSE_STATUSES)
+
+    def with_review_summary(self):
+        """Annotates each application from its submitted reviews and its solicitation's reviewers.
+
+        average_score and the <recommendation>_count fields use every submitted review. reviewer_count is the
+        number of reviewers on the application's solicitation, and reviewed_count only counts reviews by them, so
+        the two measure progress against the current reviewers.
+        """
+        # Observers don't score, so only reviewers count towards review progress.
+        reviewers = SolicitationReviewer.objects.filter(
+            solicitation=OuterRef("solicitation"), role=SolicitationReviewer.Role.REVIEWER
+        )
+        reviewer_count = reviewers.values("solicitation").annotate(count=Count("pk")).values("count")
+        submitted = Q(reviews__submitted_date__isnull=False)
+        recommendation_counts = {
+            f"{recommendation}_count": Count("reviews", filter=submitted & Q(reviews__recommendation=recommendation))
+            for recommendation in SolicitationApplicationReview.Recommendation
+        }
+        return self.annotate(
+            average_score=Avg("reviews__overall_score", filter=submitted),
+            reviewer_count=Coalesce(Subquery(reviewer_count), 0),
+            reviewed_count=Count(
+                "reviews", filter=submitted & Q(reviews__reviewer_id__in=reviewers.values("user_id"))
+            ),
+            **recommendation_counts,
+        )
+
+
 class SolicitationApplication(BaseModel):
     """One submission from an organization in response to a solicitation."""
+
+    objects = SolicitationApplicationQuerySet.as_manager()
 
     class Status(models.TextChoices):
         DRAFT = "draft", _("Draft")
@@ -173,6 +245,9 @@ class SolicitationApplication(BaseModel):
         AWARDED = "awarded", _("Awarded")
         REJECTED = "rejected", _("Rejected")
         WITHDRAWN = "withdrawn", _("Withdrawn")
+
+    # Drafts haven't been sent yet and withdrawn applications were taken back, so neither is a response.
+    NON_RESPONSE_STATUSES = (Status.DRAFT, Status.WITHDRAWN)
 
     application_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="applications")

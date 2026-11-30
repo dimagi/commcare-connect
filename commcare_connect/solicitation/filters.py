@@ -1,15 +1,15 @@
-from functools import reduce
-from operator import attrgetter, or_
+from operator import attrgetter
 
 import django_filters
 from django import forms
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
+from commcare_connect.opportunity.forms import CHECKBOX_CLASS
 from commcare_connect.opportunity.models import Country, DeliveryType
 from commcare_connect.organization.filters import DirectoryFilterSet, ToggleFilter
 from commcare_connect.organization.models import Organization
-from commcare_connect.solicitation.models import Solicitation
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
 from commcare_connect.utils.datetime import DateRanges
 from commcare_connect.utils.filters import CSRFExemptForm, PresetDateRangeFilter
 
@@ -81,7 +81,6 @@ class SolicitationDirectoryFilterSet(DirectoryFilterSet):
     )
     status = django_filters.MultipleChoiceFilter(
         choices=Solicitation.Status.choices,
-        method="filter_by_status",
         label=_("Status"),
         widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("Any Status")}),
     )
@@ -104,12 +103,43 @@ class SolicitationDirectoryFilterSet(DirectoryFilterSet):
             Q(title__icontains=value) | Q(organization__name__icontains=value) | Q(program__name__icontains=value)
         )
 
-    def filter_by_status(self, queryset, name, value):
-        # Matches the status shown in the listing, where an active solicitation past its deadline is closed.
-        by_status = {
-            Solicitation.Status.DRAFT: queryset.filter(status=Solicitation.Status.DRAFT),
-            Solicitation.Status.ACTIVE: queryset.open(),
-            Solicitation.Status.CLOSED: queryset.filter(status=Solicitation.Status.CLOSED) | queryset.expired(),
-            Solicitation.Status.CANCELLED: queryset.filter(status=Solicitation.Status.CANCELLED),
-        }
-        return reduce(or_, (by_status[status] for status in value))
+
+class TableFilterSet(django_filters.FilterSet):
+    """Filters shown in a row above a solicitation table, styled like the app's other inputs."""
+
+    class Meta:
+        form = CSRFExemptForm
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.form.fields.values():
+            field.widget.attrs.setdefault("class", "base-input base-input-sm")
+
+
+def _application_status_filter():
+    # The lists only show responses, so drafts and withdrawn applications are never there to filter for.
+    choices = [
+        (value, label)
+        for value, label in SolicitationApplication.Status.choices
+        if value not in SolicitationApplication.NON_RESPONSE_STATUSES
+    ]
+    return django_filters.ChoiceFilter(label=_("Status"), choices=choices, empty_label=_("All statuses"))
+
+
+def _shortlisted_only_filter():
+    return django_filters.BooleanFilter(
+        label=_("Shortlisted only"),
+        widget=forms.CheckboxInput(attrs={"class": CHECKBOX_CLASS}),
+        method=lambda queryset, name, value: queryset.filter(shortlisted=True) if value else queryset,
+    )
+
+
+class ReceivedApplicationFilterSet(TableFilterSet):
+    solicitation = django_filters.ModelChoiceFilter(
+        label=_("Solicitation"),
+        queryset=lambda request: Solicitation.objects.filter(organization=request.org).order_by("title"),
+        to_field_name="solicitation_id",
+        empty_label=_("All solicitations"),
+    )
+    status = _application_status_filter()
+    shortlisted = _shortlisted_only_filter()

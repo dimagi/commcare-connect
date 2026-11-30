@@ -39,26 +39,6 @@ class TestSolicitationDirectoryFilterSet:
 
         assert _filtered_solicitations({"search": search}) == {solicitation}
 
-    @pytest.mark.parametrize(
-        "status, deadline_passed, shown_as",
-        [
-            (Status.DRAFT, False, Status.DRAFT),
-            (Status.ACTIVE, False, Status.ACTIVE),
-            # Past its deadline but not yet closed by update_solicitation_statuses.
-            (Status.ACTIVE, True, Status.CLOSED),
-            (Status.CLOSED, False, Status.CLOSED),
-            (Status.CANCELLED, False, Status.CANCELLED),
-        ],
-    )
-    def test_status_filter_matches_the_status_shown(self, status, deadline_passed, shown_as):
-        solicitation = SolicitationFactory(status=status, deadline_passed=deadline_passed)
-
-        assert {
-            candidate_status
-            for candidate_status in Status
-            if solicitation in _filtered_solicitations({"status": [candidate_status]})
-        } == {shown_as}
-
     def test_organization_filter_lists_program_managers_by_name(self):
         program_manager = OrganizationFactory(name="Umoja Health Trust", program_manager=True)
         OrganizationFactory(program_manager=False)
@@ -84,17 +64,16 @@ class TestSolicitationDirectoryFilterSet:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "status, deadline_passed, url_names",
+    "status, url_names",
     [
-        (Status.DRAFT, False, {"details"}),
-        (Status.ACTIVE, False, {"details", "invitations"}),
-        (Status.ACTIVE, True, set()),
-        (Status.CLOSED, False, set()),
-        (Status.CANCELLED, False, set()),
+        (Status.DRAFT, {"details"}),
+        (Status.ACTIVE, {"details", "invitations"}),
+        (Status.CLOSED, set()),
+        (Status.CANCELLED, set()),
     ],
 )
-def test_row_actions_link_to_the_solicitations_organization(status, deadline_passed, url_names):
-    solicitation = SolicitationFactory(status=status, deadline_passed=deadline_passed)
+def test_row_actions_link_to_the_solicitations_organization(status, url_names):
+    solicitation = SolicitationFactory(status=status)
     actions = SolicitationDirectoryTable([solicitation]).rows[0].get_cell("actions")
 
     args = (solicitation.organization.slug, solicitation.solicitation_id)

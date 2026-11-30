@@ -5,11 +5,14 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.formats import date_format
+from django.utils.timezone import localtime
 from django.utils.translation import gettext_lazy as _
+from django.views import View
 from django.views.generic import DetailView, FormView, UpdateView
 from django_filters.views import FilterView
 from django_tables2 import SingleTableMixin, SingleTableView
@@ -18,33 +21,44 @@ from waffle.mixins import WaffleSwitchMixin
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.decorators import org_pm_or_llo_directory_required
 from commcare_connect.organization.views import LLODirectoryFormMixin, LLODirectoryListView
-from commcare_connect.solicitation.filters import MarketplaceFilterSet, SolicitationDirectoryFilterSet
+from commcare_connect.solicitation.filters import (
+    MarketplaceFilterSet,
+    ReceivedApplicationFilterSet,
+    SolicitationDirectoryFilterSet,
+)
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
+    SelectedParticipantsForm,
+    SolicitationClosureForm,
     SolicitationForm,
-    SolicitationInvitationDeleteForm,
     SolicitationInvitationForm,
     SolicitationOrganizationForm,
+    SolicitationPublishForm,
+    SolicitationReviewerForm,
     publish_errors,
 )
 from commcare_connect.solicitation.models import (
     Solicitation,
     SolicitationApplication,
+    SolicitationAttachment,
     SolicitationEvaluationCriterion,
     SolicitationInvitation,
     SolicitationQuestion,
+    SolicitationReviewer,
 )
 from commcare_connect.solicitation.tables import (
+    SolicitationApplicationTable,
     SolicitationDirectoryTable,
     SolicitationInvitationTable,
+    SolicitationReviewerTable,
     SolicitationTable,
 )
-from commcare_connect.solicitation.tasks import send_solicitation_invite_emails
+from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
+from commcare_connect.utils.file import stored_file_response
 from commcare_connect.utils.tables import get_validated_page_size
+from commcare_connect.utils.views import HtmxModalFormMixin
 
-# Drafts haven't been sent yet and withdrawn applications were taken back, so neither is a response.
-NON_RESPONSE_STATUSES = (SolicitationApplication.Status.DRAFT, SolicitationApplication.Status.WITHDRAWN)
 STEP_LABELS = {
     "details": _("Details"),
     "criteria": _("Evaluation criteria"),
@@ -65,12 +79,15 @@ class SolicitationListView(WaffleSwitchMixin, SingleTableView):
     def get_queryset(self):
         return (
             Solicitation.objects.filter(organization=self.request.org)
-            # distinct, since counting two relations joins both and would multiply each count by the other.
+            # distinct, since counting several relations joins them all and would multiply the counts together.
             .annotate(
                 response_count=Count(
-                    "applications", filter=~Q(applications__status__in=NON_RESPONSE_STATUSES), distinct=True
+                    "applications",
+                    filter=~Q(applications__status__in=SolicitationApplication.NON_RESPONSE_STATUSES),
+                    distinct=True,
                 ),
                 invited_count=Count("invitations", distinct=True),
+                reviewer_count=Count("reviewer_assignments", distinct=True),
             )
             .order_by("-date_created")
         )
@@ -103,27 +120,79 @@ class SolicitationDirectoryCreateView(WaffleSwitchMixin, LLODirectoryFormMixin, 
         return HttpResponse(headers={"HX-Redirect": url})
 
 
+class FiltersAppliedMixin:
+    """Adds `filters_applied` to a FilterView's context, so the page can offer to clear them."""
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(filters_applied=self._filters_applied(), **kwargs)
+
+    def _filters_applied(self):
+        """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to
+        rather than the query string: a custom range with no dates, say, narrows nothing."""
+        form = self.filterset.form
+        return form.is_bound and (not form.is_valid() or any(form.cleaned_data.values()))
+
+
+class SolicitationPageMixin:
+    """A page about one existing solicitation. Subclasses set title and a `solicitation` property."""
+
+    title = None
+
+    def get_context_data(self, **kwargs):
+        org_slug = self.request.org.slug
+        crumb_url = None  # closed and cancelled solicitations have no page to link to
+        if self.solicitation.is_editable:
+            crumb_url = reverse("solicitation:details", args=[org_slug, self.solicitation.solicitation_id])
+        elif self.solicitation.is_scheduled:
+            # A scheduled solicitation can't be edited; it is managed from its review page.
+            crumb_url = reverse("solicitation:publish", args=[org_slug, self.solicitation.solicitation_id])
+        path = [
+            {"title": _("My solicitations"), "url": reverse("solicitation:list", args=[org_slug])},
+            {"title": self.solicitation.title, "url": crumb_url},
+            {"title": self.title, "url": self.request.path},
+        ]
+        return super().get_context_data(solicitation=self.solicitation, path=path, **kwargs)
+
+
 @method_decorator(org_pm_or_llo_directory_required, name="dispatch")
-class SolicitationStepMixin(WaffleSwitchMixin):
+class EditableSolicitationMixin(WaffleSwitchMixin):
+    """Looks up one of the org's solicitations that can still change; closed and cancelled ones are not found."""
+
+    waffle_switch = SOLICITATIONS
+    slug_field = "solicitation_id"
+    slug_url_kwarg = "solicitation_id"
+
+    def get_queryset(self):
+        return Solicitation.objects.filter(
+            organization=self.request.org, status__in=[Solicitation.Status.DRAFT, Solicitation.Status.ACTIVE]
+        )
+
+
+class SolicitationStatusChangeMixin:
+    """Moves the solicitation to `status` when the form is saved, recording who did it."""
+
+    status = None
+
+    def form_valid(self, form):
+        form.instance.status = self.status
+        form.instance.modified_by = self.request.user.email
+        return super().form_valid(form)
+
+
+class SolicitationStepMixin(EditableSolicitationMixin):
     """A step of creating a solicitation: details, criteria, questions, then review and publish.
 
     Every step saves to the draft, so a PM can leave and come back. Once active, the criteria and
     questions are locked so applicants answer the same form.
     """
 
-    waffle_switch = SOLICITATIONS
-    slug_field = "solicitation_id"
-    slug_url_kwarg = "solicitation_id"
     step = None
     previous_step = None
     next_step = None
 
-    def get_queryset(self):
-        return Solicitation.objects.editable().filter(organization=self.request.org)
-
     def get_context_data(self, **kwargs):
         kwargs["path"] = [
-            {"title": _("Solicitations"), "url": reverse("solicitation:list", args=[self.request.org.slug])},
+            {"title": _("My solicitations"), "url": reverse("solicitation:list", args=[self.request.org.slug])},
             {"title": self.object.title if self.object.pk else _("New solicitation")},
         ]
         if self.previous_step:
@@ -195,17 +264,24 @@ class SolicitationQuestionsView(SolicitationFormSetStepView):
     form_class = QuestionInlineFormSet
 
 
-class SolicitationPublishView(SolicitationStepMixin, DetailView):
-    """Reviews the solicitation and publishes it once nothing blocks it."""
+class SolicitationPublishView(SolicitationStepMixin, UpdateView):
+    """Reviews the solicitation, then publishes it now or schedules it to go live, once nothing blocks it.
+
+    A scheduled solicitation can't be edited, so this page is where it's published now, rescheduled or moved back
+    to draft.
+    """
 
     step = "publish"
     previous_step = "questions"
+    form_class = SolicitationPublishForm
     template_name = "solicitation/solicitation_publish.html"
 
     def get_queryset(self):
         return (
-            super()
-            .get_queryset()
+            (
+                super().get_queryset()
+                | Solicitation.objects.filter(organization=self.request.org, status=Solicitation.Status.SCHEDULED)
+            )
             .select_related("currency", "country", "delivery_type", "program")
             .prefetch_related(
                 Prefetch("criteria", queryset=SolicitationEvaluationCriterion.objects.order_by("pk")),
@@ -218,15 +294,20 @@ class SolicitationPublishView(SolicitationStepMixin, DetailView):
     def get_context_data(self, **kwargs):
         return super().get_context_data(errors=publish_errors(self.object), **kwargs)
 
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        if self.object.structure_locked or publish_errors(self.object):
-            return self.render_to_response(self.get_context_data())
-        self.object.status = Solicitation.Status.ACTIVE
-        self.object.modified_by = request.user.email
-        self.object.save(update_fields=["status", "modified_by", "date_modified"])
-        messages.success(request, _("Solicitation published."))
-        return redirect(self.get_success_url())
+    def form_valid(self, form):
+        form.instance.modified_by = self.request.user.email
+        if form.instance.go_live_date:
+            form.instance.status = Solicitation.Status.SCHEDULED
+            messages.success(self.request, _("Solicitation scheduled to go live."))
+        else:
+            form.instance.status = Solicitation.Status.ACTIVE
+            # Organizations invited while it was scheduled haven't been emailed yet. Locked so one being invited
+            # right now is either saved first and listed here, or waits and then finds it live.
+            Solicitation.objects.select_for_update().get(pk=self.object.pk)
+            invitation_ids = list(self.object.invitations.values_list("pk", flat=True))
+            transaction.on_commit(partial(send_solicitation_invite_emails, invitation_ids))
+            messages.success(self.request, _("Solicitation published."))
+        return super().form_valid(form)
 
     def get_success_url(self):
         # Only invited organizations can apply to a private solicitation, so inviting them is the next step.
@@ -235,89 +316,272 @@ class SolicitationPublishView(SolicitationStepMixin, DetailView):
         return super().get_success_url()
 
 
+class SolicitationUnscheduleView(
+    SolicitationStatusChangeMixin, EditableSolicitationMixin, SuccessMessageMixin, UpdateView
+):
+    """Takes a scheduled solicitation back to draft before it goes live, so it can be edited again."""
+
+    status = Solicitation.Status.DRAFT
+    fields = []
+    http_method_names = ["post"]
+    success_message = _("Solicitation moved back to draft.")
+
+    def get_queryset(self):
+        return Solicitation.objects.filter(organization=self.request.org, status=Solicitation.Status.SCHEDULED)
+
+    def form_valid(self, form):
+        # Locked so the hourly task can't take it live between loading it and saving the draft.
+        if not Solicitation.objects.select_for_update().get(pk=self.object.pk).is_scheduled:
+            raise Http404
+        form.instance.go_live_date = None
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse("solicitation:details", args=[self.request.org.slug, self.object.solicitation_id])
+
+
+class BaseSolicitationClosureView(
+    SolicitationStatusChangeMixin, EditableSolicitationMixin, HtmxModalFormMixin, SuccessMessageMixin, UpdateView
+):
+    """Ends a solicitation with a reason, after which it can't be edited or applied to.
+
+    The form is the modal on the list page.
+    """
+
+    form_class = SolicitationClosureForm
+    template_name = "solicitation/closure_form.html"
+    title = None
+    hint = None
+
+    def get_success_url(self):
+        return reverse("solicitation:list", args=[self.request.org.slug])
+
+
+class SolicitationCloseView(BaseSolicitationClosureView):
+    status = Solicitation.Status.CLOSED
+    title = _("Close solicitation")
+    hint = _("Marks the solicitation closed before its deadline. It can't be edited or reopened afterwards.")
+    success_message = _("Solicitation closed.")
+
+    def get_queryset(self):
+        # A draft was never open to applications, so there is nothing to close.
+        return super().get_queryset().filter(status=Solicitation.Status.ACTIVE)
+
+
+class SolicitationCancelView(BaseSolicitationClosureView):
+    status = Solicitation.Status.CANCELLED
+    title = _("Cancel solicitation")
+    hint = _("Calls the solicitation off. A cancelled solicitation can't be edited, applied to or reopened.")
+    success_message = _("Solicitation cancelled.")
+
+
 @method_decorator(org_pm_or_llo_directory_required, name="dispatch")
-class InvitationsMixin(WaffleSwitchMixin):
+class SolicitationParticipantsMixin(WaffleSwitchMixin):
+    """Who takes part in one of the org's solicitations, as a PM manages them: invited orgs or reviewers."""
+
     waffle_switch = SOLICITATIONS
+    url_name = None  # the page listing the participants; its delete endpoint is named delete_<url_name>
+    participant_model = None  # SolicitationInvitation or SolicitationReviewer
+    solicitations = None  # the solicitations whose participants can be managed
 
     @cached_property
     def solicitation(self):
-        # Organizations are only invited while a solicitation is open: published and before its deadline.
         return get_object_or_404(
-            Solicitation.objects.open(),
-            organization=self.request.org,
-            solicitation_id=self.kwargs["solicitation_id"],
+            self.solicitations, organization=self.request.org, solicitation_id=self.kwargs["solicitation_id"]
         )
+
+    def get_participants(self):
+        return self.participant_model.objects.filter(solicitation=self.solicitation)
+
+    def get_success_url(self):
+        return self.solicitation_url(self.url_name)
+
+    def solicitation_url(self, url_name):
+        return reverse(f"solicitation:{url_name}", args=[self.request.org.slug, self.solicitation.solicitation_id])
+
+
+class SolicitationParticipantsView(SolicitationParticipantsMixin, SolicitationPageMixin, SingleTableMixin, FormView):
+    """Lists a solicitation's participants and adds more through the form in the page's modal.
+
+    The wording a subclass sets is read by the template as `view.<name>`.
+    """
+
+    template_name = "solicitation/solicitation_participants.html"
+    title = None
+    hint = None
+    scheduled_note = None
+    add_title = None
+    add_submit = None
+    added_message = None
+    remove_title = None
+    remove_message = None  # __count__ stands for the number of selected participants
+    send_emails = None  # called with the new participants' ids once they are committed
 
     def get_form_kwargs(self):
         return super().get_form_kwargs() | {"solicitation": self.solicitation}
-
-    def get_success_url(self):
-        return reverse("solicitation:invitations", args=[self.request.org.slug, self.solicitation.solicitation_id])
-
-
-class SolicitationInvitationsView(InvitationsMixin, SingleTableMixin, FormView):
-    """Lists the organizations invited to a solicitation and invites more."""
-
-    form_class = SolicitationInvitationForm
-    template_name = "solicitation/solicitation_invitations.html"
-    table_class = SolicitationInvitationTable
-
-    def get_table_data(self):
-        return self.solicitation.invitations.select_related("organization", "invited_by").order_by(
-            "organization__name"
-        )
 
     def get_paginate_by(self, table_data):
         return get_validated_page_size(self.request)
 
     def get_context_data(self, **kwargs):
-        org_slug = self.request.org.slug
-        path = [
-            {"title": _("Solicitations"), "url": reverse("solicitation:list", args=[org_slug])},
-            {
-                "title": self.solicitation.title,
-                "url": reverse("solicitation:details", args=[org_slug, self.solicitation.solicitation_id]),
-            },
-            {"title": _("Invited organizations"), "url": self.request.path},
-        ]
-        return super().get_context_data(solicitation=self.solicitation, path=path, **kwargs)
+        return super().get_context_data(delete_url=self.solicitation_url(f"delete_{self.url_name}"), **kwargs)
 
     def form_valid(self, form):
-        email = self.request.user.email
-        invitations = SolicitationInvitation.objects.bulk_create(
-            SolicitationInvitation(
-                solicitation=self.solicitation,
-                organization=organization,
-                invited_by=self.request.user,
-                created_by=email,
-                modified_by=email,
-            )
-            for organization in form.cleaned_data["organizations"]
-        )
-        transaction.on_commit(partial(send_solicitation_invite_emails, [invitation.pk for invitation in invitations]))
-        messages.success(self.request, _("Invited %(count)d organization(s).") % {"count": len(invitations)})
+        participants = form.new_participants()
+        for participant in participants:
+            participant.solicitation = self.solicitation
+            participant.invited_by = self.request.user
+            participant.created_by = participant.modified_by = self.request.user.email
+        self.participant_model.objects.bulk_create(participants)
+        transaction.on_commit(partial(self.send_emails, [participant.pk for participant in participants]))
+        messages.success(self.request, self.added_message % {"count": len(participants)})
         return redirect(self.get_success_url())
 
 
-class SolicitationInvitationDeleteView(InvitationsMixin, FormView):
-    """Removes the invitations selected in the table."""
+class SolicitationParticipantsDeleteView(SolicitationParticipantsMixin, FormView):
+    """Removes the participants selected in the table."""
 
-    form_class = SolicitationInvitationDeleteForm
+    form_class = SelectedParticipantsForm
     http_method_names = ["post"]
+    removed_message = None
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Limited to this solicitation's participants, so a posted id from any other solicitation fails validation.
+        form.fields["ids"].queryset = self.get_participants()
+        return form
 
     def form_valid(self, form):
-        count, _deleted = form.cleaned_data["invitation_ids"].delete()
-        messages.success(self.request, _("Removed %(count)d invitation(s).") % {"count": count})
+        count, _deleted = form.cleaned_data["ids"].delete()
+        messages.success(self.request, self.removed_message % {"count": count})
         return redirect(self.get_success_url())
 
     def form_invalid(self, form):
         return HttpResponseBadRequest()
 
 
+class InvitationsMixin(SolicitationParticipantsMixin):
+    url_name = "invitations"
+    participant_model = SolicitationInvitation
+    # Organizations can be invited from when a solicitation is scheduled or published until it closes.
+    solicitations = Solicitation.objects.filter(status__in=[Solicitation.Status.SCHEDULED, Solicitation.Status.ACTIVE])
+
+
+class SolicitationInvitationsView(InvitationsMixin, SolicitationParticipantsView):
+    form_class = SolicitationInvitationForm
+    table_class = SolicitationInvitationTable
+    title = _("Invited organizations")
+    add_title = _("Invite organizations")
+    add_submit = _("Invite")
+    remove_title = _("Remove invitations")
+    remove_message = _("Remove __count__ invitation(s)? Those organizations will no longer be able to apply.")
+
+    @property
+    def hint(self):
+        if self.solicitation.public:
+            hint = _(
+                "This solicitation is public: any organization can apply, and invited organizations' members "
+                "get an email asking them to."
+            )
+        else:
+            hint = _(
+                "This solicitation is private: only invited organizations can apply. Each invited organization's "
+                "members get an email."
+            )
+        return hint
+
+    @property
+    def scheduled_note(self):
+        if not self.solicitation.is_scheduled:
+            return None
+        go_live = date_format(localtime(self.solicitation.go_live_date), "d M Y, H:i T")
+        return _("It goes live on %(date)s, so the emails go out then.") % {"date": go_live}
+
+    def form_valid(self, form):
+        # Locked before the invitations are saved, so the solicitation can't go live in between and miss them.
+        locked = Solicitation.objects.select_for_update().get(pk=self.solicitation.pk)
+        self.solicitation_is_live = locked.status == Solicitation.Status.ACTIVE
+        return super().form_valid(form)
+
+    def send_emails(self, invitation_ids):
+        # Until the solicitation goes live, update_solicitation_statuses holds them back and sends them then.
+        if self.solicitation_is_live:
+            send_solicitation_invite_emails(invitation_ids)
+
+    @property
+    def added_message(self):
+        if self.solicitation_is_live:
+            return _("Invited %(count)d organization(s).")
+        return _("Invited %(count)d organization(s). They'll be emailed when the solicitation goes live.")
+
+    def get_table_data(self):
+        return self.get_participants().select_related("organization", "invited_by").order_by("organization__name")
+
+
+class SolicitationInvitationDeleteView(InvitationsMixin, SolicitationParticipantsDeleteView):
+    removed_message = _("Removed %(count)d invitation(s).")
+
+
+class ReviewersMixin(SolicitationParticipantsMixin):
+    url_name = "reviewers"
+    participant_model = SolicitationReviewer
+    # Reviewers are lined up while drafting and keep scoring after the solicitation closes, so only
+    # a cancelled solicitation has no use for them.
+    solicitations = Solicitation.objects.exclude(status=Solicitation.Status.CANCELLED)
+
+
+class SolicitationReviewersView(ReviewersMixin, SolicitationParticipantsView):
+    form_class = SolicitationReviewerForm
+    table_class = SolicitationReviewerTable
+    title = _("Review Team")
+    hint = _(
+        "Reviewers score this solicitation's applications; observers can only read the scores. "
+        "Each person added gets an email."
+    )
+    add_title = _("Add team members")
+    add_submit = _("Add")
+    added_message = _("Added %(count)d team member(s).")
+    remove_title = _("Remove team members")
+    remove_message = _("Remove __count__ team member(s)? They will lose access to this solicitation's applications.")
+    send_emails = staticmethod(send_reviewer_assignment_emails)
+
+    def get_table_data(self):
+        return self.get_participants().select_related("user", "invited_by").order_by("user__name", "user__email")
+
+
+class SolicitationReviewerDeleteView(ReviewersMixin, SolicitationParticipantsDeleteView):
+    removed_message = _("Removed %(count)d team member(s).")
+
+
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
+class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
+    """Lists the applications to all of the organization's solicitations, newest first, with their average
+    score, recommendations and review progress."""
+
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationApplicationTable
+    filterset_class = ReceivedApplicationFilterSet
+    template_name = "solicitation/received_applications.html"
+
+    def get_queryset(self):
+        return (
+            SolicitationApplication.objects.responses()
+            .filter(solicitation__organization=self.request.org)
+            .with_review_summary()
+            .select_related("solicitation", "organization")
+            .newest_first()
+        )
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
+
+
 # Public marketplace ---------------------------------------------------------------------------------------------
 
+CARD_RELATED = ("organization", "country", "delivery_type")
 
-class MarketplaceListView(WaffleSwitchMixin, FilterView):
+
+class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
     """Every solicitation an organization can apply to. Not scoped to an organization and, unlike every other
     view here, open to visitors who aren't logged in."""
 
@@ -328,19 +592,46 @@ class MarketplaceListView(WaffleSwitchMixin, FilterView):
     paginate_by = 12  # fills whole rows of the 1, 2 and 3 column grid
 
     def get_queryset(self):
+        # Soonest deadline first.
+        return Solicitation.objects.public().select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+
+
+class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
+    """One open solicitation's scope, budget and deadline, without its questions or criteria. Private ones are
+    only found by members of the organization that posted them and of the organizations they invited."""
+
+    waffle_switch = SOLICITATIONS
+    template_name = "solicitation/marketplace_detail.html"
+    context_object_name = "solicitation"
+    slug_field = "solicitation_id"
+    slug_url_kwarg = "solicitation_id"
+
+    def get_queryset(self):
         return (
-            Solicitation.objects.public()
-            .select_related("organization", "country", "delivery_type")
-            .order_by("application_deadline", "pk")
+            Solicitation.objects.filter(status=Solicitation.Status.ACTIVE)
+            .visible_to(self.request.user)
+            .select_related(*CARD_RELATED)
+            .prefetch_related("attachments")
         )
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(filters_applied=self._filters_applied(), **kwargs)
+        path = [
+            {"title": _("Marketplace"), "url": reverse("marketplace:list")},
+            {"title": self.object.title, "url": self.request.path},
+        ]
+        return super().get_context_data(path=path, **kwargs)
 
-    def _filters_applied(self):
-        """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to
-        rather than the query string: a custom range with no dates, say, narrows nothing."""
-        form = self.filterset.form
-        if not form.is_bound:  # no query string at all
-            return False
-        return not form.is_valid() or any(form.cleaned_data.values())
+
+class MarketplaceAttachmentView(WaffleSwitchMixin, View):
+    """Downloads one of an open solicitation's attachments, for whoever can see its details."""
+
+    waffle_switch = SOLICITATIONS
+
+    def get(self, request, solicitation_id, attachment_id):
+        attachment = get_object_or_404(
+            SolicitationAttachment,
+            pk=attachment_id,
+            solicitation__in=Solicitation.objects.filter(status=Solicitation.Status.ACTIVE).visible_to(request.user),
+            solicitation__solicitation_id=solicitation_id,
+        )
+        return stored_file_response(attachment.file, filename=attachment.filename)
