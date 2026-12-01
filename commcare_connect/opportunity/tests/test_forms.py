@@ -733,6 +733,16 @@ class TestOpportunityInitUpdateForm:
         assert form.is_valid(), form.errors
         assert form.save().learn_app_id == learn_app_id
 
+    def test_locked_learn_opportunity_still_requires_learn_details(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        data = {**self._locked_fields_data(opportunity), "learn_app_description": "", "learn_app_passing_score": ""}
+
+        form = self._get_form(opportunity=opportunity, data=data)
+
+        assert "learn_app_description" in form.errors
+        assert "learn_app_passing_score" in form.errors
+        assert 'x-data="{ usesLearnApp: true }"' in render_crispy_form(form)
+
     def test_learn_less_with_workers_joined_stays_learn_less(self, opportunity, learn_less_flag):
         self._make_learn_less(opportunity)
         OpportunityAccessFactory(opportunity=opportunity)

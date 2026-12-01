@@ -642,6 +642,9 @@ class OpportunityInitForm(forms.ModelForm):
     def _uses_learn_app_initial(self):
         return True
 
+    def _locks_learn_toggle(self):
+        return False
+
     def _app_hint_text(self):
         return self.app_hint_text
 
@@ -650,6 +653,9 @@ class OpportunityInitForm(forms.ModelForm):
             required=False,
             initial=self._uses_learn_app_initial(),
             label=_("This opportunity uses a Learn app"),
+            # Disabled from the start: a disabled checkbox isn't posted, and until it is disabled its absence reads
+            # as "off", which the layout and the required Learn fields would act on.
+            disabled=self._locks_learn_toggle(),
         )
 
     def _apps_row_attrs(self):
@@ -892,6 +898,9 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
 
     def _uses_learn_app_initial(self):
         return self.instance.learn_app_id is not None
+
+    def _locks_learn_toggle(self):
+        return self._has_existing_accesses
 
     def _app_hint_text(self):
         if self._has_existing_accesses and "uses_learn_app" in self.fields:
