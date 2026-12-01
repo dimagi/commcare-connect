@@ -848,6 +848,7 @@ class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
         assert 'x-data="{ usesLearnApp: true }"' in html
         assert 'x-model="usesLearnApp"' in html
         assert 'x-show="usesLearnApp"' in html
+        assert "Without a Learn app, workers get no training" in html
 
     def test_hidden_learn_fields_dont_block_browser_submit(self, opportunity, learn_less_flag):
         """Hidden inputs marked `required` stop the browser submitting, so the server enforces them instead."""

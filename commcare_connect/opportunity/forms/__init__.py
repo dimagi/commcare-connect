@@ -670,14 +670,7 @@ class OpportunityInitForm(forms.ModelForm):
         if "uses_learn_app" not in self.fields:
             return Column(*learn_fields, data_loading_states=True)
         return Column(
-            HTML(
-                format_html(
-                    "<label class='block font-medium mb-2'>{} "
-                    "<i class='fa-solid fa-circle-info text-gray-400' x-tooltip.raw='{}'></i></label>",
-                    _("Learn app"),
-                    _("Without a Learn app, workers get no training in CommCare and no learning credential."),
-                )
-            ),
+            HTML('{% include "opportunity/partials/learn_app_toggle_label.html" %}'),
             Field(
                 "uses_learn_app",
                 css_class=CHECKBOX_CLASS,
