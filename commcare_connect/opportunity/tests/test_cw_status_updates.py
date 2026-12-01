@@ -1,4 +1,6 @@
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from commcare_connect.opportunity.models import (
     CompletedWork,
@@ -721,23 +723,48 @@ class TestEdgeCases:
 class TestPaymentCalculations:
     """Verify payment fields are correctly set based on status."""
 
+    @staticmethod
+    def _approve_three_visits(opp_access, payment_unit):
+        du = _make_required_du(opp_access, payment_unit)
+        cw = _make_cw(opp_access, payment_unit)
+        for _ in range(3):
+            _make_visit(opp_access, du, cw, VisitValidationStatus.approved)
+        _run_update(cw)
+        return cw
+
     def test_payment_accrued_when_approved(self):
         """Approved CW → payment = approved_count * amount."""
         opp_access = _setup()
-        pu = _make_payment_unit(opp_access, amount=150)
-        du = _make_required_du(opp_access, pu)
-        cw = _make_cw(opp_access, pu)
-
-        for _ in range(3):
-            _make_visit(opp_access, du, cw, VisitValidationStatus.approved)
-
-        _run_update(cw)
+        cw = self._approve_three_visits(opp_access, _make_payment_unit(opp_access, amount=150))
 
         assert cw.status == CompletedWorkStatus.approved
         assert cw.saved_approved_count == 3
         assert cw.saved_completed_count == 3
         assert cw.saved_payment_accrued == 450
         assert cw.saved_payment_accrued_usd > 0
+
+    def test_payment_follows_the_active_pay_rate(self):
+        opp_access = _setup()
+        pu = PaymentUnitFactory(opportunity=opp_access.opportunity, amount=150, org_amount=20)
+        pu.pay_rates.update(flw_amount=200, org_amount=30)
+
+        cw = self._approve_three_visits(opp_access, pu)
+
+        assert (cw.saved_payment_accrued, cw.saved_org_payment_accrued) == (600, 90)
+        assert cw.payment_accrued == 600
+
+    def test_reads_pay_rates_once_however_many_works(self):
+        opp_access = _setup()
+        pu = _make_payment_unit(opp_access)
+        du = _make_required_du(opp_access, pu)
+        for _ in range(3):
+            _make_visit(opp_access, du, _make_cw(opp_access, pu), VisitValidationStatus.approved)
+        completed_works = CompletedWork.objects.filter(opportunity_access=opp_access)
+
+        with CaptureQueriesContext(connection) as queries:
+            update_status(completed_works, opp_access, compute_payment=True)
+
+        assert sum("opportunity_paymentunitrate" in query["sql"] for query in queries) == 1
 
     def test_zero_payment_when_not_approved(self):
         """Pending CW → payment = 0 even if some visits are approved."""

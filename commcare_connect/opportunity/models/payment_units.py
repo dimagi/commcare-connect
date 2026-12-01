@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from operator import attrgetter
 from uuid import uuid4
 
 from django.core.validators import MinValueValidator
@@ -73,11 +74,8 @@ class PaymentUnit(models.Model):
 
     def pay_rate_on(self, day: datetime.date) -> PaymentUnitRate | None:
         """The pay rate in effect on `day`: the latest live rate effective on or before it."""
-        return (
-            self.pay_rates.filter(cancelled_on__isnull=True, effective_from__lte=day)
-            .order_by("-effective_from")
-            .first()
-        )
+        rates = [rate for rate in self.pay_rates.all() if rate.cancelled_on is None and rate.effective_from <= day]
+        return max(rates, key=attrgetter("effective_from"), default=None)
 
     @property
     def current_pay_rate(self):
