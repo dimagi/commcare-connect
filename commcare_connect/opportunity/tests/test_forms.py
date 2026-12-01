@@ -23,6 +23,7 @@ from commcare_connect.flags.switch_names import (
 )
 from commcare_connect.opportunity.app_xml import TaskUnit
 from commcare_connect.opportunity.forms import (
+    LEARN_APP_FIELDS,
     AddBudgetNewUsersForm,
     OpportunityChangeForm,
     OpportunityInitForm,
@@ -655,6 +656,80 @@ class TestOpportunityInitForm(OpportunityInitFormTestBase):
             assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
         else:
             assert credential_config is None
+
+
+class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
+    """The create form with the learn_less_opportunities flag. HQ is mocked for the Deliver app only, so any
+    request about a Learn app fails the test."""
+
+    @staticmethod
+    def _mock_deliver_app_only(httpx_mock, opportunity):
+        deliver_app = opportunity.deliver_app
+        mock_hq_app(httpx_mock, opportunity.hq_server, deliver_app.cc_domain, deliver_app.cc_app_id)
+        mock_hq_mobile_workers(httpx_mock, opportunity.hq_server, deliver_app.cc_domain)
+
+    def _learn_less_form(self, opportunity, **extra_data):
+        form = self._build_form(opportunity, extra_data=extra_data)
+        for field_name in LEARN_APP_FIELDS:
+            form.data.pop(field_name, None)
+        form.data.update(extra_data)
+        return form
+
+    def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
+        assert "uses_learn_app" not in self._build_form(opportunity).fields
+
+    def test_flag_on_toggle_defaults_on(self, opportunity, learn_less_flag):
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        assert form.fields["uses_learn_app"].initial is True
+
+    def test_toggle_renders_and_hides_learn_fields(self, opportunity, learn_less_flag):
+        html = render_crispy_form(OpportunityInitForm(**self._form_kwargs(opportunity)))
+        assert 'x-data="{ usesLearnApp: true }"' in html
+        assert 'x-model="usesLearnApp"' in html
+        assert 'x-show="usesLearnApp"' in html
+
+    def test_create_learn_less(self, opportunity, learn_less_flag, httpx_mock):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(opportunity)
+        assert form.is_valid(), form.errors
+
+        new_opportunity = form.save()
+
+        assert new_opportunity.learn_app is None
+        assert new_opportunity.deliver_app.cc_app_id == opportunity.deliver_app.cc_app_id
+
+    def test_toggle_off_ignores_posted_learn_fields(self, opportunity, learn_less_flag, httpx_mock):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(
+            opportunity,
+            learn_app_domain="../bad",
+            learn_app="not json",
+            learn_app_passing_score="abc",
+        )
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_still_requires_learn_fields(self, opportunity, learn_less_flag):
+        form = self._learn_less_form(opportunity, uses_learn_app="on")
+        assert set(LEARN_APP_FIELDS) <= set(form.errors)
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_creates_learn_app(self, opportunity, learn_less_flag):
+        form = self._build_form(opportunity, extra_data={"uses_learn_app": "on"})
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app.cc_app_id == opportunity.learn_app.cc_app_id
+
+    @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
+    def test_learn_less_credentials_have_no_learn_level(self, opportunity, learn_less_flag, httpx_mock):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(opportunity)
+        assert form.is_valid(), form.errors
+
+        credential_config = CredentialConfiguration.objects.get(opportunity=form.save())
+
+        assert credential_config.learn_level is None
+        assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
 
 
 class TestAddBudgetNewUsersForm:

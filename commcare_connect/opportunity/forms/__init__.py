@@ -23,6 +23,7 @@ from commcare_connect.flags.switch_names import (
     OPPORTUNITY_CREDENTIALS,
     OPTIONAL_DAILY_LIMIT,
 )
+from commcare_connect.opportunity.learn_less import learn_less_enabled
 from commcare_connect.opportunity.models import (
     AudioAttachment,
     CommCareApp,
@@ -68,6 +69,8 @@ CHECKBOX_CLASS = "simple-toggle"
 DOMAIN_PLACEHOLDER_CHOICE = ("", "Select an API key to load domains.")
 APP_PLACEHOLDER_CHOICE = ("", "Select an Application")
 API_KEY_PLACEHOLDER_CHOICE = ("", "Select a HQ Server to load API Keys.")
+# The fields a learn-less opportunity doesn't ask for.
+LEARN_APP_FIELDS = ("learn_app_domain", "learn_app", "learn_app_description", "learn_app_passing_score")
 API_KEY_FIELD_TEMPLATE = "opportunity/partials/api_key_field.html"
 
 
@@ -479,6 +482,8 @@ class OpportunityInitForm(forms.ModelForm):
         self.org_slug = kwargs.pop("org_slug", "")
         self.program = kwargs.pop("program", None)
         super().__init__(*args, **kwargs)
+        if self._shows_learn_toggle():
+            self._add_uses_learn_app_field()
 
         self.fields["short_description"].label = format_html(
             "{} <i class='fa-solid fa-circle-info text-gray-400' x-tooltip.raw='{}'></i>",
@@ -519,22 +524,17 @@ class OpportunityInitForm(forms.ModelForm):
                 HTML(
                     "<div class='col-span-2'>"
                     "<h6 class='title-sm'>Apps</h6>"
-                    f"<span class='hint'>{self.app_hint_text}</span>"
+                    f"<span class='hint'>{self._app_hint_text()}</span>"
                     "</div>"
                 ),
-                Column(
-                    Field("learn_app_domain"),
-                    Field("learn_app"),
-                    Field("learn_app_description"),
-                    Field("learn_app_passing_score"),
-                    data_loading_states=True,
-                ),
+                self._learn_app_column(),
                 Column(
                     Field("deliver_app_domain"),
                     Field("deliver_app"),
                     data_loading_states=True,
                 ),
                 css_class="grid grid-cols-2 gap-4 card_bg my-4",
+                **self._apps_row_attrs(),
             ),
             Row(Submit("submit", "Submit", css_class="button button-md primary-dark"), css_class="flex justify-end"),
         )
@@ -622,6 +622,61 @@ class OpportunityInitForm(forms.ModelForm):
         opportunity_details_row = self.helper.layout[0]
         opportunity_details_row.fields.insert(1, Column(Field("organization"), css_class="col-span-2"))
 
+        if self.is_bound and not self.uses_learn_app():
+            for field_name in LEARN_APP_FIELDS:
+                self.fields[field_name].required = False
+
+    def uses_learn_app(self):
+        """Whether the opportunity being set up has a Learn app: the toggle's posted value, or its initial value
+        when the form is unbound or the toggle is disabled. Always true when the toggle isn't shown."""
+        if "uses_learn_app" not in self.fields:
+            return True
+        return bool(self["uses_learn_app"].value())
+
+    def _shows_learn_toggle(self):
+        return self.program is not None and learn_less_enabled(self.user, self.program)
+
+    def _uses_learn_app_initial(self):
+        return True
+
+    def _app_hint_text(self):
+        return self.app_hint_text
+
+    def _add_uses_learn_app_field(self):
+        self.fields["uses_learn_app"] = forms.BooleanField(
+            required=False,
+            initial=self._uses_learn_app_initial(),
+            label=_("This opportunity uses a Learn app"),
+        )
+
+    def _apps_row_attrs(self):
+        if "uses_learn_app" not in self.fields:
+            return {}
+        return {"x-data": f"{{ usesLearnApp: {'true' if self.uses_learn_app() else 'false'} }}"}
+
+    def _learn_app_column(self):
+        learn_fields = [Field(field_name) for field_name in LEARN_APP_FIELDS]
+        if "uses_learn_app" not in self.fields:
+            return Column(*learn_fields, data_loading_states=True)
+        return Column(
+            HTML(
+                format_html(
+                    "<label class='block font-medium mb-2'>{} "
+                    "<i class='fa-solid fa-circle-info text-gray-400' x-tooltip.raw='{}'></i></label>",
+                    _("Learn app"),
+                    _("Without a Learn app, workers get no training in CommCare and no learning credential."),
+                )
+            ),
+            Field(
+                "uses_learn_app",
+                css_class=CHECKBOX_CLASS,
+                wrapper_class="bg-slate-100 flex items-center justify-between p-4 rounded-lg",
+                **{"x-model": "usesLearnApp"},
+            ),
+            Div(*learn_fields, **{"x-show": "usesLearnApp"}),
+            data_loading_states=True,
+        )
+
     def _add_supervising_organization_field(self):
         """The supervising organization oversees the work; it does not replace the
         delivering organization chosen in `organization`. Both roles can coexist on the
@@ -645,6 +700,8 @@ class OpportunityInitForm(forms.ModelForm):
         )
 
     def clean_learn_app_domain(self):
+        if not self.uses_learn_app():
+            return None
         return _clean_app_domain(self.cleaned_data["learn_app_domain"])
 
     def clean_deliver_app_domain(self):
@@ -652,12 +709,18 @@ class OpportunityInitForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        if not self.uses_learn_app():
+            # The hidden Learn inputs still post whatever they held; a learn-less opportunity ignores them.
+            for field_name in LEARN_APP_FIELDS:
+                self._errors.pop(field_name, None)
+                cleaned_data[field_name] = None
         if cleaned_data:
             try:
-                cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
+                if self.uses_learn_app():
+                    cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
                 cleaned_data["deliver_app"] = json.loads(cleaned_data["deliver_app"])
 
-                if cleaned_data["learn_app"]["id"] == cleaned_data["deliver_app"]["id"]:
+                if cleaned_data["learn_app"] and cleaned_data["learn_app"]["id"] == cleaned_data["deliver_app"]["id"]:
                     self.add_error("learn_app", "Learn app and Deliver app cannot be same")
                     self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
             except KeyError:
@@ -670,7 +733,7 @@ class OpportunityInitForm(forms.ModelForm):
         """The chosen apps as `(app_type, cc_domain, cc_app_id)`, the shape `_verify_api_key_access` takes."""
         return [
             (app_type, self.cleaned_data[f"{app_type}_app_domain"], self.cleaned_data[f"{app_type}_app"]["id"])
-            for app_type in ("learn", "deliver")
+            for app_type in (("learn", "deliver") if self.uses_learn_app() else ("deliver",))
         ]
 
     def _build_commcare_app(self, *, app_type, organization, hq_server, created_by, update_existing=False):
@@ -712,13 +775,15 @@ class OpportunityInitForm(forms.ModelForm):
         organization = Organization.objects.get(slug=self.org_slug)
         hq_server = self.cleaned_data["hq_server"]
 
-        learn_app = self._build_commcare_app(
-            app_type="learn",
-            organization=organization,
-            hq_server=hq_server,
-            created_by=self.user.email,
-            update_existing=False,
-        )
+        learn_app = None
+        if self.uses_learn_app():
+            learn_app = self._build_commcare_app(
+                app_type="learn",
+                organization=organization,
+                hq_server=hq_server,
+                created_by=self.user.email,
+                update_existing=False,
+            )
         deliver_app = self._build_commcare_app(
             app_type="deliver",
             organization=organization,
@@ -755,7 +820,8 @@ class OpportunityInitForm(forms.ModelForm):
                 CredentialConfiguration.objects.get_or_create(
                     opportunity=opportunity,
                     defaults={
-                        "learn_level": UserCredential.LearnLevel.LEARN_PASSED,
+                        # Learn-less opportunities have no learning to credential.
+                        "learn_level": UserCredential.LearnLevel.LEARN_PASSED if opportunity.learn_app else None,
                         "delivery_level": UserCredential.DeliveryLevel.TWENTY_FIVE,
                     },
                 )
