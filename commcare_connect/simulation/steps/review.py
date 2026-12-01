@@ -2,6 +2,7 @@ import datetime
 import uuid
 from collections import Counter
 from functools import partial
+from itertools import cycle
 from types import SimpleNamespace
 
 from django.core.exceptions import PermissionDenied
@@ -69,12 +70,15 @@ class ReviewSteps:
         duplicates=0,
         no_gps=0,
         too_short=0,
+        revisit=None,
     ):
         """Submit ``per_worker`` deliver forms for each worker, spread over the last ``over_days`` days.
 
         ``duplicates``, ``no_gps`` and ``too_short`` are how many of each worker's forms trip that visit flag;
         whether a flag is raised still depends on the opportunity's verification settings, as in real use.
-        ``deliver_unit`` is a deliver-unit slug; defaults to the first one. Returns the created ``UserVisit``s.
+        ``deliver_unit`` is a deliver-unit slug; defaults to the first one. ``revisit`` is a list of earlier
+        ``UserVisit``s: each worker's forms then go to the beneficiaries of their own visits in it, in turn, instead
+        of new ones, as when a delivery needs visits to several deliver units. Returns the created ``UserVisit``s.
         """
         if duplicates + no_gps + too_short >= per_worker:
             raise ValueError(
@@ -97,11 +101,13 @@ class ReviewSteps:
                 times = self._visit_times(opportunity, worker, unit, per_worker, over_days, max_duration)
                 knobs = self._assign_knobs(per_worker, duplicates, no_gps, too_short)
                 entities = []
+                revisited = _beneficiaries(revisit, worker)
+                next_entity = partial(next, cycle(revisited)) if revisited else self._new_entity
                 for time_start, knob in zip(times, knobs):
                     if knob == "duplicate":
                         entity = self.rng.choice(entities)
                     else:
-                        entity = self._new_entity()
+                        entity = next_entity()
                         entities.append(entity)
                     duration = (
                         TOO_SHORT if knob == "too_short" else min_duration + self._minutes(*EXTRA_DURATION_MINUTES)
@@ -294,6 +300,12 @@ class ReviewSteps:
 
     def _minutes(self, low, high):
         return datetime.timedelta(minutes=self.rng.randint(low, high))
+
+
+def _beneficiaries(visits, worker):
+    """The beneficiaries of ``worker``'s visits among ``visits``, in the order first visited."""
+    own_visits = [visit for visit in visits or [] if visit.user_id == worker.id]
+    return list({visit.entity_id: (visit.entity_id, visit.entity_name) for visit in own_visits}.values())
 
 
 def _commcare_username(worker, app):

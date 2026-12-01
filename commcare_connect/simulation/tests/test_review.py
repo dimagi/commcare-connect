@@ -166,6 +166,19 @@ def test_deliver_ignores_the_limits_for_optional_units(sim, opportunity, workers
 
 
 @pytest.mark.django_db
+def test_deliver_can_revisit_earlier_beneficiaries(sim, opportunity, workers):
+    first = sim.deliver(opportunity, workers, per_worker=2, over_days=7)
+
+    revisits = sim.deliver(opportunity, workers, per_worker=4, over_days=7, revisit=first)
+
+    for worker in workers:
+        earlier = {visit.entity_id for visit in first if visit.user_id == worker.id}
+        again = Counter(visit.entity_id for visit in revisits if visit.user_id == worker.id)
+        # Each of the worker's own beneficiaries is visited again, in turn
+        assert again == dict.fromkeys(earlier, 2)
+
+
+@pytest.mark.django_db
 def test_deliver_needs_a_clean_form_per_worker(sim, opportunity, workers):
     with pytest.raises(ValueError, match="at least one clean form"):
         sim.deliver(opportunity, workers, per_worker=2, no_gps=1, too_short=1)
