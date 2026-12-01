@@ -31,13 +31,13 @@ that runs from about six weeks ago to now. All but `solicitations` also build op
 - `delivery_review`: clean and flagged visits (duplicate, no GPS, too short), approved, rejected or still pending
   with the network manager, and agreed or disagreed by the program manager.
 - `payments`: approved work paid to workers in full and in part, and invoices that are paid, ready to pay, and
-  waiting for program-manager review.
+  waiting for program-manager review. The network manager has an office address and a main contact in the LLO
+  Directory, so the invoice PDFs show them.
 - `payment_units`: one opportunity paying two kinds of visit at different rates, workers paid in full and in part,
   and an invoice whose line items split the work by payment unit.
 - `solicitations`: RFPs and EOIs in every state: public and open across countries, delivery types and deadlines
-  (enough to fill more than one page), private with the network manager invited, a draft, one past its deadline
-  but not yet closed, and one the hourly task has closed. A Celery worker running beat (`-B`) closes the expired
-  one within the hour. Needs the `solicitations` switch on (`./manage.py waffle_switch solicitations on --create`).
+  (enough to fill more than one page), private with the network manager invited, a draft, one scheduled to go live,
+  and one the hourly task has closed. Needs the `solicitations` switch on (`./manage.py waffle_switch solicitations on --create`).
 
 `--small` builds the fewest records that still show every state; that is what CI builds.
 
