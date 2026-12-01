@@ -42,17 +42,7 @@ def get_application(request):
         )
     api_key = HQApiKey.objects.get(id=api_key_id, hq_server=hq_server, user=request.user)
     applications = get_applications_for_user_by_domain(api_key, domain)
-    active_opps = Opportunity.objects.filter(
-        Q(learn_app__cc_domain=domain) | Q(deliver_app__cc_domain=domain),
-        active=True,
-        end_date__gte=datetime.date.today(),
-    ).select_related("learn_app", "deliver_app")
-    existing_apps = set()
-    for opp in active_opps:
-        # Either app can be missing, e.g. on a learn-less opportunity.
-        for app in (opp.learn_app, opp.deliver_app):
-            if app and app.cc_domain == domain:
-                existing_apps.add(app.cc_app_id)
+    existing_apps = app_ids_in_use(domain)
     options = []
     options.append(format_html("<option value='{}'>{}</option>", None, "Select an Application"))
     for app in applications:
@@ -61,3 +51,19 @@ def get_application(request):
             name = app["name"]
             options.append(format_html("<option value='{}'>{}</option>", value, name))
     return HttpResponse("\n".join(options))
+
+
+def app_ids_in_use(domain):
+    """The ids of `domain`'s apps that an active, unended opportunity already uses, so the picker can leave them
+    out. Either app can be missing, e.g. on a learn-less opportunity."""
+    active_opps = Opportunity.objects.filter(
+        Q(learn_app__cc_domain=domain) | Q(deliver_app__cc_domain=domain),
+        active=True,
+        end_date__gte=datetime.date.today(),
+    ).select_related("learn_app", "deliver_app")
+    return {
+        app.cc_app_id
+        for opp in active_opps
+        for app in (opp.learn_app, opp.deliver_app)
+        if app and app.cc_domain == domain
+    }
