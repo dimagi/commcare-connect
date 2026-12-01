@@ -625,7 +625,9 @@ class OpportunityInitForm(forms.ModelForm):
         opportunity_details_row = self.helper.layout[0]
         opportunity_details_row.fields.insert(1, Column(Field("organization"), css_class="col-span-2"))
 
-        if self.is_bound and not self.uses_learn_app():
+        if "uses_learn_app" in self.fields:
+            # The toggle hides these fields, and a hidden input marked `required` stops the browser submitting.
+            # `clean()` requires them when the toggle is on.
             for field_name in LEARN_APP_FIELDS:
                 self.fields[field_name].required = False
 
@@ -709,15 +711,20 @@ class OpportunityInitForm(forms.ModelForm):
         )
 
     def clean_learn_app_domain(self):
+        domain = self.cleaned_data["learn_app_domain"]
         if not self.uses_learn_app():
             return None
-        return _clean_app_domain(self.cleaned_data["learn_app_domain"])
+        if not domain and "uses_learn_app" in self.fields:
+            return domain  # reported as missing by clean()
+        return _clean_app_domain(domain)
 
     def clean_deliver_app_domain(self):
         return _clean_app_domain(self.cleaned_data["deliver_app_domain"])
 
     def clean(self):
         cleaned_data = super().clean()
+        if "uses_learn_app" in self.fields and self.uses_learn_app():
+            self._require_learn_fields(cleaned_data)
         if not self.uses_learn_app():
             # The hidden Learn inputs still post whatever they held; a learn-less opportunity ignores them.
             for field_name in LEARN_APP_FIELDS:
@@ -737,6 +744,11 @@ class OpportunityInitForm(forms.ModelForm):
             if not self.errors:
                 _verify_api_key_access(self, cleaned_data.get("api_key"), self._posted_apps())
             return cleaned_data
+
+    def _require_learn_fields(self, cleaned_data):
+        for field_name in LEARN_APP_FIELDS:
+            if field_name not in self._errors and cleaned_data.get(field_name) in (None, ""):
+                self.add_error(field_name, self.fields[field_name].error_messages["required"])
 
     def _posted_apps(self):
         """The chosen apps as `(app_type, cc_domain, cc_app_id)`, the shape `_verify_api_key_access` takes."""
@@ -845,8 +857,9 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
     )
     locked_learn_toggle_hint_text = (
         "Learn and Deliver apps, whether the opportunity uses a Learn app, and the API key cannot be changed after "
-        "Connect Workers have joined. You can still edit the learn app description and passing score."
+        "Connect Workers have joined."
     )
+    editable_learn_details_hint_text = " You can still edit the learn app description and passing score."
 
     def __init__(self, *args, **kwargs):
         opportunity = kwargs.get("instance")
@@ -904,6 +917,8 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
 
     def _app_hint_text(self):
         if self._has_existing_accesses and "uses_learn_app" in self.fields:
+            if self.uses_learn_app():
+                return self.locked_learn_toggle_hint_text + self.editable_learn_details_hint_text
             return self.locked_learn_toggle_hint_text
         return self.app_hint_text
 

@@ -762,6 +762,13 @@ class TestOpportunityInitUpdateForm:
         form = self._get_form(opportunity=opportunity, data={**self._valid_data(opportunity), "uses_learn_app": ""})
         assert "uses_learn_app" in form.errors
 
+    def test_locked_hint_for_learn_less_skips_learn_fields(self, opportunity, learn_less_flag):
+        self._make_learn_less(opportunity)
+        OpportunityAccessFactory(opportunity=opportunity)
+        hint = self._get_form(opportunity=opportunity, data=None)._app_hint_text()
+        assert "whether the opportunity uses a Learn app" in hint
+        assert "passing score" not in hint
+
     def test_hint_mentions_learn_choice_when_locked(self, opportunity, learn_less_flag):
         OpportunityAccessFactory(opportunity=opportunity)
         form = self._get_form(opportunity=opportunity, data=None)
@@ -841,6 +848,12 @@ class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
         assert 'x-data="{ usesLearnApp: true }"' in html
         assert 'x-model="usesLearnApp"' in html
         assert 'x-show="usesLearnApp"' in html
+
+    def test_hidden_learn_fields_dont_block_browser_submit(self, opportunity, learn_less_flag):
+        """Hidden inputs marked `required` stop the browser submitting, so the server enforces them instead."""
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        for field_name in LEARN_APP_FIELDS:
+            assert "required" not in form[field_name].build_widget_attrs({})
 
     def test_create_learn_less(self, opportunity, learn_less_flag, httpx_mock):
         form = self._valid_learn_less_form(httpx_mock, opportunity)
