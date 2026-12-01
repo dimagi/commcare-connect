@@ -3,6 +3,7 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
+from commcare_connect.solicitation.templatetags.solicitation_extras import has_reviews_in
 from commcare_connect.solicitation.tests.factories import SolicitationFactory, SolicitationReviewerFactory
 from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory
 
@@ -56,3 +57,11 @@ def test_my_reviews_sends_logged_out_visitors_to_log_in(client, organization):
 
     assert response.status_code == 302
     assert response.url.startswith(reverse("account_login"))
+
+
+def test_has_reviews_in(org_user_member, org_user_admin, organization):
+    assign(org_user_member, organization=organization)
+
+    assert has_reviews_in(org_user_member, organization)
+    assert not has_reviews_in(org_user_admin, organization)
+    assert not has_reviews_in(org_user_member, None)
