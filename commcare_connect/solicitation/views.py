@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.formats import date_format
-from django.utils.timezone import localtime
+from django.utils.timezone import localtime, now
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import DetailView, FormView, UpdateView
@@ -24,6 +24,7 @@ from commcare_connect.solicitation.filters import MarketplaceFilterSet, Received
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
+    SelectedApplicationsForm,
     SelectedParticipantsForm,
     SolicitationClosureForm,
     SolicitationForm,
@@ -47,7 +48,11 @@ from commcare_connect.solicitation.tables import (
     SolicitationReviewerTable,
     SolicitationTable,
 )
-from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
+from commcare_connect.solicitation.tasks import (
+    send_application_emails,
+    send_reviewer_assignment_emails,
+    send_solicitation_invite_emails,
+)
 from commcare_connect.utils.file import stored_file_response
 from commcare_connect.utils.tables import get_validated_page_size
 from commcare_connect.utils.views import HtmxModalFormMixin
@@ -549,6 +554,52 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
 
     def get_paginate_by(self, table_data):
         return get_validated_page_size(self.request)
+
+
+@method_decorator(org_pm_required, name="dispatch")
+class ApplicationBulkActionView(WaffleSwitchMixin, FormView):
+    waffle_switch = SOLICITATIONS
+    form_class = SelectedApplicationsForm
+    http_method_names = ["post"]
+    changes = None
+    email = None
+    done_message = None
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.fields["ids"].queryset = SolicitationApplication.objects.filter(
+            solicitation__organization=self.request.org, status=SolicitationApplication.Status.UNDER_REVIEW
+        )
+        return form
+
+    def form_valid(self, form):
+        # Locked, so a second PM acting on the same applications at once neither changes nor emails them again.
+        to_change = form.cleaned_data["ids"].exclude(**self.changes).select_for_update(of=("self",))
+        ids = list(to_change.values_list("pk", flat=True))
+        SolicitationApplication.objects.filter(pk__in=ids).update(
+            **self.changes, modified_by=self.request.user.email, date_modified=now()
+        )
+        transaction.on_commit(partial(send_application_emails, ids, self.email))
+        messages.success(self.request, self.done_message % {"count": len(ids)})
+        return redirect(
+            self.request.htmx.current_url_abs_path
+            or reverse("received_applications:list", args=[self.request.org.slug])
+        )
+
+    def form_invalid(self, form):
+        return HttpResponseBadRequest()
+
+
+class ApplicationShortlistView(ApplicationBulkActionView):
+    changes = {"shortlisted": True}
+    email = "shortlisted"
+    done_message = _("Shortlisted %(count)d application(s).")
+
+
+class ApplicationUnshortlistView(ApplicationBulkActionView):
+    changes = {"shortlisted": False}
+    email = "unshortlisted"
+    done_message = _("Removed %(count)d application(s) from the shortlist.")
 
 
 # Public marketplace ---------------------------------------------------------------------------------------------
