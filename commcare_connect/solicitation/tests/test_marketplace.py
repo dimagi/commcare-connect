@@ -2,8 +2,10 @@ import datetime
 import re
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
+from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import localdate, now
@@ -38,7 +40,9 @@ def in_days(days, hour=12, minute=0):
 
 
 def marketplace_filter(data):
-    return MarketplaceFilterSet(data=data, queryset=Solicitation.objects.public())
+    request = RequestFactory().get(MARKETPLACE_URL)
+    request.user = AnonymousUser()
+    return MarketplaceFilterSet(data=data, queryset=Solicitation.objects.public(), request=request)
 
 
 def custom_range(from_days, to_days):
