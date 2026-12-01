@@ -248,15 +248,7 @@ def _create_opp_and_form_json(
     access = OpportunityAccessFactory(user=user, opportunity=opportunity, accepted=True)
     claim = OpportunityClaimFactory(end_date=end_date, opportunity_access=access)
     OpportunityClaimLimit.create_claim_limits(opportunity, claim)
-
-    deliver_unit = DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=payment_unit, optional=optional)
-    stub = DeliverUnitStubFactory(id=deliver_unit.slug)
-    form_json = get_form_json(
-        form_block=stub.json,
-        domain=deliver_unit.app.cc_domain,
-        app_id=deliver_unit.app.cc_app_id,
-    )
-    return form_json
+    return get_form_json_for_payment_unit(payment_unit, optional=optional)
 
 
 def _submit_for_new_entity(api_client, form_json, user, oauth_application):
@@ -1102,8 +1094,10 @@ def test_receiver_visit_payment_unit_dates(
     assert visit.over_limit_reasons == ([OverLimitReasonChoices.claim_limit_ended] if is_over_limit else [])
 
 
-def get_form_json_for_payment_unit(payment_unit):
-    deliver_unit = DeliverUnitFactory(app=payment_unit.opportunity.deliver_app, payment_unit=payment_unit)
+def get_form_json_for_payment_unit(payment_unit, optional=False):
+    deliver_unit = DeliverUnitFactory(
+        app=payment_unit.opportunity.deliver_app, payment_unit=payment_unit, optional=optional
+    )
     stub = DeliverUnitStubFactory(id=deliver_unit.slug)
     form_json = get_form_json(
         form_block=stub.json,
