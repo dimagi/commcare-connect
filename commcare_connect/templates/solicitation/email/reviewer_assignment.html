@@ -4,4 +4,7 @@
   <p>
     {{ solicitation.organization.name }} has given you the {{ assignment.get_role_display|lower }} role on "{{ solicitation.title }}" ({{ solicitation.get_type_display }}).
   </p>
+  <p>
+    <a href="{{ reviews_url }}">See your reviews</a>
+  </p>
 {% endblock %}
