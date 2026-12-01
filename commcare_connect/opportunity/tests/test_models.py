@@ -241,7 +241,7 @@ class TestPaymentInvoice:
 
 @pytest.fixture
 def default_entity(db):
-    # Seeded by migration 0157 and restored by the ensure_default_billed_entity autouse fixture.
+    # Seeded by migration 0160 and restored by the ensure_default_billed_entity autouse fixture.
     return BilledEntity.objects.get(is_default=True)
 
 

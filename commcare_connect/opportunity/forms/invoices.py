@@ -158,7 +158,8 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
         required=False,
     )
     # Not in Meta.fields: read-only mode swaps in a text field, and ModelForm would otherwise put the FK's pk in
-    # self.initial for it. empty_label=None because the initial value is only set after construction.
+    # self.initial for it. empty_label=None drops the blank choice so a Bill To is always picked. Django only drops
+    # it itself when initial is passed to the constructor, and _prepare_bill_to_field() sets initial later.
     bill_to = forms.ModelChoiceField(label=_("Bill to"), queryset=BilledEntity.objects.none(), empty_label=None)
 
     class Meta:
