@@ -49,10 +49,10 @@ def get_application(request):
     ).select_related("learn_app", "deliver_app")
     existing_apps = set()
     for opp in active_opps:
-        if opp.learn_app.cc_domain == domain:
-            existing_apps.add(opp.learn_app.cc_app_id)
-        if opp.deliver_app.cc_domain == domain:
-            existing_apps.add(opp.deliver_app.cc_app_id)
+        # Either app can be missing, e.g. on a learn-less opportunity.
+        for app in (opp.learn_app, opp.deliver_app):
+            if app and app.cc_domain == domain:
+                existing_apps.add(app.cc_app_id)
     options = []
     options.append(format_html("<option value='{}'>{}</option>", None, "Select an Application"))
     for app in applications:
