@@ -743,6 +743,13 @@ class TestOpportunityInitUpdateForm:
         assert "learn_app_passing_score" in form.errors
         assert 'x-data="{ usesLearnApp: true }"' in render_crispy_form(form)
 
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_removing_learn_app_rejected_when_worker_joined_after_page_load(self, opportunity, learn_less_flag):
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        OpportunityAccessFactory(opportunity=opportunity)  # joins after the form was built
+
+        assert "uses_learn_app" in form.errors
+
     def test_learn_less_with_workers_joined_stays_learn_less(self, opportunity, learn_less_flag):
         self._make_learn_less(opportunity)
         OpportunityAccessFactory(opportunity=opportunity)

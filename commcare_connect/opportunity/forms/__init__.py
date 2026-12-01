@@ -962,7 +962,16 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
                         field_name,
                         "This field cannot be edited after Connect Workers have joined the opportunity.",
                     )
+        elif self._removes_learn_app() and OpportunityAccess.objects.filter(opportunity=self.instance).exists():
+            # A worker joined after the page loaded, so the toggle wasn't locked when it was posted.
+            self.add_error(
+                "uses_learn_app",
+                "This field cannot be edited after Connect Workers have joined the opportunity.",
+            )
         return cleaned_data
+
+    def _removes_learn_app(self):
+        return self.instance.learn_app_id is not None and not self.uses_learn_app()
 
     def save(self, commit=True):
         opportunity = self.instance
