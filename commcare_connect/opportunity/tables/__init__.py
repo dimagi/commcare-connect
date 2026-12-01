@@ -698,8 +698,8 @@ class PaymentUnitTable(OrgContextTable):
     max_total = tables.Column(verbose_name="Total Deliveries")
     max_daily = tables.Column(default=gettext_lazy("No limit"))
     deliver_units = tables.Column(verbose_name="Delivery Units")
-    amount = tables.Column(verbose_name="Worker pay per delivery")
-    org_amount = tables.Column(verbose_name="Org pay per delivery")
+    amount = tables.Column(verbose_name="Worker pay per delivery", accessor="current_flw_amount")
+    org_amount = tables.Column(verbose_name="Org pay per delivery", accessor="current_org_amount")
 
     def __init__(self, *args, **kwargs):
         self.can_edit = kwargs.pop("is_program_manager", False)

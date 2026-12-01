@@ -75,7 +75,7 @@ def get_payment_unit_breakdown(opportunity: Opportunity) -> PaymentUnitBreakdown
 
 
 def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
-    # One query; worker pay reuses the Worker Payments card's subqueries so the two cards always agree
+    # Worker pay reuses the Worker Payments card's subqueries so the two cards always agree
     totals = (
         Opportunity.objects.filter(pk=opportunity.pk)
         .select_related("currency")
@@ -83,7 +83,6 @@ def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
             total_accrued=total_accrued_sq(),
             total_paid=total_paid_sq(),
             org_earned=total_org_accrued_sq(),
-            has_org_pay_unit=Exists(PaymentUnit.objects.filter(opportunity=OuterRef("pk"), org_amount__gt=0)),
         )
         .get()
     )
@@ -93,8 +92,12 @@ def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
         worker_earned=int(totals.total_accrued),
         org_earned=totals.org_earned,
         paid=int(totals.total_paid),
-        has_org_pay=totals.org_earned > 0 or totals.has_org_pay_unit,
+        has_org_pay=totals.org_earned > 0 or _has_org_pay_unit(opportunity),
     )
+
+
+def _has_org_pay_unit(opportunity):
+    return any(pu.current_org_amount for pu in opportunity.paymentunit_set.prefetch_related("pay_rates"))
 
 
 def _status_counts_by_payment_unit(opportunity):

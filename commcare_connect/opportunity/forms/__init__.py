@@ -1503,6 +1503,11 @@ class PaymentUnitForm(forms.ModelForm):
 
         super().__init__(*args, **kwargs)
 
+        if self.instance.pk:
+            # Saving writes amount/org_amount, and PaymentUnit.save() copies them to the Active Pay Rate
+            rate = self.instance.active_pay_rate()
+            self.initial["amount"] = rate.flw_amount
+            self.initial["org_amount"] = rate.org_amount
         self.fields["org_amount"].required = bool(self.opportunity)
         if not switch_is_active(OPTIONAL_DAILY_LIMIT):
             del self.fields["no_daily_limit"]

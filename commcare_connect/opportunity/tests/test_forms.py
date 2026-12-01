@@ -1714,6 +1714,16 @@ class TestPaymentUnitFormBudgetValidation:
         assert form.is_valid() == expect_valid
 
 
+@pytest.mark.django_db
+def test_payment_unit_form_starts_from_the_active_pay_rate(opportunity):
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=4, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=3)
+
+    form = _payment_unit_form(opportunity, instance=unit)
+
+    assert (form.initial["amount"], form.initial["org_amount"]) == (7, 3)
+
+
 def _payment_unit_form(opportunity, data=None, instance=None, deliver_units=None):
     deliver_units = deliver_units or [DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=None)]
     if data is not None:

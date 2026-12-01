@@ -1820,7 +1820,9 @@ class OpportunityPaymentUnitTableView(OpportunityObjectMixin, OrgContextSingleTa
     table_pagination = False
 
     def get_queryset(self):
-        return PaymentUnit.objects.filter(opportunity=self.get_opportunity()).prefetch_related("deliver_units")
+        return PaymentUnit.objects.filter(opportunity=self.get_opportunity()).prefetch_related(
+            "deliver_units", "pay_rates"
+        )
 
     def get_table_kwargs(self):
         kwargs = super().get_table_kwargs()
