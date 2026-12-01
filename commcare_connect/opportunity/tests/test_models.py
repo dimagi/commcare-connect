@@ -1188,6 +1188,15 @@ class TestPaymentUnitRateLookups:
 
 
 @pytest.mark.django_db
+def test_current_pay_falls_back_to_the_unit_fields_without_an_active_pay_rate(caplog):
+    unit = PaymentUnitFactory(amount=4, org_amount=1)
+    unit.pay_rates.all().delete()
+
+    assert (unit.current_flw_amount, unit.current_org_amount) == (4, 1)
+    assert f"Payment unit {unit.pk} has no Active Pay Rate" in caplog.text
+
+
+@pytest.mark.django_db
 class TestInitialPayRate:
     @pytest.mark.parametrize("unit_start", [None, -5, +5])
     def test_created_with_payment_unit_dated_today(self, unit_start):
