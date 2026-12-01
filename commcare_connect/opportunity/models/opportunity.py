@@ -315,6 +315,22 @@ class Opportunity(BaseModel):
             return None if remaining_budget >= 0 else 0
         return max(remaining_budget, 0) // budget_per_worker
 
+    def per_visit_cost_by_claim(self, claims):
+        """What one visit of each payment unit in a claim costs the budget, for each claim with claim limits.
+
+        ``claims`` is anything ``opportunity_claim__in`` takes: claims or their ids.
+        """
+        from commcare_connect.opportunity.models.access import OpportunityClaimLimit
+
+        cost_per_delivery_by_unit = {
+            pu.pk: pu.budget_cost_per_delivery for pu in self.paymentunit_set.prefetch_related("pay_rates")
+        }
+        costs = {}
+        claim_limits = OpportunityClaimLimit.objects.filter(opportunity_claim__in=claims)
+        for claim_id, payment_unit_id in claim_limits.values_list("opportunity_claim_id", "payment_unit_id"):
+            costs[claim_id] = costs.get(claim_id, 0) + cost_per_delivery_by_unit[payment_unit_id]
+        return costs
+
     def _claims_by_unit(self, payment_units=None):
         """For each payment unit, how many deliveries workers' claim limits allow, and what they cost the budget."""
         from commcare_connect.opportunity.models.access import OpportunityClaimLimit
@@ -358,7 +374,7 @@ class Opportunity(BaseModel):
         return limits["daily_total"]
 
     @property
-    def budget_per_visit(self):
+    def flw_budget_per_visit(self):
         return sum(pu.current_flw_amount for pu in self.paymentunit_set.all())
 
     def budget_per_user(self, include_org_pay=True):

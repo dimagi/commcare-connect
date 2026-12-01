@@ -259,7 +259,7 @@ def test_opportunity_stats(opportunity: Opportunity, user: User):
     assert opportunity.allotted_visits == sum([pu.max_total for pu in payment_units]) * opportunity.budgeted_workers
     assert opportunity.max_visits_per_user == sum([pu.max_total for pu in payment_units])
     assert opportunity.daily_max_visits_per_user == sum([pu.max_daily for pu in payment_units])
-    assert opportunity.budget_per_visit == sum([pu.amount for pu in payment_units])
+    assert opportunity.flw_budget_per_visit == sum([pu.amount for pu in payment_units])
 
     access = OpportunityAccessFactory(user=user, opportunity=opportunity)
     claim = OpportunityClaimFactory(opportunity_access=access)
@@ -473,7 +473,7 @@ def test_budget_reads_the_pay_rate_history(opportunity: Opportunity):
     # A full limit costs 10 × 20; the budget of 100 only funded 5 of them
     assert opportunity.budget_per_user() == 200
     assert opportunity.budget_per_user(include_org_pay=False) == 150
-    assert opportunity.budget_per_visit == 15
+    assert opportunity.flw_budget_per_visit == 15
     assert opportunity.max_workers == 1
 
 

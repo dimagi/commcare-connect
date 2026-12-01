@@ -188,7 +188,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
         return obj.daily_max_visits_per_user or -1
 
     def get_budget_per_visit(self, obj):
-        return obj.budget_per_visit or -1
+        return obj.flw_budget_per_visit or -1
 
     def get_budget_per_user(self, obj):
         return obj.budget_per_user(include_org_pay=False)

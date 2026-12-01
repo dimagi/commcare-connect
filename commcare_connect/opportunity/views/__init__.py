@@ -679,6 +679,7 @@ def add_budget_existing_users(request, org_slug=None, opp_id=None):
         },
     ]
 
+    per_visit_cost = request.opportunity.per_visit_cost_by_claim(opportunity_claims)
     return render(
         request,
         "opportunity/add_visits_existing_users.html",
@@ -687,22 +688,12 @@ def add_budget_existing_users(request, org_slug=None, opp_id=None):
             "tabs": tabs,
             "path": path,
             "opportunity_claims": opportunity_claims,
-            "per_visit_costs_json": json.dumps(_per_visit_cost_by_claim(request.opportunity, opportunity_claims)),
+            "per_visit_costs_json": json.dumps(
+                {claim.id: per_visit_cost.get(claim.id, 0) for claim in opportunity_claims}
+            ),
             "opportunity": request.opportunity,
         },
     )
-
-
-def _per_visit_cost_by_claim(opportunity, opportunity_claims):
-    """What one more visit of every payment unit in a claim costs the budget, for each claim."""
-    cost_per_delivery_by_unit = {
-        pu.pk: pu.budget_cost_per_delivery for pu in opportunity.paymentunit_set.prefetch_related("pay_rates")
-    }
-    costs = {claim.id: 0 for claim in opportunity_claims}
-    claim_limits = OpportunityClaimLimit.objects.filter(opportunity_claim__in=opportunity_claims)
-    for claim_id, payment_unit_id in claim_limits.values_list("opportunity_claim_id", "payment_unit_id"):
-        costs[claim_id] += cost_per_delivery_by_unit[payment_unit_id]
-    return costs
 
 
 @opp_standard_access_required

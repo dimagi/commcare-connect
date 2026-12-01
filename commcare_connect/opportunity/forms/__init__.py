@@ -1249,12 +1249,8 @@ class AddBudgetExistingUsersForm(forms.Form):
     @cached_property
     def claim_limits(self):
         selected_users = self.cleaned_data.get("selected_users", [])
-        return (
-            OpportunityClaimLimit.objects.filter(opportunity_claim__in=selected_users)
-            .select_related(
-                "opportunity_claim__opportunity_access__user", "opportunity_claim__opportunity_access", "payment_unit"
-            )
-            .prefetch_related("payment_unit__pay_rates")
+        return OpportunityClaimLimit.objects.filter(opportunity_claim__in=selected_users).select_related(
+            "opportunity_claim__opportunity_access__user", "opportunity_claim__opportunity_access", "payment_unit"
         )
 
     def clean(self):
@@ -1338,10 +1334,8 @@ class AddBudgetExistingUsersForm(forms.Form):
     def _get_budget_change(self, number_of_visits):
         if self.cleaned_data.get("adjustment_type") == self.AdjustmentType.DECREASE_VISITS:
             number_of_visits = -number_of_visits
-        budget_change = 0
-        for claim in self.claim_limits:
-            budget_change += claim.payment_unit.budget_cost_per_delivery * number_of_visits
-        return budget_change
+        selected_claims = self.cleaned_data.get("selected_users", [])
+        return sum(self.opportunity.per_visit_cost_by_claim(selected_claims).values()) * number_of_visits
 
     def clean_end_date(self):
         end_date = self.cleaned_data.get("end_date")

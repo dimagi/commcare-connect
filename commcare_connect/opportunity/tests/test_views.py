@@ -86,7 +86,6 @@ from commcare_connect.opportunity.utils.invoice_export import invoice_pdf_filena
 from commcare_connect.opportunity.views import (
     OpportunityList,
     _fixed_hq_server,
-    _per_visit_cost_by_claim,
     add_api_key,
     api_key_owner_warning,
     get_export_task_id,
@@ -291,10 +290,10 @@ def test_add_budget_costs_read_the_pay_rate_history(opportunity: Opportunity):
     unit.pay_rates.update(flw_amount=7, org_amount=2)
     claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
     OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=unit, max_visits=5)
-    unlimited_claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
+    OpportunityClaimFactory(opportunity_access__opportunity=opportunity)  # no claim limits, so not listed
     claims = OpportunityClaim.objects.filter(opportunity_access__opportunity=opportunity)
 
-    assert _per_visit_cost_by_claim(opportunity, claims) == {claim.id: 9, unlimited_claim.id: 0}
+    assert opportunity.per_visit_cost_by_claim(claims) == {claim.id: 9}
 
     form = AddBudgetExistingUsersForm(
         opportunity_claims=claims,
