@@ -221,7 +221,7 @@ def ensure_currency_country_data(db):
 
 @pytest.fixture(autouse=True)
 def ensure_default_billed_entity(db):
-    # transaction=True tests flush the row migration 0157 seeds, and invoices can't be created without a default.
+    # transaction=True tests flush the row migration 0160 seeds, and invoices can't be created without a default.
     # Same text as the seed, so the PDF still matches the old hardcoded address after a flush.
     BilledEntity = django_apps.get_model("opportunity", "BilledEntity")
     BilledEntity.objects.get_or_create(
