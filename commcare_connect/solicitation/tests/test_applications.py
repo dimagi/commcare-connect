@@ -167,13 +167,15 @@ class TestReceivedApplicationsView:
         choices = {value for value, _ in response.context["filter"].form.fields["status"].choices if value}
         assert choices == {Status.SUBMITTED, Status.UNDER_REVIEW, Status.AWARDED, Status.REJECTED}
 
-    @pytest.mark.parametrize("query, applied", [("", False), ("?shortlisted=on", True), ("?status=awarded", True)])
-    def test_clear_filters_is_enabled_only_when_filters_apply(self, pm_client, solicitation, query, applied):
+    @pytest.mark.parametrize(
+        "query, applied_count",
+        [("", 0), ("?shortlisted=on", 1), ("?status=awarded", 1), ("?status=awarded&shortlisted=on", 2)],
+    )
+    def test_clear_filters_shows_only_when_filters_apply(self, pm_client, solicitation, query, applied_count):
         response = pm_client.get(received_url(solicitation.organization) + query)
 
-        assert response.context["filters_applied"] is applied
-        button = response.content.decode().split("Clear filters")[0].rsplit("<button", 1)[1]
-        assert ("disabled" not in button) is applied
+        assert response.context["filters_applied_count"] == applied_count
+        assert ("Clear filters" in response.content.decode()) is bool(applied_count)
 
 
 @pytest.mark.django_db

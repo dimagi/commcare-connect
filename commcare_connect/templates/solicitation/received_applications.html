@@ -8,7 +8,12 @@
   <div id="application-list" class="flex flex-col gap-2 w-full">
     <div class="flex flex-wrap items-center justify-between gap-3 w-full px-4 py-2 bg-slate-50 rounded-lg shadow-sm min-h-14">
       <h1 class="text-sm text-brand-deep-purple">{% translate "Applications" %}</h1>
-      {% include "solicitation/partials/table_filter.html" with target="#application-list" %}
+      <div class="flex flex-wrap items-center gap-3">
+        {% if filters_applied %}
+          <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
+        {% endif %}
+        {% include "components/filter_modal.html" with form_id="applicationFilterForm" hx_target="#application-list" %}
+      </div>
     </div>
     <div class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
   </div>
