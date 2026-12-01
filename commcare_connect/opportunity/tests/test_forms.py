@@ -454,6 +454,20 @@ class TestOpportunityInitUpdateForm:
             deliver_domain=opportunity.deliver_app.cc_domain,
         )
 
+    def _locked_fields_data(self, opportunity):
+        """What the edit form posts once workers have joined: the app fields are disabled, so they aren't sent."""
+        return self._build_form_data(
+            opportunity,
+            learn_payload=None,
+            learn_domain=None,
+            learn_description="updated learn description",
+            learn_score=91,
+            deliver_payload=None,
+            deliver_domain=None,
+            include_disabled_fields=False,
+            name="updated opportunity",
+        )
+
     def _get_form(self, *, opportunity, data, user=None):
         return OpportunityInitUpdateForm(
             data=data,
@@ -631,19 +645,7 @@ class TestOpportunityInitUpdateForm:
         OpportunityAccessFactory(opportunity=opportunity)
         learn_app = opportunity.learn_app
 
-        form_data = self._build_form_data(
-            opportunity,
-            learn_payload=None,
-            learn_domain=None,
-            learn_description="updated learn description",
-            learn_score=91,
-            deliver_payload=None,
-            deliver_domain=None,
-            include_disabled_fields=False,
-            name="updated opportunity",
-        )
-
-        form = self._get_form(opportunity=opportunity, data=form_data)
+        form = self._get_form(opportunity=opportunity, data=self._locked_fields_data(opportunity))
         assert form.is_valid(), form.errors
 
         updated_opportunity = form.save()
@@ -723,16 +725,7 @@ class TestOpportunityInitUpdateForm:
     def test_disabled_toggle_keeps_learn_app_when_workers_joined(self, opportunity, learn_less_flag):
         OpportunityAccessFactory(opportunity=opportunity)
         learn_app_id = opportunity.learn_app_id
-        form_data = self._build_form_data(
-            opportunity,
-            learn_payload=None,
-            learn_domain=None,
-            learn_description="updated learn description",
-            learn_score=91,
-            deliver_payload=None,
-            deliver_domain=None,
-            include_disabled_fields=False,
-        )
+        form_data = self._locked_fields_data(opportunity)
 
         form = self._get_form(opportunity=opportunity, data=form_data)
 
@@ -820,6 +813,12 @@ class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
         form.data.update(extra_data)
         return form
 
+    def _valid_learn_less_form(self, httpx_mock, opportunity):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(opportunity)
+        assert form.is_valid(), form.errors
+        return form
+
     def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
         assert "uses_learn_app" not in self._build_form(opportunity).fields
 
@@ -834,9 +833,7 @@ class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
         assert 'x-show="usesLearnApp"' in html
 
     def test_create_learn_less(self, opportunity, learn_less_flag, httpx_mock):
-        self._mock_deliver_app_only(httpx_mock, opportunity)
-        form = self._learn_less_form(opportunity)
-        assert form.is_valid(), form.errors
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
 
         new_opportunity = form.save()
 
@@ -867,9 +864,7 @@ class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
 
     @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
     def test_learn_less_credentials_have_no_learn_level(self, opportunity, learn_less_flag, httpx_mock):
-        self._mock_deliver_app_only(httpx_mock, opportunity)
-        form = self._learn_less_form(opportunity)
-        assert form.is_valid(), form.errors
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
 
         credential_config = CredentialConfiguration.objects.get(opportunity=form.save())
 
