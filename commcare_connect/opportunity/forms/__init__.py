@@ -287,9 +287,11 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
                             ),
                         )
                     ),
-                    Column(
-                        Field("learn_level"),
-                        **{"x-show": "credentialsEnabled"},
+                    *(
+                        # Learn-less opportunities have no learning to credential.
+                        [Column(Field("learn_level"), **{"x-show": "credentialsEnabled"})]
+                        if self.instance.learn_app_id
+                        else []
                     ),
                     Column(
                         Field("delivery_level"),
@@ -326,13 +328,14 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
             required=False,
             initial=credential_config is not None,
         )
-        self.fields["learn_level"] = forms.ChoiceField(
-            choices=[("", _("None"))] + UserCredential.LearnLevel.choices,
-            required=False,
-            label=_("Learn Level"),
-            help_text=_("Credential level required for completing the learning phase."),
-            initial=credential_config.learn_level if credential_config else "",
-        )
+        if self.instance.learn_app_id:
+            self.fields["learn_level"] = forms.ChoiceField(
+                choices=[("", _("None"))] + UserCredential.LearnLevel.choices,
+                required=False,
+                label=_("Learn Level"),
+                help_text=_("Credential level required for completing the learning phase."),
+                initial=credential_config.learn_level if credential_config else "",
+            )
         self.fields["delivery_level"] = forms.ChoiceField(
             choices=[("", _("None"))] + UserCredential.DeliveryLevel.choices,
             required=False,
@@ -383,7 +386,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         opportunity has the HQ server and apps it checks."""
         if self.request is None or not self.instance.pk:
             return False
-        if not (self.instance.hq_server_id and self.instance.learn_app_id and self.instance.deliver_app_id):
+        if not (self.instance.hq_server_id and self.instance.deliver_app_id):
             return False
         return program_access_level_from_request(self.request, self.instance.program).has_admin
 
