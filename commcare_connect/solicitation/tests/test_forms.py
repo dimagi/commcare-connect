@@ -4,7 +4,14 @@ import pytest
 from django.utils.timezone import now
 
 from commcare_connect.program.tests.factories import _get_default_country
-from commcare_connect.solicitation.forms import CriterionForm, QuestionForm, SolicitationForm, publish_errors
+from commcare_connect.solicitation.forms import (
+    CriterionForm,
+    QuestionForm,
+    SolicitationClosureForm,
+    SolicitationForm,
+    SolicitationPublishForm,
+    publish_errors,
+)
 from commcare_connect.solicitation.models import Solicitation, SolicitationQuestion
 from commcare_connect.solicitation.tests.conftest import deadline
 from commcare_connect.solicitation.tests.factories import SolicitationEvaluationCriterionFactory, SolicitationFactory
@@ -98,6 +105,59 @@ def test_publish_errors(overrides, weights, blocked_steps):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
+    "schedule, go_live_days, valid",
+    [
+        (False, None, True),
+        # Publishing now, so a date left in the hidden field is dropped.
+        (False, -1, True),
+        (True, None, False),
+        (True, 1, True),
+        (True, -1, False),
+        # The default deadline is 30 days away, so this goes live after applications close.
+        (True, 31, False),
+    ],
+)
+def test_publish_form_go_live_date(schedule, go_live_days, valid):
+    solicitation = SolicitationFactory(country=_get_default_country())
+    SolicitationEvaluationCriterionFactory(solicitation=solicitation, weight=100)
+    data = {"go_live_date": "" if go_live_days is None else deadline(go_live_days)}
+    if schedule:
+        data["schedule"] = "on"
+
+    form = SolicitationPublishForm(data, instance=solicitation)
+
+    assert form.is_valid() is valid
+    if valid:
+        assert (form.cleaned_data["go_live_date"] is not None) is schedule
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "factory_kwargs, weight",
+    [
+        ({"country": None}, 100),
+        ({}, 90),
+        # Live already, so there's nothing left to publish.
+        ({"status": Solicitation.Status.ACTIVE}, 100),
+    ],
+)
+def test_publish_form_rejects_what_cant_be_published(factory_kwargs, weight):
+    solicitation = SolicitationFactory(**{"country": _get_default_country()} | factory_kwargs)
+    SolicitationEvaluationCriterionFactory(solicitation=solicitation, weight=weight)
+
+    assert not SolicitationPublishForm({}, instance=solicitation).is_valid()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_publish_form_starts_with_schedule_on_for_a_scheduled_solicitation(scheduled):
+    form = SolicitationPublishForm(instance=SolicitationFactory(scheduled=scheduled))
+
+    assert form["schedule"].value() is scheduled
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
     "question_type, options, valid, saved_options",
     [
         (SolicitationQuestion.QuestionType.CHOICE, "Yes\r\nNo", True, ["Yes", "No"]),
@@ -146,3 +206,11 @@ def test_criterion_weight_bounds(weight, valid):
     form = CriterionForm({"label": "Technical expertise", "weight": weight})
 
     assert form.is_valid() is valid
+
+
+@pytest.mark.parametrize(
+    "reason, valid",
+    [("Funding withdrawn", True), ("", False), ("   ", False), ("x" * 150, True), ("x" * 151, False)],
+)
+def test_closure_reason(reason, valid):
+    assert SolicitationClosureForm({"closure_reason": reason}).is_valid() is valid
