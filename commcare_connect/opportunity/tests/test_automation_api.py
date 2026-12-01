@@ -59,6 +59,10 @@ class TestPaymentUnits:
         )
         assert response.status_code == 201
         assert len(response.data["payment_units"]) == 1
+        assert (response.data["payment_units"][0]["amount"], response.data["payment_units"][0]["org_amount"]) == (
+            500,
+            100,
+        )
         pu = PaymentUnit.objects.get(opportunity=opportunity)
         assert pu.name == "Visit"
         assert pu.amount == 500

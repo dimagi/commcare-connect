@@ -146,6 +146,8 @@ class PaymentUnitListCreateSerializer(serializers.Serializer):
 
 
 class PaymentUnitResponseSerializer(serializers.ModelSerializer):
+    amount = serializers.IntegerField(source="current_flw_amount", read_only=True)
+    org_amount = serializers.IntegerField(source="current_org_amount", read_only=True)
     required_deliver_units = serializers.SerializerMethodField()
     optional_deliver_units = serializers.SerializerMethodField()
 
