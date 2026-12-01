@@ -10,10 +10,9 @@ from datetime import timedelta
 from decimal import Decimal
 from functools import cached_property
 from http import HTTPStatus
-from urllib.parse import urlencode, urlparse, urlunsplit
+from urllib.parse import urlencode
 
 import httpx
-import pghistory
 from celery.result import AsyncResult
 from crispy_forms.utils import render_crispy_form
 from django.contrib import messages
@@ -22,7 +21,7 @@ from django.contrib.humanize.templatetags.humanize import intcomma
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.cache import cache
 from django.core.files.storage import default_storage, storages
-from django.db.models import Count, F, FloatField, Func, Q, Sum, Value
+from django.db.models import F, FloatField, Func, Q, Sum, Value
 from django.db.models.functions import Cast, Coalesce
 from django.forms import modelformset_factory
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, HttpResponseNotFound, JsonResponse
@@ -37,14 +36,14 @@ from django.utils.text import slugify
 from django.utils.timezone import is_aware, localtime, now
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
-from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
-from django.views.generic import CreateView, DetailView, TemplateView, UpdateView
+from django.views.generic import DetailView, UpdateView
 from django_tables2 import RequestConfig, SingleTableView
 from geopy import distance
 from waffle import flag_is_active, switch_is_active
 
+from commcare_connect.commcarehq.models import HQServer
 from commcare_connect.connect_id_client import fetch_users
 from commcare_connect.flags.flag_names import MICROPLANNING, WEEKLY_PERFORMANCE_REPORT
 from commcare_connect.flags.switch_names import WORKER_VISITS_TASKS
@@ -53,30 +52,22 @@ from commcare_connect.microplanning.models import WorkAreaInaccessibilityRequest
 from commcare_connect.opportunity.api.serializers.mobile import remove_opportunity_access_cache
 from commcare_connect.opportunity.app_xml import AppNoBuildException
 from commcare_connect.opportunity.decorators import require_manual_visit_verification
-from commcare_connect.opportunity.exceptions import ListTooLongError, TaskAlreadyAssignedError
 from commcare_connect.opportunity.filters import (
-    AssignedTaskFilterSet,
     FilterMixin,
     OpportunityListFilterSet,
 )
 from commcare_connect.opportunity.forms import (
     AddBudgetExistingUsersForm,
     AddBudgetNewUsersForm,
-    AddTaskTypeForm,
     AudioAttachmentTranscribeForm,
-    CreateTaskForm,
     DeliverUnitFlagsForm,
-    EditAssignedTaskForm,
-    EditTaskTypeForm,
+    ExportFormatForm,
     FormJsonValidationRulesForm,
     HQApiKeyCreateForm,
     OpportunityChangeForm,
     OpportunityFinalizeForm,
-    OpportunityInitForm,
-    OpportunityInitUpdateForm,
     OpportunityUserInviteForm,
     OpportunityVerificationFlagsConfigForm,
-    PaymentExportForm,
     PaymentUnitForm,
     SendMessageMobileUsersForm,
     VisitExportForm,
@@ -84,16 +75,14 @@ from commcare_connect.opportunity.forms import (
 from commcare_connect.opportunity.helpers import (
     OpportunityData,
     amount_with_currency,
+    api_key_owner_has_left,
     get_opportunity_delivery_progress,
     get_opportunity_funnel_progress,
     get_payment_report_data,
 )
 from commcare_connect.opportunity.models import (
-    AssignedTask,
-    AssignedTaskStatus,
     AudioAttachment,
     BlobMeta,
-    CompletedWork,
     DeliverUnit,
     DeliverUnitFlagRules,
     FormJsonValidationRules,
@@ -115,8 +104,6 @@ from commcare_connect.opportunity.models import (
     VisitValidationStatus,
 )
 from commcare_connect.opportunity.tables import (
-    AssignedTaskListTable,
-    CompletedWorkTable,
     DeliverUnitTable,
     LearnModuleTable,
     OpportunityTable,
@@ -124,7 +111,6 @@ from commcare_connect.opportunity.tables import (
     PaymentUnitTable,
     ProgramManagerOpportunityTable,
     SuspendedUsersTable,
-    TaskTable,
     header_with_tooltip,
 )
 from commcare_connect.opportunity.tasks import (
@@ -137,7 +123,6 @@ from commcare_connect.opportunity.tasks import (
     generate_review_visit_export,
     generate_user_status_export,
     generate_visit_export,
-    generate_work_status_export,
     get_payment_upload_key,
     invite_user,
     send_push_notification_task,
@@ -146,7 +131,6 @@ from commcare_connect.opportunity.tasks import (
 from commcare_connect.opportunity.visit_import import (
     PAYMENT_IMPORT_FORMATS,
     ImportException,
-    bulk_update_completed_work_status,
     bulk_update_visit_review_status,
     update_payment_accrued,
 )
@@ -162,8 +146,8 @@ from commcare_connect.organization.decorators import (
     opportunity_pm_required,
     opportunity_required,
     org_view_access_required,
-    program_admin_access_required,
 )
+from commcare_connect.program.models import Program
 from commcare_connect.program.utils import (
     AccessLevel,
     is_opportunity_pm,
@@ -182,11 +166,8 @@ from commcare_connect.utils.datetime import get_start_end_date_range_with_time
 from commcare_connect.utils.db import get_object_by_uuid_or_int
 from commcare_connect.utils.file import get_file_extension
 from commcare_connect.utils.flags import FlagLabels, Flags
-from commcare_connect.utils.oauth_tokens import TokenRefreshError
-from commcare_connect.utils.ocs_api import OcsApiError, list_chatbots, user_has_connected_ocs
 from commcare_connect.utils.tables import (
     DATE_TIME_FORMAT,
-    DEFAULT_PAGE_SIZE,
     PAGE_SIZE_OPTIONS,
     get_validated_page_size,
 )
@@ -194,7 +175,6 @@ from commcare_connect.utils.tables import (
 logger = logging.getLogger(__name__)
 
 EXPORT_ROW_LIMIT = 10_000
-_NEXT_WORKER_TASKS = "worker_tasks"
 
 
 # Task id of the payment import whose outcome has already been shown to the user.
@@ -250,6 +230,22 @@ class OpportunityList(FilterMixin, SingleTableView):
         org = self.request.org
         return org.program_manager or org.funder or org.watched_programs.exists()
 
+    def get(self, request, *args, **kwargs):
+        if program := self.filtered_program():
+            # The header's context selector shows this program as the page's.
+            request.program = program
+        return super().get(request, *args, **kwargs)
+
+    def filtered_program(self) -> Program | None:
+        """The program the list is filtered to, when it is filtered to exactly one.
+
+        The filter only accepts programs the org can see.
+        """
+        slugs = self.get_filter_values().get("program") or []
+        if len(slugs) != 1:
+            return None
+        return Program.objects.filter(slug=slugs[0]).first()
+
     def get_template_names(self):
         # A history restore re-requests a searched URL over htmx but needs the whole page back.
         if self.request.htmx and not self.request.htmx.history_restore_request:
@@ -299,60 +295,6 @@ class OpportunityList(FilterMixin, SingleTableView):
         return data.get_data()
 
 
-@method_decorator(program_admin_access_required, name="dispatch")
-class OpportunityInit(CreateView):
-    template_name = "opportunity/opportunity_init.html"
-    form_class = OpportunityInitForm
-
-    def get_success_url(self):
-        return reverse("opportunity:add_payment_units", args=(self.request.org.slug, self.object.opportunity_id))
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        kwargs["org_slug"] = self.request.org.slug
-        return kwargs
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["api_key_form"] = HQApiKeyCreateForm(auto_id="api_key_form_id_for_%s")
-        context["opportunity_created"] = False
-        return context
-
-    def form_valid(self, form: OpportunityInitForm):
-        response = super().form_valid(form)
-        create_learn_modules_and_deliver_units(self.object.id)
-        return response
-
-
-@method_decorator(program_admin_access_required, name="dispatch")
-class OpportunityInitUpdate(OpportunityObjectMixin, UpdateView):
-    model = Opportunity
-    template_name = "opportunity/opportunity_init.html"
-    form_class = OpportunityInitUpdateForm
-    context_object_name = "opportunity"
-
-    def get_success_url(self):
-        return reverse("opportunity:add_payment_units", args=(self.request.org.slug, self.object.opportunity_id))
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        opportunity = getattr(self, "object", None)
-        if opportunity is None:
-            opportunity = self.get_object()
-            self.object = opportunity
-        kwargs["user"] = self.request.user
-        kwargs["org_slug"] = self.request.org.slug
-        kwargs["program"] = opportunity.program
-        return kwargs
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["api_key_form"] = HQApiKeyCreateForm(auto_id="api_key_form_id_for_%s")
-        context["opportunity_created"] = True
-        return context
-
-
 @method_decorator(opportunity_pm_required, name="dispatch")
 class OpportunityEdit(OpportunityObjectMixin, UpdateView):
     model = Opportunity
@@ -385,6 +327,10 @@ class OpportunityEdit(OpportunityObjectMixin, UpdateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        if "api_key" in context["form"].fields:
+            context["api_key_form"] = pinned_api_key_form(self.object)
+            if warning := api_key_owner_warning(self.object):
+                messages.warning(self.request, warning)
         context["active_events"] = self.active_history_events
         return context
 
@@ -394,6 +340,26 @@ class OpportunityEdit(OpportunityObjectMixin, UpdateView):
         if self.active_history_events:
             form_kwargs.update({"latest_active_history_event": self.active_history_events[0]})
         return form_kwargs
+
+
+def pinned_api_key_form(opportunity):
+    """The add-key modal's form on pages that edit an opportunity's key.
+
+    The key select only lists keys on the opportunity's server, so a key for another one would vanish.
+    """
+    return HQApiKeyCreateForm(auto_id="api_key_form_id_for_%s", fixed_hq_server=opportunity.hq_server)
+
+
+def api_key_owner_warning(opportunity):
+    """The warning to show when the opportunity's API key belongs to someone who can no longer manage its program,
+    or None."""
+    if not api_key_owner_has_left(opportunity):
+        return None
+    owner = opportunity.api_key.user
+    return _(
+        "The API key on this opportunity was added by %(name)s, who can no longer manage the %(program)s program. "
+        "Replace it with one of your own keys."
+    ) % {"name": owner.name or str(owner), "program": opportunity.program.name}
 
 
 @method_decorator(opportunity_pm_required, name="dispatch")
@@ -460,7 +426,7 @@ class OpportunityDashboard(OpportunityObjectMixin, DetailView):
         context = super().get_context_data(**kwargs)
 
         learn_module_count = LearnModule.objects.filter(app=object.learn_app).count()
-        deliver_unit_count = DeliverUnit.objects.filter(app=object.deliver_app).count()
+        deliver_unit_count = DeliverUnit.objects.for_opportunity(object).count()
         payment_unit_count = object.paymentunit_set.count()
 
         def safe_display(value):
@@ -776,7 +742,7 @@ def add_budget_new_users(request, org_slug=None, opp_id=None):
 @opp_standard_access_required
 @opportunity_required
 def export_users_for_payment(request, org_slug, opp_id):
-    form = PaymentExportForm(data=request.POST)
+    form = ExportFormatForm(data=request.POST)
     if not form.is_valid():
         messages.error(request, form.errors)
         return redirect("opportunity:worker_payments", org_slug, opp_id)
@@ -881,9 +847,7 @@ def add_payment_units(request, org_slug=None, opp_id=None):
 @opportunity_pm_required
 @opportunity_required
 def add_payment_unit(request, org_slug=None, opp_id=None):
-    deliver_units = DeliverUnit.objects.filter(
-        Q(payment_unit__isnull=True) | Q(payment_unit__opportunity__active=False), app=request.opportunity.deliver_app
-    )
+    deliver_units = DeliverUnit.objects.assignable(request.opportunity)
     form = PaymentUnitForm(
         deliver_units=deliver_units,
         data=request.POST or None,
@@ -946,10 +910,7 @@ def add_payment_unit(request, org_slug=None, opp_id=None):
 @opportunity_required
 def edit_payment_unit(request, org_slug=None, opp_id=None, pk=None):
     payment_unit = get_object_or_404(PaymentUnit, payment_unit_id=pk, opportunity=request.opportunity)
-    deliver_units = DeliverUnit.objects.filter(
-        Q(payment_unit__isnull=True) | Q(payment_unit=payment_unit) | Q(payment_unit__opportunity__active=False),
-        app=request.opportunity.deliver_app,
-    )
+    deliver_units = DeliverUnit.objects.assignable(request.opportunity, payment_unit)
     exclude_payment_units = [payment_unit.pk]
     if payment_unit.parent_payment_unit_id:
         exclude_payment_units.append(payment_unit.parent_payment_unit_id)
@@ -1020,16 +981,16 @@ def edit_payment_unit(request, org_slug=None, opp_id=None, pk=None):
 
 
 def link_deliver_units(payment_unit, required_deliver_units, optional_deliver_units):
-    # The form only offers unattached units and units from inactive opportunities, so this may move
-    # a unit off an inactive opportunity's payment unit
-    DeliverUnit.objects.filter(id__in=required_deliver_units).update(payment_unit=payment_unit, optional=False)
-    DeliverUnit.objects.filter(id__in=optional_deliver_units).update(payment_unit=payment_unit, optional=True)
+    # Scoped to the payment unit's opportunity so another opportunity's units are never moved
+    own_units = DeliverUnit.objects.for_opportunity(payment_unit.opportunity)
+    own_units.filter(id__in=required_deliver_units).update(payment_unit=payment_unit, optional=False)
+    own_units.filter(id__in=optional_deliver_units).update(payment_unit=payment_unit, optional=True)
 
 
 @opp_standard_access_required
 @opportunity_required
 def export_user_status(request, org_slug, opp_id):
-    form = PaymentExportForm(data=request.POST)
+    form = ExportFormatForm(data=request.POST)
     if not form.is_valid():
         messages.error(request, form.errors)
         return redirect("opportunity:worker_list", request.org.slug, opp_id)
@@ -1043,7 +1004,7 @@ def export_user_status(request, org_slug, opp_id):
 @opp_standard_access_required
 @opportunity_required
 def export_deliver_status(request, org_slug, opp_id):
-    form = PaymentExportForm(data=request.POST)
+    form = ExportFormatForm(data=request.POST)
     if not form.is_valid():
         messages.error(request, form.errors)
         return redirect("opportunity:detail", request.org.slug, opp_id)
@@ -1305,7 +1266,7 @@ def verification_flags_config(request, org_slug=None, opp_id=None):
     form = OpportunityVerificationFlagsConfigForm(
         instance=verification_flags, data=request.POST or None, opportunity=request.opportunity
     )
-    deliver_unit_count = DeliverUnit.objects.filter(app=request.opportunity.deliver_app).count()
+    deliver_unit_count = DeliverUnit.objects.for_opportunity(request.opportunity).count()
     DeliverUnitFlagsFormset = modelformset_factory(
         DeliverUnitFlagRules, DeliverUnitFlagsForm, extra=deliver_unit_count, max_num=deliver_unit_count
     )
@@ -1317,7 +1278,7 @@ def verification_flags_config(request, org_slug=None, opp_id=None):
         data=request.POST or None,
         initial=[
             {"deliver_unit": du}
-            for du in request.opportunity.deliver_app.deliver_units.exclude(
+            for du in DeliverUnit.objects.for_opportunity(request.opportunity).exclude(
                 id__in=deliver_unit_flags.values_list("deliver_unit")
             )
         ],
@@ -1377,126 +1338,6 @@ def verification_flags_config(request, org_slug=None, opp_id=None):
     )
 
 
-@method_decorator(opportunity_pm_required, name="dispatch")
-@method_decorator(opp_standard_access_required, name="dispatch")
-class TaskTypesConfig(OpportunityObjectMixin, TemplateView):
-    template_name = "opportunity/task_types_config.html"
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        opportunity = self.get_opportunity()
-        org_slug = self.request.org.slug
-
-        tasks = TaskType.objects.filter(app=opportunity.deliver_app)
-        path = [
-            {"title": _("Opportunities"), "url": reverse("opportunity:list", args=(org_slug,))},
-            {
-                "title": opportunity.name,
-                "url": reverse("opportunity:detail", args=(org_slug, opportunity.opportunity_id)),
-            },
-            {"title": _("Configure Task Types"), "url": self.request.path},
-        ]
-        table = TaskTable(tasks, org_slug=org_slug, opp_id=opportunity.opportunity_id)
-        RequestConfig(self.request, paginate={"per_page": get_validated_page_size(self.request)}).configure(table)
-        context.update(
-            {
-                "opportunity": opportunity,
-                "table": table,
-                "form": kwargs.get("form", AddTaskTypeForm(opportunity=opportunity, org_slug=org_slug)),
-                "path": path,
-            }
-        )
-        return context
-
-    def get(self, request, org_slug, opp_id):
-        return self.render_to_response(self.get_context_data())
-
-    def post(self, request, org_slug, opp_id):
-        opportunity = self.get_opportunity()
-        form = AddTaskTypeForm(data=request.POST, opportunity=opportunity, org_slug=org_slug)
-        if form.is_valid():
-            form.save()
-            messages.success(request, _("Task type added successfully."))
-            return redirect("opportunity:task_types_config", org_slug=org_slug, opp_id=opp_id)
-        return self.render_to_response(self.get_context_data(form=form))
-
-
-def get_ocs_task_section_context(request):
-    if not user_has_connected_ocs(request.user):
-        return _ocs_connect_prompt_context(request)
-    try:
-        chatbots = list_chatbots(request.user)
-    except TokenRefreshError:
-        return _ocs_connect_prompt_context(request)
-    except OcsApiError:
-        return {"ocs_connected": True, "ocs_error": True}
-    return {
-        "ocs_connected": True,
-        "chatbots": chatbots,
-        "selected_chatbot_id": request.GET.get("selected"),
-    }
-
-
-def _ocs_connect_prompt_context(request):
-    """
-    Since the OCS connect prompt is loaded as an htmx request we need to make
-    sure the ocs "next" url references the parent page the htmx request came
-    from.
-    """
-    return {
-        "ocs_connected": False,
-        "ocs_next_url": _hx_current_path(request),
-    }
-
-
-def _hx_current_path(request):
-    """
-    Relative path (path + query) of the page the htmx request came from.
-    """
-    hx_current_url = request.headers.get("HX-Current-URL")
-    if not hx_current_url:
-        return request.get_full_path()
-    parsed = urlparse(hx_current_url)
-    return urlunsplit(("", "", parsed.path, parsed.query, ""))
-
-
-@method_decorator(opportunity_pm_required, name="dispatch")
-@method_decorator(opp_standard_access_required, name="dispatch")
-class TaskTypeOcsSection(OpportunityObjectMixin, View):
-    def get(self, request, org_slug, opp_id):
-        context = get_ocs_task_section_context(request)
-        context["ocs_section_url"] = request.get_full_path()
-        return render(request, "opportunity/_ocs_task_section.html", context)
-
-
-@method_decorator(opportunity_pm_required, name="dispatch")
-@method_decorator(opp_standard_access_required, name="dispatch")
-class EditTaskType(OpportunityObjectMixin, UpdateView):
-    template_name = "opportunity/edit_task_type_form.html"
-    form_class = EditTaskTypeForm
-    model = TaskType
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], app=self.get_opportunity().deliver_app)
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["hx_post_url"] = reverse(
-            "opportunity:edit_task_type",
-            args=(self.kwargs["org_slug"], self.kwargs["opp_id"], self.kwargs["pk"]),
-        )
-        return context
-
-    def form_valid(self, form):
-        form.save()
-        messages.success(self.request, _("Task type updated successfully."))
-        response = HttpResponse()
-        response["HX-Redirect"] = reverse(
-            "opportunity:task_types_config", args=(self.kwargs["org_slug"], self.kwargs["opp_id"])
-        )
-        return response
-
-
 @opp_standard_access_required
 @csrf_exempt
 @require_http_methods(["DELETE"])
@@ -1512,51 +1353,6 @@ def delete_form_json_rule(request, org_slug=None, opp_id=None, pk=None):
     )
     form_json_rule.delete()
     return HttpResponse(status=200)
-
-
-@method_decorator(opp_view_access_required, name="dispatch")
-class OpportunityCompletedWorkTable(OpportunityObjectMixin, SingleTableView):
-    model = CompletedWork
-    paginate_by = 25
-    table_class = CompletedWorkTable
-    template_name = "tables/single_table.html"
-
-    def get_queryset(self):
-        access_objects = OpportunityAccess.objects.filter(opportunity=self.get_opportunity())
-        return list(
-            filter(lambda cw: cw.completed, CompletedWork.objects.filter(opportunity_access__in=access_objects))
-        )
-
-
-@opp_standard_access_required
-@opportunity_required
-def export_completed_work(request, org_slug, opp_id):
-    form = PaymentExportForm(data=request.POST)
-    if not form.is_valid():
-        messages.error(request, form.errors)
-        return redirect("opportunity:detail", request.org.slug, opp_id)
-
-    export_format = form.cleaned_data["format"]
-    result = generate_work_status_export.delay(request.opportunity.pk, export_format)
-    redirect_url = reverse("opportunity:detail", args=(request.org.slug, opp_id))
-    return redirect(f"{redirect_url}?export_task_id={result.id}")
-
-
-@opp_standard_access_required
-@opportunity_required
-@require_POST
-def update_completed_work_status_import(request, org_slug=None, opp_id=None):
-    file = request.FILES.get("visits")
-    try:
-        status = bulk_update_completed_work_status(request.opportunity, file)
-    except ImportException as e:
-        messages.error(request, e.message)
-    else:
-        message = f"Payment Verification status updated successfully for {len(status)} completed works."
-        if status.missing_completed_works:
-            message += status.get_missing_message()
-        messages.success(request, mark_safe(message))
-    return redirect("opportunity:detail", org_slug, opp_id)
 
 
 @opportunity_pm_required
@@ -1627,7 +1423,7 @@ def opportunity_user_invite(request, org_slug=None, opp_id=None):
         return redirect("opportunity:detail", request.org.slug, opp_id)
     return render(
         request,
-        "components/form.html",
+        "opportunity/user_invite.html",
         dict(title=f"{request.org.slug} - {request.opportunity.name}", form_title="Invite Connect Workers", form=form),
     )
 
@@ -1861,23 +1657,6 @@ def sync_deliver_units(request, org_slug, opp_id):
     return HttpResponse(content=message, status=status)
 
 
-def _can_manage_tasks(request, opportunity):
-    """Permission to create, edit, or delete tasks."""
-    return is_opportunity_pm(request, opportunity)
-
-
-def _can_edit_tasks(request, opportunity):
-    return opportunity_access_level_from_request(request, opportunity) >= AccessLevel.STANDARD
-
-
-def _task_redirect_url(request, org_slug, opp_id):
-    user_id = request.GET.get("user", "")
-    if request.GET.get("next") == _NEXT_WORKER_TASKS and user_id:
-        url = reverse("opportunity:user_tasks_list", args=(org_slug, opp_id))
-        return f"{url}?{urlencode({'user': user_id})}"
-    return reverse("opportunity:assigned_task_list", args=(org_slug, opp_id))
-
-
 @opp_view_access_required
 @opportunity_required
 def user_visit_details(request, org_slug, opp_id, pk):
@@ -2014,39 +1793,6 @@ def user_visit_data(request, org_slug, opp_id, pk):
 
 @opp_view_access_required
 @opportunity_required
-def user_task_details(request, org_slug, opp_id, pk):
-    completed_task = get_object_or_404(
-        AssignedTask.objects.select_related(
-            "task_type__app__hq_server",
-            "opportunity_access__opportunity__deliver_app",
-            "assigned_by",
-        ),
-        assigned_task_id=pk,
-        opportunity_access__opportunity=request.opportunity,
-    )
-
-    images = []
-    hq_link = None
-    if completed_task.xform_id:
-        images = BlobMeta.objects.filter(parent_id=completed_task.xform_id, content_type__startswith="image/")
-        hq_url = completed_task.task_type.app.hq_server.url
-        domain = completed_task.opportunity_access.opportunity.deliver_app.cc_domain
-        hq_link = f"{hq_url}/a/{domain}/reports/form_data/{completed_task.xform_id}/"
-
-    return render(
-        request,
-        "opportunity/user_task_details.html",
-        context=dict(
-            completed_task=completed_task,
-            images=images,
-            hq_link=hq_link,
-            can_edit_tasks=_can_edit_tasks(request, request.opportunity),
-        ),
-    )
-
-
-@opp_view_access_required
-@opportunity_required
 def learn_module_table(request, org_slug=None, opp_id=None):
     data = LearnModule.objects.filter(app=request.opportunity.learn_app)
     table = LearnModuleTable(data)
@@ -2056,7 +1802,7 @@ def learn_module_table(request, org_slug=None, opp_id=None):
 @opp_view_access_required
 @opportunity_required
 def deliver_unit_table(request, org_slug=None, opp_id=None):
-    unit = DeliverUnit.objects.filter(app=request.opportunity.deliver_app)
+    unit = DeliverUnit.objects.for_opportunity(request.opportunity)
     table = DeliverUnitTable(unit)
     return render(
         request,
@@ -2308,14 +2054,26 @@ def opportunity_delivery_stats(request, org_slug, opp_id):
 @login_required
 @require_POST
 def add_api_key(request, org_slug):
-    form = HQApiKeyCreateForm(data=request.POST, auto_id="api_key_form_id_for_%s")
+    fixed_hq_server = _fixed_hq_server(request)
+    form = HQApiKeyCreateForm(data=request.POST, auto_id="api_key_form_id_for_%s", fixed_hq_server=fixed_hq_server)
 
+    headers = {}
     if form.is_valid():
         api_key = form.save(commit=False)
         api_key.user = request.user
         api_key.save()
-        form = HQApiKeyCreateForm(auto_id="api_key_form_id_for_%s")
-    return HttpResponse(render_crispy_form(form))
+        form = HQApiKeyCreateForm(auto_id="api_key_form_id_for_%s", fixed_hq_server=fixed_hq_server)
+        # Only a saved key closes the modal and reloads the key select; a rejected one keeps its errors on screen.
+        headers["HX-Trigger"] = "reload_api_keys"
+    return HttpResponse(render_crispy_form(form), headers=headers)
+
+
+def _fixed_hq_server(request):
+    """The server the add-key modal is pinned to, passed as `?hq_server=` by pages that pin it."""
+    server_id = request.GET.get("hq_server")
+    if not server_id or not server_id.isdigit():
+        return None
+    return HQServer.objects.filter(pk=server_id).first()
 
 
 @login_required
@@ -2379,186 +2137,3 @@ def visit_export_count(request, org_slug, opp_id):
     )
 
     return HttpResponse(html)
-
-
-@method_decorator(opp_view_access_required, name="dispatch")
-class AssignedTaskListView(OpportunityObjectMixin, FilterMixin, OrgContextSingleTableView):
-    template_name = "opportunity/assigned_task_list.html"
-    table_class = AssignedTaskListTable
-    paginate_by = DEFAULT_PAGE_SIZE
-    filter_class = AssignedTaskFilterSet
-
-    def get_paginate_by(self, table_data):
-        return get_validated_page_size(self.request)
-
-    def get_filter_kwargs(self):
-        return {
-            "queryset": self.get_queryset(),
-            "request": self.request,
-            "opportunity": self.get_opportunity(),
-        }
-
-    def get_table_kwargs(self):
-        kwargs = super().get_table_kwargs()
-        kwargs["opp_id"] = self.get_opportunity().opportunity_id
-        kwargs["can_edit_tasks"] = _can_edit_tasks(self.request, self.get_opportunity())
-        kwargs["can_delete_tasks"] = _can_manage_tasks(self.request, self.get_opportunity())
-        return kwargs
-
-    def get_table_data(self):
-        return self._get_filter().qs
-
-    def get_queryset(self):
-        opportunity = self.get_opportunity()
-        return (
-            AssignedTask.objects.filter(opportunity_access__opportunity=opportunity)
-            .select_related("task_type", "opportunity_access__user", "assigned_by")
-            .order_by("-date_created")
-        )
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        opportunity = self.get_opportunity()
-
-        counts = AssignedTask.objects.filter(opportunity_access__opportunity=opportunity).aggregate(
-            total_tasks=Count("id"),
-            open_tasks=Count("id", filter=Q(status=AssignedTaskStatus.ASSIGNED)),
-            complete_tasks=Count("id", filter=Q(status=AssignedTaskStatus.COMPLETED)),
-        )
-
-        context["opportunity"] = opportunity
-        context.update(counts)
-        context.update(self.get_filter_context())
-
-        context["path"] = [
-            {"title": "Opportunities", "url": reverse("opportunity:list", kwargs={"org_slug": self.request.org.slug})},
-            {
-                "title": opportunity.name,
-                "url": reverse("opportunity:detail", args=(self.request.org.slug, opportunity.opportunity_id)),
-            },
-            {"title": "Task List"},
-        ]
-
-        can_manage_tasks = _can_manage_tasks(self.request, opportunity)
-        context["can_manage_tasks"] = can_manage_tasks
-        if can_manage_tasks:
-            context["create_task_form"] = CreateTaskForm(opportunity=opportunity, user=self.request.user)
-            context["create_task_url"] = reverse(
-                "opportunity:create_task", args=(self.request.org.slug, opportunity.opportunity_id)
-            )
-
-        return context
-
-
-@method_decorator(opp_standard_access_required, name="dispatch")
-class EditAssignedTask(OpportunityObjectMixin, UpdateView):
-    template_name = "opportunity/edit_assigned_task_form.html"
-    form_class = EditAssignedTaskForm
-    model = AssignedTask
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(
-            self.model.objects.select_related("task_type"),
-            pk=self.kwargs["pk"],
-            opportunity_access__opportunity=self.get_opportunity(),
-            status=AssignedTaskStatus.ASSIGNED,
-        )
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["hx_post_url"] = self.request.path
-        task = self.object
-        context["task_type_name"] = task.task_type.name
-        context["current_due_date"] = task.due_date.isoformat()
-        return context
-
-    def form_valid(self, form):
-        if form.has_changed():
-            task = form.save(commit=False)
-            reason = form.cleaned_data.get("reason", "")
-            with pghistory.context(
-                reason=reason,
-                username=self.request.user.username,
-                user_email=self.request.user.email,
-            ):
-                task.save(update_fields=["due_date"])
-            messages.success(self.request, _("Task updated successfully."))
-        redirect_url = self.request.headers.get(
-            "HX-Current-URL",
-            _task_redirect_url(self.request, self.kwargs["org_slug"], self.kwargs["opp_id"]),
-        )
-        return HttpResponse(headers={"HX-Redirect": redirect_url})
-
-
-@require_POST
-@opportunity_pm_required
-@opportunity_required
-def create_task(request, org_slug, opp_id):
-    opportunity = request.opportunity
-    access = None
-    if request.GET.get("next") == _NEXT_WORKER_TASKS:
-        user_id = request.GET.get("user")
-        if user_id:
-            access = OpportunityAccess.objects.filter(opportunity=opportunity, user__user_id=user_id).first()
-    form = CreateTaskForm(request.POST, opportunity=opportunity, access=access, user=request.user)
-    if not form.is_valid():
-        return render(
-            request,
-            "tasks/new_task_modal.html",
-            {
-                "form": form,
-                "modal_name": "showCreateTaskModal",
-                "create_task_url": request.get_full_path(),
-            },
-        )
-
-    task = form.cleaned_data["task"]
-    access = form.cleaned_data["access"]
-    due_date = form.cleaned_data["due_date"]
-
-    try:
-        AssignedTask.assign(
-            task_type=task,
-            opportunity_access=access,
-            due_date=due_date,
-            assigned_by=request.user,
-        )
-    except TaskAlreadyAssignedError:
-        messages.error(request, _("This task type is already assigned to the selected worker."))
-    except CommCareHQAPIException as e:
-        logger.exception(f"CommCareHQ task creation failed: {str(e)}")
-        messages.error(request, _("Task creation failed: could not update CommCare HQ. Please try again."))
-    except OcsApiError as e:
-        logger.exception(f"OCS task creation failed: {str(e)}")
-        messages.error(request, _("Task creation failed: could not start the chatbot session. Please try again."))
-    else:
-        messages.success(request, _("Task created successfully."))
-    redirect_url = _task_redirect_url(request, org_slug, opp_id)
-    return HttpResponse(headers={"HX-Redirect": redirect_url})
-
-
-@require_POST
-@opportunity_pm_required
-@opportunity_required
-def delete_tasks(request, org_slug, opp_id):
-    try:
-        task_ids = [int(tid) for tid in request.POST.getlist("task_ids")]
-        if not task_ids:
-            raise ValueError
-    except (TypeError, ValueError):
-        return HttpResponseBadRequest()
-
-    redirect_url = _task_redirect_url(request, org_slug, opp_id)
-
-    try:
-        deleted_count = AssignedTask.bulk_delete(task_ids, request.opportunity)
-    except CommCareHQAPIException:
-        logger.exception("Task deletion failed: could not update CommCare HQ for opportunity %s", opp_id)
-        messages.error(request, _("Task deletion failed: could not update CommCare HQ. Please try again."))
-    except ListTooLongError:
-        logger.exception("Task deletion failed: too many tasks queued for opportunity %s", opp_id)
-        messages.error(request, _("Too many tasks queued for deletion. Please select a smaller batch."))
-    else:
-        if deleted_count:
-            messages.success(request, _("Successfully deleted %(count)d task(s).") % {"count": deleted_count})
-    return HttpResponse(headers={"HX-Redirect": redirect_url})

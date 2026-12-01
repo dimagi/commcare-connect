@@ -2,12 +2,15 @@ import datetime
 import json
 from decimal import Decimal
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
+import time_machine
 from allauth.socialaccount.models import SocialAccount
 from crispy_forms.utils import render_crispy_form
 from dateutil.relativedelta import relativedelta
 from django.core.cache import cache
+from django.utils import timezone
 from django.utils.timezone import now
 from waffle.testutils import override_switch
 
@@ -21,14 +24,17 @@ from commcare_connect.flags.switch_names import (
 from commcare_connect.opportunity.app_xml import TaskUnit
 from commcare_connect.opportunity.forms import (
     AddBudgetNewUsersForm,
-    AddTaskTypeForm,
-    CreateTaskForm,
-    EditTaskTypeForm,
     OpportunityChangeForm,
     OpportunityInitForm,
     OpportunityInitUpdateForm,
     OpportunityUserInviteForm,
     PaymentUnitForm,
+)
+from commcare_connect.opportunity.forms.assigned_tasks import (
+    AddTaskTypeForm,
+    CreateTaskForm,
+    EditAssignedTaskForm,
+    EditTaskTypeForm,
 )
 from commcare_connect.opportunity.forms.invoices import AutomatedPaymentInvoiceForm
 from commcare_connect.opportunity.models import (
@@ -59,14 +65,19 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentUnitFactory,
     TaskTypeFactory,
 )
-from commcare_connect.organization.models import UserOrganizationMembership
+from commcare_connect.opportunity.tests.form_helpers import (
+    OpportunityInitFormTestBase,
+    change_form,
+    mock_hq_app,
+    mock_hq_mobile_workers,
+    request_for,
+)
 from commcare_connect.program.helpers import eligible_supervising_organizations
 from commcare_connect.program.models import ProgramApplicationStatus
 from commcare_connect.program.tests.factories import ProgramApplicationFactory, ProgramFactory
 from commcare_connect.program.utils import AccessLevel, org_opportunity_access
 from commcare_connect.users.models import UserCredential
 from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
-from commcare_connect.utils.test_utils import make_membership, make_request
 
 
 @pytest.fixture
@@ -419,6 +430,30 @@ class TestOpportunityInitUpdateForm:
             program=opportunity.program,
         )
 
+    def test_keeping_the_key_and_apps_makes_no_hq_calls(self, opportunity, httpx_mock):
+        # httpx_mock has no responses registered, so any HQ request fails the test.
+        form = self._get_form(opportunity=opportunity, data=self._valid_data(opportunity), user=UserFactory())
+        assert form.is_valid(), form.errors
+
+    def test_kept_key_is_checked_against_new_apps(self, opportunity, httpx_mock):
+        """The current key may belong to a colleague, so pointing it at other apps needs HQ's say-so."""
+        mock_hq_app(httpx_mock, opportunity.api_key.hq_server, "new-learn-domain", "new-learn-id", status=403)
+        mock_hq_app(httpx_mock, opportunity.api_key.hq_server, "new-deliver-domain", "new-deliver-id")
+        for domain in ("new-learn-domain", "new-deliver-domain"):
+            mock_hq_mobile_workers(httpx_mock, opportunity.api_key.hq_server, domain)
+        data = self._build_form_data(
+            opportunity,
+            learn_payload={"id": "new-learn-id", "name": "new learn app"},
+            learn_domain="new-learn-domain",
+            learn_description="learn description",
+            learn_score=70,
+            deliver_payload={"id": "new-deliver-id", "name": "new deliver app"},
+            deliver_domain="new-deliver-domain",
+        )
+        form = self._get_form(opportunity=opportunity, data=data, user=UserFactory())
+
+        assert form.errors["api_key"] == ['This API key cannot access the learn app on domain "new-learn-domain".']
+
     @pytest.mark.parametrize("case", ["another_users_key", "current_key_on_changed_server"])
     def test_rejects_key(self, opportunity, case):
         if case == "another_users_key":
@@ -488,6 +523,7 @@ class TestOpportunityInitUpdateForm:
         # currency is always taken from the program, ignoring the submitted "EUR" value
         assert updated_opportunity.currency == opportunity.program.currency
 
+    @pytest.mark.usefixtures("hq_grants_app_access")
     def test_switching_to_new_apps_creates_fresh_records(self, opportunity):
         original_learn_app = opportunity.learn_app
         original_deliver_app = opportunity.deliver_app
@@ -586,45 +622,8 @@ class TestOpportunityInitUpdateForm:
 
 
 @pytest.mark.django_db
-class TestOpportunityInitForm:
-    @pytest.fixture(autouse=True)
-    def program_application(self, opportunity):
-        return ProgramApplicationFactory(
-            organization=opportunity.organization,
-            program=opportunity.program,
-            status=ProgramApplicationStatus.ACCEPTED,
-        )
-
-    def _build_data(self, opportunity):
-        learn_app = opportunity.learn_app
-        deliver_app = opportunity.deliver_app
-        return {
-            "hq_server": opportunity.hq_server.id,
-            "api_key": str(opportunity.api_key.id),
-            "learn_app_domain": learn_app.cc_domain,
-            "learn_app": json.dumps({"id": learn_app.cc_app_id, "name": learn_app.name}),
-            "learn_app_description": "Learn description",
-            "learn_app_passing_score": 70,
-            "deliver_app_domain": deliver_app.cc_domain,
-            "deliver_app": json.dumps({"id": deliver_app.cc_app_id, "name": deliver_app.name}),
-            "organization": opportunity.organization.pk,
-        }
-
-    def _build_form(self, opportunity, extra_data=None):
-        data = {
-            "name": "Brand new opportunity",
-            "description": "Description",
-            "short_description": "Short",
-            **self._build_data(opportunity),
-            **(extra_data or {}),
-        }
-        return OpportunityInitForm(
-            data=data,
-            user=opportunity.api_key.user,
-            org_slug=opportunity.organization.slug,
-            program=opportunity.program,
-        )
-
+@pytest.mark.usefixtures("hq_grants_app_access")
+class TestOpportunityInitForm(OpportunityInitFormTestBase):
     def test_rejects_key_owned_by_another_user(self, opportunity):
         other_key = HQApiKeyFactory(hq_server=opportunity.hq_server)
         form = self._build_form(opportunity, extra_data={"api_key": str(other_key.id)})
@@ -724,7 +723,7 @@ class TestAddBudgetNewUsersForm:
 
         assert not form.is_valid()
         assert "__all__" in form.errors
-        assert "Only program managers are allowed to add budgets for managed opportunities." in form.errors["__all__"]
+        assert "Only program managers are allowed to add budgets." in form.errors["__all__"]
 
     @pytest.mark.parametrize("new_budget, is_valid", [(150, True), (201, False)])
     def test_changing_total_budget(self, setup, new_budget, is_valid):
@@ -1303,6 +1302,51 @@ class TestCreateTaskForm:
 
 
 @pytest.mark.django_db
+class TestTaskDueDateUsesActiveTimezone:
+    """Both task forms must treat "today" as the date in Django's active timezone, not the
+    server process's local date. Each case freezes time near midnight with the process clock
+    in a zone whose calendar date differs from the active timezone's."""
+
+    @pytest.fixture(
+        params=[
+            # Process clock (what date.today() reads), active Django timezone, today in the active timezone.
+            (datetime.datetime(2026, 3, 10, 23, 30, tzinfo=ZoneInfo("America/New_York")), "UTC", "2026-03-11"),
+            (datetime.datetime(2026, 3, 11, 0, 30, tzinfo=ZoneInfo("Asia/Tokyo")), "UTC", "2026-03-10"),
+            (datetime.datetime(2026, 3, 10, 23, 30, tzinfo=ZoneInfo("UTC")), "Asia/Kolkata", "2026-03-11"),
+        ],
+        ids=["server-behind-utc", "server-ahead-of-utc", "active-tz-ahead-of-server"],
+    )
+    def frozen_today(self, request):
+        process_now, active_tz, today = request.param
+        with time_machine.travel(process_now, tick=False), timezone.override(active_tz):
+            yield datetime.date.fromisoformat(today)
+
+    @pytest.fixture(params=["create", "edit"])
+    def make_form(self, request, opportunity):
+        access = OpportunityAccessFactory(opportunity=opportunity, accepted=True, suspended=False)
+        task_type = TaskTypeFactory(app=opportunity.deliver_app)
+        if request.param == "create":
+            return lambda data=None: CreateTaskForm(
+                data and {"task": task_type.pk, "access": access.pk, **data}, opportunity=opportunity
+            )
+        assigned_task = AssignedTaskFactory(
+            task_type=task_type, opportunity_access=access, due_date=datetime.date(2026, 4, 1)
+        )
+        return lambda data=None: EditAssignedTaskForm(data, instance=assigned_task)
+
+    def test_date_input_min_is_active_timezone_today(self, frozen_today, make_form):
+        assert make_form().fields["due_date"].widget.attrs["min"] == frozen_today.isoformat()
+
+    @pytest.mark.parametrize("days_from_today, valid", [(0, True), (-1, False)], ids=["today", "yesterday"])
+    def test_due_date_validated_against_active_timezone_today(self, frozen_today, make_form, days_from_today, valid):
+        due_date = frozen_today + datetime.timedelta(days=days_from_today)
+        form = make_form({"due_date": due_date.isoformat()})
+        assert form.is_valid() is valid
+        if not valid:
+            assert form.errors["due_date"] == ["Due date cannot be in the past."]
+
+
+@pytest.mark.django_db
 def test_invite_form_rejects_ended_opportunity():
     opportunity = OpportunityFactory(end_date=datetime.date.today() - datetime.timedelta(days=1))
     form = OpportunityUserInviteForm(
@@ -1324,7 +1368,9 @@ class TestAddTaskTypeForm:
         ]
 
     def test_task_unit_choices_populated(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(opportunity=opportunity)
         choices = form.fields["task_unit_id"].choices
         assert choices[0] == ("", "Select a task unit")
@@ -1333,7 +1379,9 @@ class TestAddTaskTypeForm:
 
     def test_already_used_slugs_excluded(self, opportunity, task_units):
         TaskTypeFactory(app=opportunity.deliver_app, slug="task_1")
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(opportunity=opportunity)
         choice_ids = [c[0] for c in form.fields["task_unit_id"].choices]
         assert "task_1" not in choice_ids
@@ -1341,7 +1389,9 @@ class TestAddTaskTypeForm:
         assert "task_3" in choice_ids
 
     def test_valid_form(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={
                     "task_unit_id": "task_1",
@@ -1354,7 +1404,9 @@ class TestAddTaskTypeForm:
         assert form.is_valid(), form.errors
 
     def test_missing_required_fields(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(data={}, opportunity=opportunity)
         assert not form.is_valid()
         assert "task_unit_id" in form.errors
@@ -1362,7 +1414,9 @@ class TestAddTaskTypeForm:
         assert "description" in form.errors
 
     def test_save_sets_slug_and_app(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={
                     "task_unit_id": "task_1",
@@ -1378,7 +1432,9 @@ class TestAddTaskTypeForm:
         assert task_type.opportunity == opportunity
 
     def test_ocs_mode_requires_chatbot(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={"mode": "ocs", "name": "Chat task", "description": "desc"},
                 opportunity=opportunity,
@@ -1387,7 +1443,9 @@ class TestAddTaskTypeForm:
         assert "Please select a chatbot." in form.non_field_errors()
 
     def test_ocs_mode_ignores_missing_task_unit(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={"mode": "ocs", "ocs_chatbot_id": "bot-123", "name": "Chat task", "description": "desc"},
                 opportunity=opportunity,
@@ -1396,7 +1454,9 @@ class TestAddTaskTypeForm:
         assert "task_unit_id" not in form.errors
 
     def test_ocs_mode_save_sets_slug_and_clears_case_property(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={
                     "mode": "ocs",
@@ -1417,7 +1477,9 @@ class TestAddTaskTypeForm:
 
     def test_ocs_mode_duplicate_chatbot_rejected(self, opportunity, task_units):
         TaskTypeFactory(app=opportunity.deliver_app, slug="bot-123")
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={"mode": "ocs", "ocs_chatbot_id": "bot-123", "name": "Chat task", "description": "desc"},
                 opportunity=opportunity,
@@ -1426,7 +1488,9 @@ class TestAddTaskTypeForm:
         assert "A task type for this chatbot already exists." in form.non_field_errors()
 
     def test_relearn_mode_still_valid_and_default(self, opportunity, task_units):
-        with patch("commcare_connect.opportunity.forms.get_task_units_for_app", return_value=task_units):
+        with patch(
+            "commcare_connect.opportunity.forms.assigned_tasks.get_task_units_for_app", return_value=task_units
+        ):
             form = AddTaskTypeForm(
                 data={"task_unit_id": "task_1", "name": "My Task", "description": "desc"},
                 opportunity=opportunity,
@@ -1834,16 +1898,9 @@ class TestSupervisingOrganizations:
         assert len(ids) == len(set(ids))
 
 
-class SupervisingOrganizationFormTestBase:
+@pytest.mark.usefixtures("hq_grants_app_access")
+class SupervisingOrganizationFormTestBase(OpportunityInitFormTestBase):
     """Shared form-data builders for the supervising organization tests."""
-
-    @pytest.fixture(autouse=True)
-    def program_application(self, opportunity):
-        return ProgramApplicationFactory(
-            organization=opportunity.organization,
-            program=opportunity.program,
-            status=ProgramApplicationStatus.ACCEPTED,
-        )
 
     def _form_data(self, opportunity, include_locked_fields=True, **overrides):
         """Build a valid payload.
@@ -1876,12 +1933,7 @@ class SupervisingOrganizationFormTestBase:
         return data
 
     def _create_form(self, opportunity, **overrides):
-        return OpportunityInitForm(
-            data=self._form_data(opportunity, **overrides),
-            user=opportunity.api_key.user,
-            org_slug=opportunity.organization.slug,
-            program=opportunity.program,
-        )
+        return OpportunityInitForm(data=self._form_data(opportunity, **overrides), **self._form_kwargs(opportunity))
 
     def _update_form(self, opportunity, include_locked_fields=True, **overrides):
         return OpportunityInitUpdateForm(
@@ -1892,9 +1944,7 @@ class SupervisingOrganizationFormTestBase:
                 **overrides,
             ),
             instance=opportunity,
-            user=opportunity.api_key.user,
-            org_slug=opportunity.organization.slug,
-            program=opportunity.program,
+            **self._form_kwargs(opportunity),
         )
 
 
@@ -2104,9 +2154,7 @@ class TestSupervisingOrganizationOnChangeForm:
     """
 
     @pytest.fixture
-    def managed_opportunity(self, opportunity):
-        opportunity.managed = True
-        opportunity.save()
+    def pm_opportunity(self, opportunity):
         ProgramApplicationFactory(
             organization=opportunity.organization,
             program=opportunity.program,
@@ -2114,48 +2162,29 @@ class TestSupervisingOrganizationOnChangeForm:
         )
         return opportunity
 
-    def _request_for(self, org, opportunity, role=UserOrganizationMembership.Role.ADMIN):
-        user = UserFactory()
-        return make_request(user, org=org, membership=make_membership(org, user, role), opportunity=opportunity)
+    def test_program_manager_can_reassign(self, pm_opportunity):
+        request = request_for(pm_opportunity.program.organization, pm_opportunity)
 
-    def _form(self, opportunity, request, **overrides):
-        data = {
-            "name": opportunity.name,
-            "description": "Updated description",
-            "short_description": "Updated short",
-            "active": True,
-            "currency": opportunity.currency.code,
-            "country": opportunity.country,
-            "is_test": opportunity.is_test,
-            "delivery_type": opportunity.delivery_type_id,
-            "supervising_organization": opportunity.supervising_organization_id,
-        }
-        data.update(overrides)
-        return OpportunityChangeForm(data=data, instance=opportunity, request=request)
-
-    def test_program_manager_can_reassign(self, managed_opportunity):
-        request = self._request_for(managed_opportunity.program.organization, managed_opportunity)
-
-        form = self._form(
-            managed_opportunity,
+        form = change_form(
+            pm_opportunity,
             request,
-            supervising_organization=managed_opportunity.organization.pk,
+            supervising_organization=pm_opportunity.organization.pk,
         )
 
         assert form.is_valid(), form.errors
         updated = form.save()
         updated.refresh_from_db()
 
-        assert updated.supervising_organization == managed_opportunity.organization
+        assert updated.supervising_organization == pm_opportunity.organization
 
-    def test_delivering_organization_cannot_see_or_set_it(self, managed_opportunity):
-        original = managed_opportunity.supervising_organization
-        request = self._request_for(managed_opportunity.organization, managed_opportunity)
+    def test_delivering_organization_cannot_see_or_set_it(self, pm_opportunity):
+        original = pm_opportunity.supervising_organization
+        request = request_for(pm_opportunity.organization, pm_opportunity)
 
-        form = self._form(
-            managed_opportunity,
+        form = change_form(
+            pm_opportunity,
             request,
-            supervising_organization=managed_opportunity.organization.pk,
+            supervising_organization=pm_opportunity.organization.pk,
         )
 
         assert "supervising_organization" not in form.fields
@@ -2165,16 +2194,7 @@ class TestSupervisingOrganizationOnChangeForm:
 
         assert updated.supervising_organization == original
 
-    def test_absent_for_unmanaged_opportunity(self, opportunity):
-        opportunity.managed = False
-        opportunity.save()
-        request = self._request_for(opportunity.program.organization, opportunity)
-
-        form = OpportunityChangeForm(instance=opportunity, request=request)
-
-        assert "supervising_organization" not in form.fields
-
-    def test_absent_without_a_request(self, managed_opportunity):
-        form = OpportunityChangeForm(instance=managed_opportunity)
+    def test_absent_without_a_request(self, pm_opportunity):
+        form = OpportunityChangeForm(instance=pm_opportunity)
 
         assert "supervising_organization" not in form.fields

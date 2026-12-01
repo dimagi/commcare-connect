@@ -1,6 +1,5 @@
 import datetime
 import logging
-from functools import partial
 from uuid import UUID
 
 import pghistory
@@ -46,12 +45,14 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tasks import (
     download_inaccessibility_request_attachments,
     download_user_visit_attachments,
     notify_user_for_scored_assessment,
 )
 from commcare_connect.opportunity.visit_import import update_payment_accrued_for_user
+from commcare_connect.organization.context_selector import clear_visit_stats_cache
 from commcare_connect.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -71,19 +72,28 @@ def is_a_uuid(value):
         return False
 
 
-def process_xform(xform: XForm, hq_server: HQServer):
-    """Process a form received from CommCare HQ."""
+def process_xform(xform: XForm, hq_server: HQServer) -> str | None:
+    """Process a form received from CommCare HQ.
+
+    Returns the type of app the form was processed for ("deliver" or "learn"), or None if no active
+    opportunity uses the app.
+    """
     user = get_user(xform)
+    app_type = None
 
     opportunity = get_opportunity(xform.domain, hq_server, deliver_app_id=xform.app_id)
     if opportunity:
         app = opportunity.deliver_app
         process_deliver_form(user, xform, app, opportunity)
+        app_type = "deliver"
 
     opportunity = get_opportunity(xform.domain, hq_server, learn_app_id=xform.app_id)
     if opportunity:
         app = opportunity.learn_app
         process_learn_form(user, xform, app, opportunity)
+        app_type = "learn"
+
+    return app_type
 
 
 def process_learn_form(user, xform: XForm, app: CommCareApp, opportunity: Opportunity):
@@ -105,13 +115,24 @@ def _get_matching_blocks(jsonpath, xform):
 
 
 def get_or_create_learn_module(app, module_data):
+    slug = module_data["@id"]
+    # Resolve estimates only for a new module, so a mismatch warning isn't logged on every submission.
+    module = LearnModule.objects.filter(app=app, slug=slug).first()
+    if module:
+        return module
+    hours, minutes = resolve_time_estimate(
+        module_data.get("time_estimate"), module_data.get("time_estimate_minutes"), slug
+    )
+    if hours is None:
+        raise ProcessingError(f"Learn module {slug} has no time estimate")
     module, _ = LearnModule.objects.get_or_create(
         app=app,
-        slug=module_data["@id"],
+        slug=slug,
         defaults=dict(
             name=module_data["name"],
             description=module_data["description"],
-            time_estimate=module_data["time_estimate"],
+            time_estimate=hours,
+            time_estimate_minutes=minutes,
         ),
     )
     return module
@@ -240,7 +261,7 @@ def process_assessments(user, xform: XForm, app: CommCareApp, opportunity: Oppor
         if not created:
             raise ProcessingError("Learn Assessment is already completed")
 
-        transaction.on_commit(partial(notify_user_for_scored_assessment.delay, assessment.pk))
+        notify_user_for_scored_assessment.delay_on_commit(assessment.pk)
 
 
 def process_deliver_form(user, xform: XForm, app: CommCareApp, opportunity: Opportunity):
@@ -327,7 +348,7 @@ def process_work_area_update(user: User, opportunity: Opportunity, xform: XForm,
         photo_attachments = {name: meta for name, meta in all_attachments.items() if name == photo_evidence}
         if not photo_attachments:
             raise ProcessingError(f"photo_evidence attachment '{photo_evidence}' not found on form")
-        transaction.on_commit(partial(download_inaccessibility_request_attachments.delay, xform.id, photo_attachments))
+        download_inaccessibility_request_attachments.delay_on_commit(xform.id, photo_attachments)
 
         work_area.status = new_status
         with pghistory.context(username=user.username, user_email=user.email):
@@ -392,19 +413,41 @@ def clean_form_submission(user_visit: UserVisit, xform: XForm) -> list[list[str]
         ):
             flags.append(["duration", "The form was completed too quickly."])
 
+    flags.extend(_get_form_json_rule_flags(user_visit))
+    return flags
+
+
+def _get_form_json_rule_flags(user_visit: UserVisit) -> list[list[str]]:
+    """Check the visit's form JSON against the deliver unit's custom validation rules."""
     form_json_rules = FormJsonValidationRules.objects.filter(
         opportunity=user_visit.opportunity, deliver_unit=user_visit.deliver_unit
     )
+    flags = []
     for form_json_rule in form_json_rules:
-        json_path = parse(f"$.{form_json_rule.question_path}")
-        matches = [
-            match.value
-            for match in json_path.find(user_visit.form_json)
-            if match.value == form_json_rule.question_value
-        ]
-        if not matches:
-            flags.append(["form_value_not_found", f"Form does not satisfy {form_json_rule.name} validation rule."])
+        flag = _check_form_json_rule(form_json_rule, user_visit.form_json)
+        if flag is not None:
+            flags.append(flag)
     return flags
+
+
+def _check_form_json_rule(form_json_rule: FormJsonValidationRules, form_json: dict) -> list[str] | None:
+    """Return a [flag_code, reason] pair if the form JSON fails the rule, otherwise None."""
+    try:
+        json_path = form_json_rule.get_json_path()
+    except JSONPathError:
+        logger.exception(
+            "Invalid question_path %r on form JSON validation rule %s (opportunity %s)",
+            form_json_rule.question_path,
+            form_json_rule.pk,
+            form_json_rule.opportunity_id,
+        )
+        return [
+            "form_json_rule_invalid",
+            f"Validation rule {form_json_rule.name} has an invalid question path and could not be checked.",
+        ]
+    if any(match.value == form_json_rule.question_value for match in json_path.find(form_json)):
+        return None
+    return ["form_value_not_found", f"Form does not satisfy {form_json_rule.name} validation rule."]
 
 
 def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Opportunity, deliver_unit_block: dict):
@@ -420,7 +463,7 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
     6. Updates or creates the associated CompletedWork record
     7. Triggers incremental payment recalculation
     """
-    deliver_unit = get_or_create_deliver_unit(app, deliver_unit_block)
+    deliver_unit = get_or_create_deliver_unit(opportunity, deliver_unit_block)
     try:
         access = OpportunityAccess.objects.get(opportunity=opportunity, user=user)
     except OpportunityAccess.DoesNotExist:
@@ -550,6 +593,7 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
             user_visit.over_limit_reasons = over_limit_reasons
 
         user_visit.save()
+        clear_visit_stats_cache(opportunity.id)
 
         if work_area:
             work_area.update_status()
@@ -566,7 +610,7 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
 
     completed_work_id = completed_work.id if completed_work is not None else None
     update_payment_accrued_for_user(access, incremental=True, completed_work_id=completed_work_id)
-    transaction.on_commit(partial(download_user_visit_attachments.delay, user_visit.id))
+    download_user_visit_attachments.delay_on_commit(user_visit.id)
 
 
 def check_visit_over_limit(
@@ -604,13 +648,9 @@ def _has_blocking_pending_task(access: OpportunityAccess, app: CommCareApp) -> b
     ).exists()
 
 
-def get_or_create_deliver_unit(app, unit_data):
-    unit, _ = DeliverUnit.objects.get_or_create(
-        app=app,
-        slug=unit_data["@id"],
-        defaults={
-            "name": unit_data["name"],
-        },
+def get_or_create_deliver_unit(opportunity, unit_data):
+    unit, _ = DeliverUnit.objects.get_or_create_for_opportunity(
+        opportunity, unit_data["@id"], defaults={"name": unit_data["name"]}
     )
     return unit
 

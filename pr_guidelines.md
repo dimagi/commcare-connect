@@ -14,7 +14,7 @@ This document outlines best practices for creating and reviewing pull requests i
 #### 1. Comprehensive Descriptions
 
 - **Include demos and screenshots**: Visual aids help reviewers understand the changes quickly
-- **Reference Jira tickets**: Include links to tickets with comprehensive summaries and motivation for the change
+- **Reference Jira tickets**: Include links to tickets with comprehensive summaries and motivation for the change. If this PR fully resolves the issue then write each link as `closes <ticket link>` (e.g. `closes [CCCT-123](https://dimagi.atlassian.net/browse/CCCT-123)`), the same way GitHub links issues.
 - **Link to staging environments**: Provide test/demo environment links if needed where reviewers can interact with the feature
 - **Fill in the PR template**: Every heading in `.github/PULL_REQUEST_TEMPLATE.md` is expected. Under **Documentation**, list the Confluence pages a user-facing change makes out of date, or write "None"; don't leave it empty
 
@@ -64,7 +64,7 @@ This document outlines best practices for creating and reviewing pull requests i
 #### 8. Code Standards
 
 - **Follow the project styleguide**: Ensure code adheres to established conventions
-- **Consistent formatting**: Run `prek run -a` (installed with `prek install`), which runs ruff, prettier, djlint, eslint and jscpd
+- **Consistent formatting**: Run `prek run -a` (installed with `prek install`), which runs ruff, prettier, djlint, eslint, and actionlint and zizmor on the GitHub Actions workflows. Before opening a PR, also run the duplicate-code check (`uv run jscpd ...`) listed under Commands in `AGENTS.md`
 - **Clear naming conventions**: Use descriptive variable and function names
 
 ## Giving Quality Code Reviews

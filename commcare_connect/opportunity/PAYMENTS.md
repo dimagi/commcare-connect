@@ -32,6 +32,7 @@ erDiagram
     PaymentUnit ||--o{ PaymentUnit : "parent of"
     PaymentUnit ||--o{ DeliverUnit : "paid by"
     CommCareApp ||--o{ DeliverUnit : "defines"
+    Opportunity ||--o{ DeliverUnit : "owns"
     Opportunity ||--o{ OpportunityAccess : "has"
     OpportunityAccess ||--o| OpportunityClaim : "claims"
     OpportunityClaim ||--o{ OpportunityClaimLimit : "limits"
@@ -66,7 +67,7 @@ erDiagram
 
 ### DeliverUnit
 
-A deliver block in the deliver app's forms (identified by `slug`). It belongs to a `CommCareApp`, not an opportunity, and points at the `PaymentUnit` it pays toward. A `PaymentUnit` can have several deliver units:
+A deliver block in the deliver app's forms (identified by `slug`). It belongs to an opportunity and to that opportunity's deliver app, and points at the `PaymentUnit` it pays toward. When a new opportunity reuses an app, it gets its own units, so setting up its payment units leaves the earlier opportunity's units alone. A unit's payment unit always belongs to the unit's own opportunity. Migrations 0156–0158 gave units from before this an owner, split the ones several opportunities had used, and deleted those no opportunity used (CCCT-3057). A `PaymentUnit` can have several deliver units:
 
 - **Required** (`optional=False`): every required unit must be submitted for the payment unit to count as completed.
 - **Optional** (`optional=True`): at least one optional unit must also be submitted, if any exist.
@@ -143,6 +144,8 @@ One row per `(opportunity_access, entity_id, payment_unit)`: everything a worker
 | `rejected`   | A visit was rejected, or the worker was suspended or blocked by a pending task |
 | `over_limit` | A visit hit a claim limit                                                      |
 
+A `pending` work may not be complete yet: it moves there on its first visit, even if other deliver units still need one. The mobile `delivery_progress` API therefore only returns work with `saved_completed_count > 0`, plus `rejected` work, and never `incomplete` or `over_limit` work.
+
 `status_modified_date` is set automatically whenever `status` changes. It is the **approval date** used for USD conversion and invoice windows, and it does **not** move when more visits arrive for an already-approved work.
 
 ### Counting completions
@@ -166,7 +169,7 @@ Status changes are made in `CompletedWorkUpdater._update_status()` (`utils/compl
 ```mermaid
 flowchart TD
     A[CompletedWork with at least one visit] --> B{auto_approve_payments?}
-    B -->|no| K[Status unchanged<br/>set manually via work status import]
+    B -->|no| K[Status unchanged]
     B -->|yes| C{Any visit rejected?}
     C -->|yes| RJ[rejected<br/>reason = visit reasons]
     C -->|no| D{Every required unit, and one optional unit,<br/>has a visit approved + agree?}
@@ -176,7 +179,7 @@ flowchart TD
     E -->|no| K2[Status unchanged]
 ```
 
-With `auto_approve_payments` off, `CompletedWork` status is only changed by the completed-work status import (`visit_import.bulk_update_completed_work_status`).
+With `auto_approve_payments` off, nothing approves `CompletedWork`: only form processing changes its status (to `pending`, `over_limit` or `rejected`, see above). The completed-work status import that used to set it by hand was removed.
 
 ### Accrual calculation
 
@@ -216,7 +219,7 @@ flowchart LR
         T2[Bulk approve visits]
         T3[Reject visits]
         T4[PM review agree/disagree]
-        T5[Visit status / review status /<br/>work status imports]
+        T5[Visit status /<br/>review status imports]
         T6[Nightly bulk_approve_completed_work<br/>23:00]
     end
     T1 --> I1[update_payment_accrued_for_user<br/>incremental + current work]
@@ -238,7 +241,7 @@ flowchart LR
 | Bulk approve visits                  | `views.approve_visits` → `update_payment_accrued(incremental=True)`          | Works not yet approved with`saved_approved_count=0`                             |
 | Reject visits                        | `views.reject_visits` → `update_payment_accrued()`                           | All of the worker's works                                                       |
 | PM review                            | `views.user_visit_review` → `update_payment_accrued()`                       | All of the worker's works                                                       |
-| Visit, review or work status imports | `visit_import.*` → `tasks.bulk_update_payment_accrued` (Celery)              | All works except`rejected`                                                      |
+| Visit or review status imports       | `visit_import.*` → `tasks.bulk_update_payment_accrued` (Celery)              | All works except`rejected`                                                      |
 | Nightly,`auto_approve_payments` only | `tasks.bulk_approve_completed_work` (active, not-ended opportunities)        | All works except`rejected`                                                      |
 
 **Incremental** skips works that are already processed (approved, or with `saved_approved_count > 0`), so only works still waiting on approval are recalculated. **Full** recalculates every one of the worker's works.

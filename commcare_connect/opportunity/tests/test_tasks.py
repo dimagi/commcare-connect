@@ -3,7 +3,9 @@ import uuid
 from decimal import Decimal
 from unittest import mock
 
+import httpx
 import pytest
+from celery.exceptions import Retry
 from django.utils.timezone import now
 from tablib import Dataset
 
@@ -38,9 +40,9 @@ from commcare_connect.opportunity.tasks import (
     generate_review_visit_export,
     generate_user_status_export,
     generate_visit_export,
-    generate_work_status_export,
     notify_user_for_scored_assessment,
     save_export,
+    send_payment_notification,
     send_task_assignment_notification,
     send_task_completion_notification,
 )
@@ -54,6 +56,7 @@ from commcare_connect.opportunity.tests.factories import (
     OpportunityAccessFactory,
     OpportunityClaimFactory,
     OpportunityFactory,
+    PaymentFactory,
     PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
@@ -87,6 +90,69 @@ class TestConnectUserCreation:
         user2 = User.objects.filter(username="test2")
         assert len(user2) == 1
         assert len(OpportunityAccess.objects.filter(user=user2.first(), opportunity=opportunity)) == 1
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.HTTPStatusError(
+                "not found",
+                request=httpx.Request("GET", "https://connectid.test/users/fetch_users"),
+                response=httpx.Response(404),
+            ),
+            httpx.HTTPStatusError(
+                "unavailable",
+                request=httpx.Request("GET", "https://connectid.test/users/fetch_users"),
+                response=httpx.Response(503),
+            ),
+            httpx.ConnectError("connection refused"),
+        ],
+    )
+    def test_add_connect_users_retries_when_connectid_unavailable(self, error):
+        opportunity = OpportunityFactory()
+        PaymentUnitFactory(opportunity=opportunity)
+        with (
+            mock.patch("commcare_connect.opportunity.tasks.fetch_users", side_effect=error),
+            mock.patch.object(add_connect_users, "retry", side_effect=Retry()) as retry,
+        ):
+            with pytest.raises(Retry):
+                add_connect_users(["+15555555555"], opportunity.id)
+
+        retry.assert_called_once()
+        assert retry.call_args.kwargs["exc"] is error
+        assert UserInvite.objects.filter(opportunity=opportunity).count() == 0
+
+    @pytest.mark.django_db
+    def test_add_connect_users_raises_original_error_when_run_eagerly(self):
+        opportunity = OpportunityFactory()
+        PaymentUnitFactory(opportunity=opportunity)
+        error = httpx.ConnectError("connection refused")
+        with (
+            mock.patch("commcare_connect.opportunity.tasks.fetch_users", side_effect=error),
+            mock.patch.object(add_connect_users, "retry") as retry,
+        ):
+            with pytest.raises(httpx.ConnectError):
+                add_connect_users.apply(args=(["+15555555555"], opportunity.id), throw=True)
+
+        retry.assert_not_called()
+
+    @pytest.mark.django_db
+    def test_add_connect_users_does_not_retry_non_transient_error(self):
+        opportunity = OpportunityFactory()
+        PaymentUnitFactory(opportunity=opportunity)
+        error = httpx.HTTPStatusError(
+            "unauthorized",
+            request=httpx.Request("GET", "https://connectid.test/users/fetch_users"),
+            response=httpx.Response(401),
+        )
+        with (
+            mock.patch("commcare_connect.opportunity.tasks.fetch_users", side_effect=error),
+            mock.patch.object(add_connect_users, "retry") as retry,
+        ):
+            with pytest.raises(httpx.HTTPStatusError):
+                add_connect_users(["+15555555555"], opportunity.id)
+
+        retry.assert_not_called()
 
     @pytest.mark.django_db
     def test_add_connect_users_skips_opportunity_without_valid_end_date(self, unusable_end_date):
@@ -371,7 +437,7 @@ class TestGenerateAutomatedServiceDeliveryInvoice:
 
             yield
 
-    def test_generate_invoice_for_two_active_managed_opportunities(self):
+    def test_generate_invoice_for_two_active_opportunities(self):
         opportunity1 = OpportunityFactory(active=True, is_test=False, start_date=datetime.date(2026, 1, 1))
         opportunity2 = OpportunityFactory(active=True, is_test=False, start_date=datetime.date(2026, 12, 1))
 
@@ -670,9 +736,8 @@ class TestExportTasksCreateExportFile:
             (generate_payment_export, "export_empty_payment_table", (), "_payment_export"),
             (generate_user_status_export, "export_user_status_table", (), "_user_status"),
             (generate_deliver_status_export, "export_deliver_status_table", (), "_deliver_status"),
-            (generate_work_status_export, "export_work_status_table", (), "_work_status"),
         ],
-        ids=["review_visit", "payment", "user_status", "deliver_status", "work_status"],
+        ids=["review_visit", "payment", "user_status", "deliver_status"],
     )
     @mock.patch("commcare_connect.opportunity.tasks.save_export")
     def test_generate_table_export(self, mock_save, opportunity, export_task, builder, extra_args, filename_suffix):
@@ -686,25 +751,27 @@ class TestExportTasksCreateExportFile:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "send_notification, title, body, key",
+    "send_notification, title, body, key, send_push",
     [
         (
             send_task_assignment_notification,
             "New Task Assigned",
             "A task has been assigned to you. You must complete it before continuing Delivery activities.",
             "task_assignment",
+            True,
         ),
         (
             send_task_completion_notification,
             "Task Completed",
             "You have completed the task '{task_name}'.",
             "task_completion",
+            False,
         ),
     ],
     ids=["assignment", "completion"],
 )
 @mock.patch("commcare_connect.opportunity.tasks.send_message")
-def test_send_task_notification(send_message_patch, send_notification, title, body, key):
+def test_send_task_notification(send_message_patch, send_notification, title, body, key, send_push):
     opportunity = OpportunityFactory()
     access = OpportunityAccessFactory(opportunity=opportunity)
     task_type = TaskTypeFactory(app=opportunity.deliver_app)
@@ -725,6 +792,7 @@ def test_send_task_notification(send_message_patch, send_notification, title, bo
                 "key": key,
                 "session_endpoint_id": "cc_app_home",
             },
+            send_push=send_push,
         )
     )
 
@@ -746,3 +814,17 @@ def test_get_payment_import_result_message(seen_users, expect_error, expect_text
 
     assert is_error is expect_error
     assert expect_text in message
+
+
+@pytest.mark.django_db
+def test_send_payment_notification_queues_bulk_message():
+    payment = PaymentFactory()
+    access = payment.opportunity_access
+
+    with mock.patch("commcare_connect.opportunity.tasks.queue_message_bulk") as queue:
+        send_payment_notification(access.opportunity_id, [payment.id])
+
+    queue.assert_called_once()
+    (messages,) = queue.call_args.args
+    assert [message.usernames for message in messages] == [[access.user.username]]
+    assert messages[0].data["payment_uuid"] == str(payment.payment_id)

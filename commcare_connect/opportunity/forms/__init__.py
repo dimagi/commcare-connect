@@ -4,18 +4,17 @@ import logging
 from functools import cached_property
 from urllib.parse import urlencode
 
-import httpx
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import HTML, Column, Div, Field, Fieldset, Layout, Row, Submit
 from django import forms
 from django.core.exceptions import ValidationError
-from django.db.models import Count, F, Q, Sum, TextChoices
-from django.template.loader import render_to_string
+from django.db.models import Count, F, Sum, TextChoices
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.timezone import now
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
+from jsonpath_ng.exceptions import JSONPathError
 from waffle import switch_is_active
 
 from commcare_connect.flags.switch_names import (
@@ -24,10 +23,7 @@ from commcare_connect.flags.switch_names import (
     OPPORTUNITY_CREDENTIALS,
     OPTIONAL_DAILY_LIMIT,
 )
-from commcare_connect.opportunity.app_xml import get_task_units_for_app
 from commcare_connect.opportunity.models import (
-    AssignedTask,
-    AssignedTaskStatus,
     AudioAttachment,
     CommCareApp,
     Country,
@@ -44,20 +40,24 @@ from commcare_connect.opportunity.models import (
     OpportunityClaimLimit,
     OpportunityVerificationFlags,
     PaymentUnit,
-    TaskType,
-    TaskTypeModeChoices,
     UserVisit,
     VisitReviewStatus,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.models.verification import parse_question_path
 from commcare_connect.organization.models import Organization
 from commcare_connect.program.helpers import eligible_supervising_organizations
 from commcare_connect.program.models import ProgramApplicationStatus
-from commcare_connect.program.utils import is_opportunity_pm
+from commcare_connect.program.utils import is_opportunity_pm, program_access_level_from_request
 from commcare_connect.users.models import User, UserCredential
-from commcare_connect.utils.commcarehq_api import CommCareHQAPIException
+from commcare_connect.utils.commcarehq_api import (
+    CommCareHQAccessDenied,
+    app_path,
+    check_api_key_access,
+    is_valid_hq_domain_name,
+    mobile_workers_path,
+)
 from commcare_connect.utils.forms import ManagedOptionForm
-from commcare_connect.utils.ocs_api import user_has_connected_ocs
 
 logger = logging.getLogger(__name__)
 
@@ -68,11 +68,19 @@ CHECKBOX_CLASS = "simple-toggle"
 DOMAIN_PLACEHOLDER_CHOICE = ("", "Select an API key to load domains.")
 APP_PLACEHOLDER_CHOICE = ("", "Select an Application")
 API_KEY_PLACEHOLDER_CHOICE = ("", "Select a HQ Server to load API Keys.")
+API_KEY_FIELD_TEMPLATE = "opportunity/partials/api_key_field.html"
 
 
 class HQApiKeyCreateForm(forms.ModelForm):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, fixed_hq_server=None, **kwargs):
+        """`fixed_hq_server` pins the key to that server, for pages whose key select only lists that server's
+        keys. The server select is then disabled."""
         super().__init__(*args, **kwargs)
+        self.fixed_hq_server = fixed_hq_server
+        if fixed_hq_server:
+            # A disabled field ignores the posted value and uses its initial one, so no other server gets through.
+            self.fields["hq_server"].initial = fixed_hq_server.pk
+            self.fields["hq_server"].disabled = True
 
         self.helper = FormHelper(self)
         self.helper.layout = Layout(
@@ -95,14 +103,14 @@ class OpportunityUserInviteForm(forms.Form):
         self.helper = FormHelper(self)
         self.helper.layout = Layout(
             Field("users"),
-            Submit("submit", "Submit", css_class="button button-md primary-dark float-end"),
+            Submit("submit", "Submit", css_id="send-invites", css_class="button button-md primary-dark float-end"),
         )
         self.fields["users"] = forms.CharField(
             widget=forms.Textarea,
             required=True,
             help_text=_(
                 "Enter the phone numbers of the users you want to add to this opportunity with the"
-                " country code, one on each line."
+                " country code. Press Enter or comma after each one."
             ),
         )
 
@@ -163,6 +171,8 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         self.opportunity = self.instance
         if self._can_edit_supervising_organization():
             self._add_supervising_organization_field()
+        if self._can_replace_api_key():
+            self._add_api_key_field()
 
         self.fields["users"].required = False
         layout_fields = [
@@ -229,6 +239,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
                 Column(Field("country")),
                 css_class="grid grid-cols-2 gap-4 p-6 card_bg",
             ),
+            *([self._api_key_layout()] if "api_key" in self.fields else []),
             Row(
                 HTML(f"<div class='col-span-2'><h6 class='title-sm'>{_('Invite Connect Workers')}</h6></div>"),
                 Row(Field("users", wrapper_class="w-full"), css_class="col-span-2"),
@@ -345,7 +356,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         """
         if self.request is None or not switch_is_active(ENABLE_PROGRAM_ACCESS_REDESIGN):
             return False
-        if not self.instance.pk or not self.instance.managed:
+        if not self.instance.pk:
             return False
         return is_opportunity_pm(self.request, self.instance)
 
@@ -360,20 +371,63 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
 
     def clean_active(self):
         active = self.cleaned_data["active"]
-        if active and not self.currently_active:
-            app_ids = (self.instance.learn_app.cc_app_id, self.instance.deliver_app.cc_app_id)
-            if (
-                Opportunity.objects.filter(active=True)
-                .filter(Q(learn_app__cc_app_id__in=app_ids) | Q(deliver_app__cc_app_id__in=app_ids))
-                .exists()
-            ):
-                raise ValidationError("Cannot reactivate opportunity with reused applications", code="app_reused")
+        if active and not self.currently_active and self.instance.shares_app_with_active_opportunity():
+            raise ValidationError("Cannot reactivate opportunity with reused applications", code="app_reused")
         return active
+
+    def _can_replace_api_key(self):
+        """Program admins, who also manage the key on the opportunity setup page, may replace it once the
+        opportunity has the HQ server and apps it checks."""
+        if self.request is None or not self.instance.pk:
+            return False
+        if not (self.instance.hq_server_id and self.instance.learn_app_id and self.instance.deliver_app_id):
+            return False
+        return program_access_level_from_request(self.request, self.instance.program).has_admin
+
+    def _add_api_key_field(self):
+        self.fields["api_key"] = forms.Field(
+            label=_("API Key"),
+            # Help text is not compiled as a template, unlike crispy HTML(), so the server name is only escaped.
+            help_text=format_html(
+                _("Connect uses this key to reach the opportunity's apps on {}."), self.instance.hq_server.name
+            ),
+            # Blank keeps the current key, so saving other edits never hinges on this select.
+            required=False,
+            initial=self.instance.api_key_id,
+            widget=forms.Select(
+                choices=fixed_server_api_key_choices(self.instance, self.request.user),
+                attrs=_fixed_server_api_key_attrs(self.instance, self.request.org.slug),
+            ),
+        )
+
+    def _api_key_layout(self):
+        return Row(
+            HTML('{% include "opportunity/partials/api_key_section_header.html" %}'),
+            Field("api_key", template=API_KEY_FIELD_TEMPLATE),
+            css_class="grid grid-cols-2 gap-4 p-6 card_bg",
+        )
+
+    def clean_api_key(self):
+        if not self.cleaned_data["api_key"]:
+            return self.instance.api_key
+        return _allowed_api_key(
+            self.cleaned_data["api_key"],
+            user=self.request.user,
+            hq_server=self.instance.hq_server,
+            opportunity=self.instance,
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        _verify_api_key_access(self, cleaned_data.get("api_key"), _stored_apps(self.instance))
+        return cleaned_data
 
     def save(self, commit=True):
         # Attached at runtime, so absent from Meta.fields and skipped by construct_instance.
         if "supervising_organization" in self.cleaned_data:
             self.instance.supervising_organization = self.cleaned_data["supervising_organization"]
+        if "api_key" in self.cleaned_data:
+            self.instance.api_key = self.cleaned_data["api_key"]
         instance = super().save(commit=commit)
         if not switch_is_active(OPPORTUNITY_CREDENTIALS):
             return instance
@@ -457,16 +511,7 @@ class OpportunityInitForm(forms.ModelForm):
                     Field("currency"),
                     Field("country"),
                     Field("hq_server"),
-                    Column(
-                        Field("api_key", wrapper_class="flex-1"),
-                        HTML(
-                            "<button class='button-icon primary-dark'"
-                            "type='button' @click='showAddApiKeyModal = true'>"
-                            "<i class='fa-solid fa-plus'></i>"
-                            "</button>"
-                        ),
-                        css_class="flex items-center gap-1",
-                    ),
+                    Field("api_key", template=API_KEY_FIELD_TEMPLATE),
                 ),
                 css_class="grid grid-cols-2 gap-4 card_bg",
             ),
@@ -599,6 +644,12 @@ class OpportunityInitForm(forms.ModelForm):
             opportunity=self.instance,
         )
 
+    def clean_learn_app_domain(self):
+        return _clean_app_domain(self.cleaned_data["learn_app_domain"])
+
+    def clean_deliver_app_domain(self):
+        return _clean_app_domain(self.cleaned_data["deliver_app_domain"])
+
     def clean(self):
         cleaned_data = super().clean()
         if cleaned_data:
@@ -611,7 +662,16 @@ class OpportunityInitForm(forms.ModelForm):
                     self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
             except KeyError:
                 raise forms.ValidationError("Invalid app data")
+            if not self.errors:
+                _verify_api_key_access(self, cleaned_data.get("api_key"), self._posted_apps())
             return cleaned_data
+
+    def _posted_apps(self):
+        """The chosen apps as `(app_type, cc_domain, cc_app_id)`, the shape `_verify_api_key_access` takes."""
+        return [
+            (app_type, self.cleaned_data[f"{app_type}_app_domain"], self.cleaned_data[f"{app_type}_app"]["id"])
+            for app_type in ("learn", "deliver")
+        ]
 
     def _build_commcare_app(self, *, app_type, organization, hq_server, created_by, update_existing=False):
         app_data = self.cleaned_data[f"{app_type}_app"]
@@ -683,7 +743,6 @@ class OpportunityInitForm(forms.ModelForm):
         opportunity.currency = self.program.currency
         opportunity.country = self.program.country
         opportunity.delivery_type = self.program.delivery_type
-        opportunity.managed = True
 
         if not opportunity.pk and switch_is_active(AUTOMATIC_VISIT_VERIFICATION):
             opportunity.automatic_visit_verification = True
@@ -753,13 +812,7 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
     def _set_initial_api_key(self, api_key):
         choices = [API_KEY_PLACEHOLDER_CHOICE]
         if api_key:
-            if not api_key.api_key:
-                api_key_hidden = ""
-            else:
-                api_key_hidden = (
-                    f"{api_key.api_key[:4]}...{api_key.api_key[-4:]}" if len(api_key.api_key) > 8 else api_key.api_key
-                )
-            choices.append((api_key.id, api_key_hidden))
+            choices.append((api_key.id, api_key.masked))
             self.fields["api_key"].initial = api_key.id
         self.fields["api_key"].widget.choices = choices
 
@@ -831,7 +884,55 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         return opportunity
 
 
+def fixed_server_api_key_choices(opportunity, user):
+    """Options for the Edit page's key select: the opportunity's current key, labelled with who added it, then the
+    user's own keys on its HQ server. The form and the reload after a key is added share it, so the current key
+    stays."""
+    current_key = opportunity.api_key
+    if current_key:
+        owner = current_key.user
+        label = gettext("{key} (added by {owner})").format(key=current_key.masked, owner=owner.name or str(owner))
+        choices = [(current_key.id, label)]
+    else:
+        # A placeholder stops the browser preselecting one of the user's keys.
+        choices = [("", _("Select an API key"))]
+    own_keys = _own_api_keys(user, opportunity.hq_server_id, exclude=current_key)
+    return choices + [(key.id, key.masked) for key in own_keys]
+
+
+def reloaded_api_key_selection(choices, pending, opportunity):
+    """The option to select when the key list reloads: the admin's unsaved pick, if it is still offered, so adding
+    another key doesn't silently put the opportunity's current key back. Otherwise the current key."""
+    offered = {str(value) for value, _label in choices}
+    if pending is not None and str(pending) in offered:
+        return str(pending)
+    return str(opportunity.api_key_id or "")
+
+
+def _fixed_server_api_key_attrs(opportunity, org_slug):
+    # The HQ server can't change here, so the list reloads from the opportunity rather than a server select.
+    return {
+        "hx-get": reverse(
+            "program:opportunity_api_key_options",
+            args=(org_slug, opportunity.program.program_id, opportunity.opportunity_id),
+        ),
+        "hx-trigger": "reload_api_keys from:body",
+        "hx-target": "this",
+    }
+
+
+def _own_api_keys(user, hq_server_id, exclude=None):
+    keys = HQApiKey.objects.filter(user=user, hq_server_id=hq_server_id)
+    if exclude:
+        keys = keys.exclude(pk=exclude.pk)
+    return keys.order_by("-date_created")
+
+
 API_KEY_NOT_ALLOWED = _("Select one of your own API keys for this HQ server.")
+API_KEY_CANNOT_CREATE_MOBILE_WORKERS = _(
+    "This API key can't create mobile workers on domain \"{domain}\", so new Connect Workers can't start "
+    'learning. Its HQ user needs the "Edit Mobile Workers" and "Access APIs" permissions there.'
+)
 
 
 def _allowed_api_key(key_id, *, user, hq_server, opportunity):
@@ -853,16 +954,69 @@ def _allowed_api_key(key_id, *, user, hq_server, opportunity):
         raise forms.ValidationError(API_KEY_NOT_ALLOWED)
 
 
-def _own_api_keys(user, hq_server_id):
-    return HQApiKey.objects.filter(user=user, hq_server_id=hq_server_id)
-
-
 def _current_hq_server_id(opportunity):
     """The opportunity's HQ server. Opportunities from before hq_server was recorded have none, so the server of
     their key stands in."""
     if opportunity.hq_server_id:
         return opportunity.hq_server_id
     return opportunity.api_key.hq_server_id if opportunity.api_key else None
+
+
+def _clean_app_domain(domain):
+    """The domain is posted as free text and goes into HQ URLs, so it must be a project space name, never `../`
+    or a query string."""
+    if not is_valid_hq_domain_name(domain):
+        raise forms.ValidationError(_("Enter a valid project space name."))
+    return domain
+
+
+def _stored_apps(opportunity):
+    """The opportunity's apps as `(app_type, cc_domain, cc_app_id)`, the shape `_verify_api_key_access` takes."""
+    apps = (("learn", opportunity.learn_app), ("deliver", opportunity.deliver_app))
+    return [(app_type, app.cc_domain, app.cc_app_id) for app_type, app in apps if app]
+
+
+def _verify_api_key_access(form, api_key, apps):
+    """On an otherwise valid form, ask HQ whether `api_key` can fetch each `(app_type, cc_domain, cc_app_id)` in
+    `apps` and create mobile workers in their domains, which every new worker needs to start learning. Adds one
+    failure to the form: the first access denial if there is one, since retrying won't fix it, otherwise the first
+    other failure.
+
+    Skipped only when the key and the apps are both what the opportunity already stores: a kept key may belong to
+    a colleague, so pointing it at different apps needs the same check as a new key."""
+    if form.errors or not api_key:
+        return
+    if api_key.id == form.instance.api_key_id and apps == _stored_apps(form.instance):
+        return
+    checks = _api_key_checks(apps)
+    errors = check_api_key_access(api_key, [path for path, _refusal in checks])
+    for (_path, refusal), error in zip(checks, errors):
+        if isinstance(error, CommCareHQAccessDenied):
+            form.add_error("api_key", refusal)
+            return
+    if error := next((error for error in errors if error), None):
+        # Unreachable, 5xx, rate limited, ...: not the key's fault, so don't blame it.
+        logger.warning("HQ API key check failed for opportunity %s", form.instance.pk, exc_info=error)
+        form.add_error("api_key", gettext("Could not reach CommCare HQ to check this API key. Please try again."))
+
+
+def _api_key_checks(apps):
+    """The `(path, refusal)` pairs to check the key with: each app in `apps`, then the mobile workers of each of
+    their domains. `refusal` is the form error to show when HQ refuses the key that path."""
+    app_checks = [
+        (
+            app_path(domain, app_id),
+            gettext('This API key cannot access the {app_type} app on domain "{domain}".').format(
+                app_type=app_type, domain=domain
+            ),
+        )
+        for app_type, domain, app_id in apps
+    ]
+    mobile_worker_checks = [
+        (mobile_workers_path(domain), API_KEY_CANNOT_CREATE_MOBILE_WORKERS.format(domain=domain))
+        for domain in sorted({domain for _app_type, domain, _app_id in apps})
+    ]
+    return app_checks + mobile_worker_checks
 
 
 class OpportunityFinalizeForm(forms.ModelForm):
@@ -1034,7 +1188,7 @@ class VisitExportForm(forms.Form):
         return [VisitValidationStatus(status) for status in statuses]
 
 
-class PaymentExportForm(forms.Form):
+class ExportFormatForm(forms.Form):
     format = forms.ChoiceField(choices=(("csv", "CSV"), ("xlsx", "Excel")), initial="csv")
 
     def __init__(self, *args, **kwargs):
@@ -1263,7 +1417,7 @@ class AddBudgetNewUsersForm(forms.Form):
         total_budget = cleaned_data.get("total_budget")
 
         if not self.program_manager:
-            raise forms.ValidationError("Only program managers are allowed to add budgets for managed opportunities.")
+            raise forms.ValidationError("Only program managers are allowed to add budgets.")
 
         if not add_users and not total_budget:
             raise forms.ValidationError("Please provide either the number of users or a total budget.")
@@ -1697,7 +1851,9 @@ class DeliverUnitFlagsForm(forms.ModelForm):
                 ),
             )
         self.fields["deliver_unit"] = forms.ModelChoiceField(
-            queryset=DeliverUnit.objects.filter(app=self.opportunity.deliver_app), disabled=True, empty_label=None
+            queryset=DeliverUnit.objects.for_opportunity_including(self.opportunity, [self.instance.deliver_unit_id]),
+            disabled=True,
+            empty_label=None,
         )
 
     def save(self, commit=True):
@@ -1740,303 +1896,22 @@ class FormJsonValidationRulesForm(forms.ModelForm):
         )
         self.helper.render_hidden_fields = True
 
+        saved_unit_ids = self.instance.deliver_unit.values_list("pk", flat=True) if self.instance.pk else []
         self.fields["deliver_unit"] = forms.ModelMultipleChoiceField(
-            queryset=DeliverUnit.objects.filter(app=self.opportunity.deliver_app),
+            queryset=DeliverUnit.objects.for_opportunity_including(self.opportunity, saved_unit_ids),
             widget=forms.CheckboxSelectMultiple,
         )
 
-
-class CreateTaskForm(forms.Form):
-    task = forms.ModelChoiceField(
-        label=_("Task"),
-        queryset=TaskType.objects.none(),
-        empty_label=_("Select a task"),
-        widget=forms.Select(
-            attrs={
-                "data-tomselect": "1",
-                "@change": "selectedTaskIsOcs = ocsTaskIds.includes($event.target.value)",
-            }
-        ),
-    )
-    access = forms.ModelChoiceField(
-        label=_("Connect Worker"),
-        queryset=OpportunityAccess.objects.none(),
-        empty_label=_("Select a Connect Worker"),
-        widget=forms.Select(attrs={"data-tomselect": "1"}),
-    )
-    due_date = forms.DateField(
-        label=_("Due Date"),
-        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
-    )
-
-    def __init__(self, *args, opportunity=None, access=None, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.user = user
-        self.ocs_connected = user_has_connected_ocs(user)
-        self.ocs_task_ids_json = "[]"
-        ocs_task_id_strings = []
-        if opportunity is not None:
-            task_qs = TaskType.objects.filter(app=opportunity.deliver_app, is_active=True)
-            if access is not None:
-                already_assigned = AssignedTask.objects.filter(
-                    opportunity_access=access,
-                    status=AssignedTaskStatus.ASSIGNED,
-                ).values_list("task_type_id", flat=True)
-                task_qs = task_qs.exclude(pk__in=already_assigned)
-            self.fields["task"].queryset = task_qs
-            self.fields["access"].queryset = OpportunityAccess.objects.filter(
-                opportunity=opportunity,
-                accepted=True,
-                suspended=False,
-            ).select_related("user")
-            self.fields["access"].label_from_instance = lambda obj: obj.user.display_name_with_username()
-
-            ocs_task_pks = task_qs.filter(mode=TaskTypeModeChoices.OCS).values_list("pk", flat=True)
-            # Option <select> values are strings, so stringify the pks to match.
-            ocs_task_id_strings = [str(pk) for pk in ocs_task_pks]
-            self.ocs_task_ids_json = json.dumps(ocs_task_id_strings)
-
-        selected_task_id = self.data.get("task")
-        self.selected_task_is_ocs = self.is_bound and str(selected_task_id) in ocs_task_id_strings
-
-        if access is not None:
-            self.fields["access"].initial = access.pk
-            self.fields["access"].widget = forms.HiddenInput()
-
-        self.fields["due_date"].widget.attrs["min"] = datetime.date.today().isoformat()
-
-        self.helper = FormHelper(self)
-        self.helper.form_tag = False
-        self.helper.layout = Layout(
-            Field("task"),
-            Field("access"),
-            Field("due_date"),
-        )
-
-    def clean_due_date(self):
-        due_date = self.cleaned_data["due_date"]
-        if due_date < datetime.date.today():
-            raise ValidationError(_("Due date cannot be in the past."))
-        return due_date
-
-    def clean(self):
-        cleaned_data = super().clean()
-        task = cleaned_data.get("task")
-        if task and task.mode == TaskTypeModeChoices.OCS and not self.ocs_connected:
-            raise ValidationError(_("Connect your Open Chat Studio account to assign OCS tasks."))
-        return cleaned_data
-
-
-class AddTaskTypeForm(forms.ModelForm):
-    task_unit_id = forms.ChoiceField(
-        label=_("Task unit"),
-        choices=[],
-        required=False,
-        widget=forms.Select(attrs={"@change": "onTaskUnitSelectChange($event.target.value)"}),
-    )
-    mode = forms.ChoiceField(
-        label=_("Task mode"),
-        choices=TaskTypeModeChoices.choices,
-        initial=TaskTypeModeChoices.RELEARN,
-        required=False,
-        widget=forms.Select(attrs={"x-model": "taskMode"}),
-    )
-
-    class Meta:
-        model = TaskType
-        fields = ["mode", "name", "description", "case_property", "ocs_chatbot_id"]
-        widgets = {"description": forms.Textarea(attrs={"rows": 2})}
-
-    def __init__(self, *args, opportunity, org_slug=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.opportunity = opportunity
-        self._populate_task_unit_choices()
-
-        org_slug = org_slug or opportunity.organization.slug
-        ocs_section_url = reverse(
-            "opportunity:task_type_ocs_section",
-            args=(org_slug, opportunity.opportunity_id),
-        )
-        # Preserve the chosen chatbot across a validation-error round-trip: the
-        # OCS section is (re)loaded fresh via htmx, so pass the submitted value
-        # through so the endpoint can re-select it.
-        selected_chatbot_id = self.data.get("ocs_chatbot_id")
-        if selected_chatbot_id:
-            ocs_section_url = f"{ocs_section_url}?{urlencode({'selected': selected_chatbot_id})}"
-
-        self.helper = FormHelper(self)
-        self.helper.form_tag = False
-        self.helper.layout = Layout(
-            Field("mode"),
-            Div(
-                Field("task_unit_id"),
-                Field("case_property"),
-                **{"x-show": "taskMode === 'relearn'"},
-            ),
-            Div(
-                Div(
-                    HTML(render_to_string("opportunity/_ocs_loading_spinner.html")),
-                    id="ocs-task-section",
-                    **{
-                        "hx-get": ocs_section_url,
-                        "hx-trigger": "intersect once",
-                        "hx-target": "#ocs-task-section",
-                        "hx-swap": "innerHTML",
-                    },
-                ),
-                css_class="my-4",
-                **{"x-show": "taskMode === 'ocs'"},
-            ),
-            Field("name"),
-            Field("description"),
-        )
-
-    def _populate_task_unit_choices(self):
+    def clean_question_path(self):
+        question_path = self.cleaned_data["question_path"].strip()
         try:
-            task_units = get_task_units_for_app(self.opportunity.deliver_app)
-        except (httpx.TimeoutException, httpx.ConnectError, CommCareHQAPIException):
-            logger.exception("Failed to fetch task units for app %s", self.opportunity.deliver_app.pk)
-            self.fields["task_unit_id"].choices = [("", _("Failed to load task units"))]
-            self.fields["task_unit_id"].widget.attrs["disabled"] = True
-            self.task_units_data = json.dumps({})
-            return
-        already_used_slugs = set(
-            TaskType.objects.filter(app=self.opportunity.deliver_app).values_list("slug", flat=True)
-        )
-        available_units = [tu for tu in task_units if tu.id not in already_used_slugs]
-        if available_units:
-            self.fields["task_unit_id"].choices = [("", _("Select a task unit"))] + [
-                (tu.id, tu.name) for tu in available_units
-            ]
-        else:
-            self.fields["task_unit_id"].choices = [("", _("No available task units"))]
-            self.fields["task_unit_id"].widget.attrs["disabled"] = True
-        self.task_units_data = json.dumps(
-            {tu.id: {"name": tu.name, "description": tu.description} for tu in available_units}
-        )
-
-    def clean(self):
-        cleaned_data = super().clean()
-        mode = cleaned_data.get("mode") or TaskTypeModeChoices.RELEARN
-        cleaned_data["mode"] = mode
-        if mode == TaskTypeModeChoices.OCS:
-            self._clean_ocs(cleaned_data)
-        else:
-            self._clean_relearn(cleaned_data)
-        return cleaned_data
-
-    def _clean_ocs(self, cleaned_data):
-        chatbot_id = cleaned_data.get("ocs_chatbot_id")
-        if not chatbot_id:
-            self.add_error(None, _("Please select a chatbot."))
-        elif self._slug_exists(chatbot_id):
-            self.add_error(None, _("A task type for this chatbot already exists."))
-
-    def _clean_relearn(self, cleaned_data):
-        task_unit_id = cleaned_data.get("task_unit_id")
-        if not task_unit_id:
-            self.add_error("task_unit_id", _("Please select a task unit."))
-        elif self._slug_exists(task_unit_id):
-            self.add_error("task_unit_id", _("A task type with this task unit ID already exists."))
-
-    def _slug_exists(self, slug):
-        return TaskType.objects.filter(app=self.opportunity.deliver_app, slug=slug).exists()
-
-    def save(self, commit=True):
-        task_type = super().save(commit=False)
-        task_type.app = self.opportunity.deliver_app
-        task_type.opportunity = self.opportunity
-        if self.cleaned_data["mode"] == TaskTypeModeChoices.OCS:
-            task_type.slug = self.cleaned_data["ocs_chatbot_id"]
-            task_type.case_property = None
-            task_type.unit_name = ""
-        else:
-            task_type.slug = self.cleaned_data["task_unit_id"]
-            unit_name = dict(self.fields["task_unit_id"].choices).get(task_type.slug, "")
-            task_type.unit_name = unit_name[:255]
-            task_type.ocs_chatbot_id = None
-        if commit:
-            task_type.save()
-        return task_type
-
-
-class EditTaskTypeForm(forms.ModelForm):
-    is_archived = forms.BooleanField(required=False, label=_("Archive this task type"))
-
-    class Meta:
-        model = TaskType
-        fields = ["name", "case_property", "description"]
-        widgets = {"description": forms.Textarea(attrs={"rows": 2})}
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.instance and self.instance.archived:
-            self.fields["is_archived"].initial = True
-        if self._has_assigned_tasks():
-            self._lock_case_property()
-        self.helper = FormHelper(self)
-        self.helper.form_tag = False
-        self.helper.layout = Layout(
-            Field("name"),
-            Field("case_property"),
-            Field("description"),
-            Field("is_archived"),
-        )
-
-    def _has_assigned_tasks(self):
-        return bool(self.instance.pk) and AssignedTask.objects.filter(task_type=self.instance).exists()
-
-    def _lock_case_property(self):
-        field = self.fields["case_property"]
-        field.disabled = True
-        field.help_text = _(
-            "This cannot be changed because the task type has already been assigned to one or more workers."
-        )
-
-    def save(self, commit=True):
-        instance = super().save(commit=False)
-        if self.cleaned_data["is_archived"]:
-            if not instance.archived:
-                instance.archived = now()
-            instance.is_active = False
-        else:
-            instance.archived = None
-            instance.is_active = True
-        if commit:
-            instance.save()
-        return instance
-
-
-class EditAssignedTaskForm(forms.ModelForm):
-    reason = forms.CharField(
-        required=False,
-        label=_("Reason for change (Optional)"),
-        widget=forms.Textarea(attrs={"rows": 3, "placeholder": _("Enter reason...")}),
-    )
-
-    class Meta:
-        model = AssignedTask
-        fields = ["due_date"]
-        widgets = {
-            "due_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["due_date"].label = _("New End Date")
-        self.fields["due_date"].widget.attrs["min"] = datetime.date.today().isoformat()
-        self.helper = FormHelper(self)
-        self.helper.form_tag = False
-
-    def clean_due_date(self):
-        due_date = self.cleaned_data["due_date"]
-        if due_date < datetime.date.today():
-            raise ValidationError(_("Due date cannot be in the past."))
-        return due_date
-
-    def has_changed(self):
-        # Ignore "reason" field if no updated due date is given
-        return "due_date" in self.changed_data
+            parse_question_path(question_path)
+        except JSONPathError as e:
+            raise ValidationError(
+                _("Enter a valid question path, e.g. form.group.question or /data/group/question (%(error)s)."),
+                params={"error": e},
+            )
+        return question_path
 
 
 class AudioAttachmentTranscribeForm(forms.ModelForm):

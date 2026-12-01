@@ -22,7 +22,7 @@ from django.utils.translation import gettext, ngettext
 from tablib import Dataset
 
 from commcare_connect.cache import quickcache
-from commcare_connect.connect_id_client import fetch_users, send_message, send_message_bulk
+from commcare_connect.connect_id_client import fetch_users, queue_message_bulk, send_message
 from commcare_connect.connect_id_client.models import ConnectIdUser, Message
 from commcare_connect.jira_service_desk import JiraServiceDeskNotConfigured, attach_temporary_file, create_request
 from commcare_connect.microplanning.models import WorkAreaInaccessibilityRequest
@@ -34,7 +34,6 @@ from commcare_connect.opportunity.export import (
     export_empty_payment_table,
     export_user_status_table,
     export_user_visit_review_data,
-    export_work_status_table,
 )
 from commcare_connect.opportunity.models import (
     Assessment,
@@ -100,11 +99,12 @@ def sync_learn_modules_and_deliver_units(opportunity):
                 "name": block.name,
                 "description": block.description,
                 "time_estimate": block.time_estimate,
+                "time_estimate_minutes": block.time_estimate_minutes,
             },
         )
 
     for block in deliver_app_connect_blocks:
-        DeliverUnit.objects.get_or_create(app=deliver_app, slug=block.id, defaults=dict(name=block.name))
+        DeliverUnit.objects.get_or_create_for_opportunity(opportunity, block.id, defaults={"name": block.name})
 
 
 @celery_app.task()
@@ -113,8 +113,52 @@ def create_learn_modules_and_deliver_units(opportunity_id):
     sync_learn_modules_and_deliver_units(opportunity)
 
 
-@celery_app.task()
-def add_connect_users(user_list: list[str], opportunity_id: str):
+# ConnectID answers 404 for every path while kamal-proxy has no healthy container (e.g. a failed deploy),
+# so on /users/fetch_users, which always exists, a 404 means ConnectID is unavailable, not that a resource is missing.
+CONNECTID_TRANSIENT_STATUS_CODES = frozenset({404, 502, 503, 504})
+ADD_CONNECT_USERS_MAX_RETRIES = 5
+ADD_CONNECT_USERS_RETRY_BASE_SECONDS = 30
+ADD_CONNECT_USERS_RETRY_MAX_SECONDS = 300
+
+
+def _is_transient_connectid_error(exc: Exception) -> bool:
+    if isinstance(exc, httpx.TransportError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in CONNECTID_TRANSIENT_STATUS_CODES
+    return False
+
+
+def _fetch_users_or_retry(task, user_list: list[str], opportunity_id) -> list[ConnectIdUser]:
+    """Fetch users from ConnectID, retrying ``task`` while ConnectID is unavailable.
+
+    Nothing has been written when this runs, so a retry is safe. Once retries run out, ``task.retry``
+    re-raises the original error and Sentry reports it as before. Other errors are raised straight away.
+    """
+    try:
+        return fetch_users(user_list)
+    except httpx.HTTPError as exc:
+        if not _is_transient_connectid_error(exc):
+            raise
+        logger.warning(
+            "ConnectID unavailable while inviting %d users to opportunity %s (attempt %d): %s",
+            len(user_list),
+            opportunity_id,
+            task.request.retries + 1,
+            exc,
+        )
+        # A task run inline (CELERY_TASK_ALWAYS_EAGER) can't wait out a retry countdown; it would only raise
+        # Celery's Retry into the request that queued it, so raise the original error instead.
+        if task.request.is_eager:
+            raise
+        countdown = min(
+            ADD_CONNECT_USERS_RETRY_MAX_SECONDS, ADD_CONNECT_USERS_RETRY_BASE_SECONDS * 2**task.request.retries
+        )
+        raise task.retry(exc=exc, countdown=countdown)
+
+
+@celery_app.task(bind=True, max_retries=ADD_CONNECT_USERS_MAX_RETRIES)
+def add_connect_users(self, user_list: list[str], opportunity_id: str):
     opportunity = Opportunity.objects.get(pk=opportunity_id)
     if opportunity.has_ended:
         logger.warning("Skipping invite for ended opportunity %s (%d users)", opportunity_id, len(user_list))
@@ -124,7 +168,7 @@ def add_connect_users(user_list: list[str], opportunity_id: str):
             "Skipping invite for opportunity %s with incomplete setup (%d users)", opportunity_id, len(user_list)
         )
         return
-    found_users = fetch_users(user_list)
+    found_users = _fetch_users_or_retry(self, user_list, opportunity_id)
     not_found_users = set(user_list) - {user.phone_number for user in found_users}
     for u in not_found_users:
         UserInvite.objects.get_or_create(
@@ -166,21 +210,6 @@ def invite_user(user_id, opportunity_access_id):
             "status": UserInviteStatus.accepted if opportunity_access.accepted else UserInviteStatus.invited,
         },
     )
-    message = Message(
-        usernames=[user.username],
-        data={
-            "action": "ccc_opportunity_summary_page",
-            "opportunity_id": str(opportunity_access.opportunity.id),
-            "opportunity_uuid": str(opportunity_access.opportunity.opportunity_id),
-            "title": gettext(
-                f"You have been invited to a CommCare Connect opportunity - {opportunity_access.opportunity.name}"
-            ),
-            "body": gettext(
-                f"You have been invited to a new job in Commcare Connect - {opportunity_access.opportunity.name}"
-            ),
-        },
-    )
-    send_message(message)
 
 
 @celery_app.task()
@@ -427,7 +456,7 @@ def send_notification_inactive_users():
         message = _get_inactive_message(access)
         if message:
             messages.append(message)
-    send_message_bulk(messages)
+    queue_message_bulk(messages)
 
 
 @celery_app.task()
@@ -522,7 +551,7 @@ def send_payment_notification(opportunity_id: int, payment_ids: list[int]):
                 },
             )
         )
-    send_message_bulk(messages)
+    queue_message_bulk(messages)
 
 
 @celery_app.task()
@@ -612,14 +641,6 @@ def download_inaccessibility_request_attachments(self, xform_id: str, attachment
     api_key = request_obj.work_area.opportunity.api_key
     domain = request_obj.work_area.opportunity.deliver_app.cc_domain
     _download_attachments(api_key, domain, xform_id, attachments)
-
-
-@celery_app.task()
-def generate_work_status_export(opportunity_id: int, export_format: str):
-    opportunity = Opportunity.objects.get(id=opportunity_id)
-    dataset = export_work_status_table(opportunity)
-    export_tmp_name = f"{now().isoformat()}_{slugify(opportunity.name)}_work_status.{export_format}"
-    return save_export(dataset, export_tmp_name, export_format)
 
 
 @celery_app.task()
@@ -975,6 +996,7 @@ def send_task_completion_notification(assigned_task_id: int):
             "key": "task_completion",
             "session_endpoint_id": "cc_app_home",
         },
+        send_push=False,
     )
     send_message(message)
 

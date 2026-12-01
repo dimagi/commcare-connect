@@ -21,6 +21,7 @@ from commcare_connect.opportunity.models import (
 )
 from commcare_connect.opportunity.tables import (
     OpportunityTable,
+    PaymentUnitTable,
     ProgramManagerOpportunityTable,
 )
 from commcare_connect.opportunity.tables.invoices import (
@@ -55,6 +56,14 @@ def test_invoice_line_items_table_org_column_visibility(show_org):
     if show_org:
         assert table.columns["flw_amount_local"].column.verbose_name == "FLW Pay (KES)"
         assert table.columns["org_amount_local"].column.verbose_name == "Org Pay (KES)"
+
+
+@pytest.mark.parametrize("is_program_manager", [False, True])
+def test_payment_unit_table_shows_pay_columns_to_everyone(is_program_manager):
+    table = PaymentUnitTable([], org_slug="org", is_program_manager=is_program_manager)
+    visible = [column.name for column in table.columns]
+    assert "amount" in visible
+    assert "org_amount" in visible
 
 
 def test_invoice_line_items_table_reads_money_off_line_items():
@@ -171,14 +180,14 @@ def test_worker_tasks_table_empty(opportunity):
     ids=["manager", "member", "watching_org", "viewer_role"],
 )
 def test_invoice_action_needs_more_than_view_access(
-    table_class, relationship, role, offered, opp_orgs, managed_opportunity, user
+    table_class, relationship, role, offered, opp_orgs, pm_opportunity, user
 ):
     """The invoice list itself requires standard access, so a viewer must not be sent there."""
     org = opp_orgs[relationship]
     request = make_request(user, org=org, membership=make_membership(org, user, role))
-    table = table_class([managed_opportunity], org_slug=org.slug, request=request)
+    table = table_class([pm_opportunity], org_slug=org.slug, request=request)
 
-    actions = table.render_actions(managed_opportunity)
+    actions = table.render_actions(pm_opportunity)
 
     assert "View Opportunity" in actions
     assert ("View Invoices" in actions) is offered

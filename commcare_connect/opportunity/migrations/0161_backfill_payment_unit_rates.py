@@ -9,7 +9,7 @@ def backfill(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("opportunity", "0154_paymentunitrate"),
+        ("opportunity", "0160_paymentunitrate"),
     ]
 
     operations = [

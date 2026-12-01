@@ -67,7 +67,7 @@ from commcare_connect.utils.permission_const import (
     PRODUCT_FEATURES_ACCESS,
 )
 
-from .helpers import create_hq_user_and_link
+from .helpers import hq_user_error_response
 from .models import ConnectIDUserLink
 
 User = get_user_model()
@@ -140,9 +140,8 @@ def start_learn_app(request):
     )
     app = opportunity.learn_app
     domain = app.cc_domain
-    user_created = create_hq_user_and_link(request.user, domain, opportunity)
-    if not user_created:
-        return Response({"error_code": ErrorCodes.FAILED_USER_CREATE}, status=400)
+    if error_response := hq_user_error_response(request.user, domain, opportunity):
+        return error_response
     try:
         access_object = OpportunityAccess.objects.get(user=request.user, opportunity=opportunity)
     except OpportunityAccess.DoesNotExist:
@@ -240,6 +239,8 @@ class SMSStatusCallbackView(APIView):
     def post(self, *args, **kwargs):
         message_sid = self.request.data.get("MessageSid", None)
         message_status = self.request.data.get("MessageStatus", None)
+        if not message_sid:
+            return Response({"error": "MessageSid is required."}, status=400)
         user_invite = get_object_or_404(UserInvite, message_sid=message_sid)
         if not user_invite.status == UserInviteStatus.accepted:
             if message_status == "delivered":
@@ -266,14 +267,7 @@ def get_api_keys(request):
     options = []
     options.append(format_html("<option value=''>{}</option>", "Select an API key"))
     for api_key in api_keys:
-        api_key_hidden = f"{api_key.api_key[:4]}...{api_key.api_key[-4:]}"
-        options.append(
-            format_html(
-                "<option value='{}'>{}</option>",
-                api_key.id,
-                api_key_hidden,
-            )
-        )
+        options.append(format_html("<option value='{}'>{}</option>", api_key.id, api_key.masked))
     return HttpResponse("\n".join(options))
 
 

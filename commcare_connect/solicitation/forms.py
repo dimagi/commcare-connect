@@ -21,15 +21,33 @@ from commcare_connect.solicitation.models import (
     SolicitationEvaluationCriterion,
     SolicitationInvitation,
     SolicitationQuestion,
+    SolicitationReviewer,
 )
 
-DATETIME_INPUT = forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"})
+# Deadlines are whole hours. Browsers count `step` from the field's rendered value unless `min` is set, so
+# the whole-hour `min` anchors validation to :00. The picker still starts from the current time's minutes,
+# so the Alpine handler resets them to :00 on every change.
+SNAP_TO_WHOLE_HOUR = "$el.value && ($el.value = $el.value.slice(0, 14) + '00')"
+DATETIME_INPUT = forms.DateTimeInput(
+    format="%Y-%m-%dT%H:%M",
+    attrs={
+        "type": "datetime-local",
+        "step": "3600",
+        "min": "1970-01-01T00:00",
+        "x-data": "",
+        "@input": SNAP_TO_WHOLE_HOUR,
+    },
+)
 
 TOGGLE_WRAPPER_CLASS = (
     "bg-slate-100 flex flex-wrap items-center justify-between p-4 rounded-lg "
     "[&>label]:mb-0 [&>small]:basis-full [&>small]:mt-1"
 )
 SEARCHABLE_SELECT = forms.Select(attrs={"data-tomselect": "1", "data-tomselect:no-remove-button": "1"})
+# Clearing the search after each pick lets a PM type the next one straight away.
+SEARCHABLE_MULTI_SELECT = forms.SelectMultiple(
+    attrs={"data-tomselect": "1", "data-tomselect:settings": json.dumps({"clearAfterSelect": True})}
+)
 # Alpine handler on the program select: sets the delivery type select to the picked program's delivery type.
 FILL_DELIVERY_TYPE_FROM_PROGRAM = (
     "$el.value && $refs.deliveryType.tomselect.setValue(JSON.parse($el.dataset.deliveryTypes)[$el.value])"
@@ -171,7 +189,7 @@ class SolicitationForm(forms.ModelForm):
 
     def _validate_deadline(self, cleaned_data):
         deadline = cleaned_data.get("application_deadline")
-        if not deadline or self.instance.status != Solicitation.Status.ACTIVE:
+        if not deadline or not self.instance.is_open:
             return
         # clean() runs before the instance is updated, so it still holds the stored deadline. The input
         # only has minute precision, so seconds are dropped to let an unchanged deadline through.
@@ -280,6 +298,54 @@ QuestionInlineFormSet = inlineformset_factory(
 )
 
 
+class SolicitationPublishForm(forms.ModelForm):
+    """Publishes the solicitation now or, with Schedule on, schedules it to go live at the go-live date."""
+
+    schedule = forms.BooleanField(
+        label=_("Schedule"),
+        required=False,
+        help_text=_("Go live automatically at a set time instead of now."),
+    )
+
+    class Meta:
+        model = Solicitation
+        fields = ["go_live_date"]
+        labels = {"go_live_date": _("Go-live date")}
+        help_texts = {"go_live_date": _("Time is in UTC.")}
+        widgets = {"go_live_date": DATETIME_INPUT}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["schedule"].initial = self.instance.go_live_date is not None
+        self.helper = FormHelper()
+        self.helper.form_tag = False
+        # `schedule` is the template's Alpine state: it shows the go-live date and names the submit button.
+        self.helper.layout = Layout(
+            Field("schedule", css_class=CHECKBOX_CLASS, wrapper_class=TOGGLE_WRAPPER_CLASS, x_model="schedule"),
+            Div("go_live_date", x_show="schedule"),
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # Checked here, while the solicitation still holds its saved status and go-live date.
+        if not self.instance.is_publishable or publish_errors(self.instance):
+            raise forms.ValidationError(_("Fix the problems listed above before publishing."))
+        if not cleaned_data.get("schedule"):
+            # Publishing now, so a date left in the hidden field doesn't apply.
+            cleaned_data["go_live_date"] = None
+            return cleaned_data
+        go_live_date = cleaned_data.get("go_live_date")
+        if go_live_date is None:
+            if "go_live_date" not in self.errors:
+                self.add_error("go_live_date", _("Pick when the solicitation goes live."))
+        elif go_live_date <= now():
+            self.add_error("go_live_date", _("The go-live date must be in the future."))
+        # The deadline isn't on this form, so the instance still holds the saved one.
+        elif go_live_date >= self.instance.application_deadline:
+            self.add_error("go_live_date", _("The go-live date must be before the application deadline."))
+        return cleaned_data
+
+
 def publish_errors(solicitation):
     """What stops the solicitation from being published, keyed by the step that fixes it."""
     errors = {}
@@ -298,19 +364,25 @@ def publish_errors(solicitation):
     return errors
 
 
+class SolicitationClosureForm(forms.ModelForm):
+    """The reason a PM gives for closing a solicitation early or cancelling it."""
+
+    # Blank is allowed on the model only because a solicitation closed by its deadline has no reason;
+    # a PM closing or cancelling one must give one.
+    closure_reason = forms.CharField(label=_("Reason"), max_length=150, widget=forms.Textarea(attrs={"rows": 4}))
+
+    class Meta:
+        model = Solicitation
+        fields = ["closure_reason"]
+
+
 class SolicitationInvitationForm(forms.Form):
     organizations = forms.ModelMultipleChoiceField(
-        label=_("Organizations"),
-        queryset=Organization.objects.none(),
-        # Clearing the search after each pick lets a PM type the next organization straight away.
-        widget=forms.SelectMultiple(
-            attrs={"data-tomselect": "1", "data-tomselect:settings": json.dumps({"clearAfterSelect": True})}
-        ),
+        label=_("Organizations"), queryset=None, widget=SEARCHABLE_MULTI_SELECT
     )
 
     def __init__(self, *args, solicitation, **kwargs):
         super().__init__(*args, **kwargs)
-        # Already-invited orgs aren't offered, so each org is invited at most once.
         self.fields["organizations"].queryset = (
             Organization.objects.exclude(pk=solicitation.organization_id)
             .exclude(solicitation_invitations__solicitation=solicitation)
@@ -319,11 +391,36 @@ class SolicitationInvitationForm(forms.Form):
         # Organization.__str__ is its slug; PMs pick organizations by name.
         self.fields["organizations"].label_from_instance = attrgetter("name")
 
+    def new_participants(self):
+        return [SolicitationInvitation(organization=org) for org in self.cleaned_data["organizations"]]
 
-class SolicitationInvitationDeleteForm(forms.Form):
-    invitation_ids = forms.ModelMultipleChoiceField(queryset=SolicitationInvitation.objects.none())
+
+class SolicitationReviewerForm(forms.Form):
+    users = forms.ModelMultipleChoiceField(label=_("Members"), queryset=None, widget=SEARCHABLE_MULTI_SELECT)
+    role = forms.ChoiceField(
+        label=_("Role"),
+        choices=SolicitationReviewer.Role.choices,
+        help_text=_("Reviewers score applications; observers can only read the scores."),
+    )
 
     def __init__(self, *args, solicitation, **kwargs):
         super().__init__(*args, **kwargs)
-        # Scoped to this solicitation, so a posted id from any other solicitation fails validation.
-        self.fields["invitation_ids"].queryset = solicitation.invitations.all()
+        self.fields["users"].queryset = solicitation.organization.members.exclude(
+            solicitationreviewer__solicitation=solicitation
+        ).order_by("name", "email")
+        # User.__str__ is the email alone; PMs pick colleagues by name.
+        self.fields["users"].label_from_instance = member_label
+
+    def new_participants(self):
+        role = self.cleaned_data["role"]
+        return [SolicitationReviewer(user=user, role=role) for user in self.cleaned_data["users"]]
+
+
+def member_label(user):
+    return f"{user.name} ({user.email})" if user.name else user.email
+
+
+class SelectedParticipantsForm(forms.Form):
+    """The participants a PM selected to remove. The view sets which ones can be picked."""
+
+    ids = forms.ModelMultipleChoiceField(queryset=None)

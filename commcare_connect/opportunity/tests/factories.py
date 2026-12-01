@@ -10,6 +10,7 @@ from commcare_connect.opportunity.models import (
     AssignedTaskStatus,
     Country,
     Currency,
+    Opportunity,
     VisitValidationStatus,
 )
 from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
@@ -23,7 +24,7 @@ class ApplicationFactory(DictFactory):
 
 class CommCareAppFactory(DjangoModelFactory):
     organization = SubFactory(OrganizationFactory)
-    cc_domain = Faker("name")
+    cc_domain = Faker("slug")
     cc_app_id = Faker("uuid4")
     name = Faker("name")
     description = Faker("text")
@@ -69,7 +70,7 @@ class OpportunityFactory(DjangoModelFactory):
     country = LazyFunction(lambda: Country.objects.get(code="USA"))
     hq_server = SubFactory(HQServerFactory)
     program = SubFactory("commcare_connect.program.tests.factories.ProgramFactory")
-    supervising_organization = LazyAttribute(lambda o: o.program.organization if o.program else o.organization)
+    supervising_organization = LazyAttribute(lambda o: o.program.organization)
 
     class Meta:
         model = "opportunity.Opportunity"
@@ -99,6 +100,7 @@ class LearnModuleFactory(DjangoModelFactory):
     name = Faker("name")
     description = Faker("text")
     time_estimate = Faker("pyint", min_value=1, max_value=10)
+    time_estimate_minutes = LazyAttribute(lambda o: o.time_estimate * 60)
 
     class Meta:
         model = "opportunity.LearnModule"
@@ -132,11 +134,26 @@ class PaymentUnitRateFactory(DjangoModelFactory):
         model = "opportunity.PaymentUnitRate"
 
 
+def _deliver_unit_opportunity(unit):
+    """The opportunity a unit created without one most likely belongs to.
+
+    The payment unit's opportunity if it uses the unit's app, else the latest opportunity on the app,
+    else the payment unit's opportunity, else a new opportunity on the app.
+    """
+    payment_unit_opportunity = unit.payment_unit.opportunity if unit.payment_unit else None
+    if payment_unit_opportunity and payment_unit_opportunity.deliver_app_id == unit.app.id:
+        return payment_unit_opportunity
+    latest_using_app = Opportunity.objects.filter(deliver_app=unit.app).order_by("-id").first()
+    # Last resort, as a SubFactory default would be: DeliverUnit.opportunity is required
+    return latest_using_app or payment_unit_opportunity or OpportunityFactory(deliver_app=unit.app)
+
+
 class DeliverUnitFactory(DjangoModelFactory):
     app = SubFactory(CommCareAppFactory)
     slug = Faker("pystr")
     name = Faker("name")
     payment_unit = SubFactory(PaymentUnitFactory)
+    opportunity = LazyAttribute(_deliver_unit_opportunity)
 
     class Meta:
         model = "opportunity.DeliverUnit"
