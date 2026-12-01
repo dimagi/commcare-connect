@@ -287,12 +287,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
                             ),
                         )
                     ),
-                    *(
-                        # Learn-less opportunities have no learning to credential.
-                        [Column(Field("learn_level"), **{"x-show": "credentialsEnabled"})]
-                        if self.instance.learn_app_id
-                        else []
-                    ),
+                    *self._learn_level_columns(),
                     Column(
                         Field("delivery_level"),
                         **{"x-show": "credentialsEnabled"},
@@ -322,6 +317,12 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
             if self.instance.end_date:
                 self.initial["end_date"] = self.instance.end_date.isoformat()
             self.currently_active = self.instance.active
+
+    def _learn_level_columns(self):
+        # Learn-less opportunities have no learning to credential.
+        if not self.instance.learn_app_id:
+            return []
+        return [Column(Field("learn_level"), **{"x-show": "credentialsEnabled"})]
 
     def add_credential_fields(self, credential_config=None):
         self.fields["enable_credentials"] = forms.BooleanField(
@@ -716,27 +717,36 @@ class OpportunityInitForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        if "uses_learn_app" in self.fields and self.uses_learn_app():
-            self._require_learn_fields(cleaned_data)
-        if not self.uses_learn_app():
-            # The hidden Learn inputs still post whatever they held; a learn-less opportunity ignores them.
-            for field_name in LEARN_APP_FIELDS:
-                self._errors.pop(field_name, None)
-                cleaned_data[field_name] = None
+        self._clean_learn_fields(cleaned_data)
         if cleaned_data:
             try:
-                if self.uses_learn_app():
-                    cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
-                cleaned_data["deliver_app"] = json.loads(cleaned_data["deliver_app"])
-
-                if cleaned_data["learn_app"] and cleaned_data["learn_app"]["id"] == cleaned_data["deliver_app"]["id"]:
-                    self.add_error("learn_app", "Learn app and Deliver app cannot be same")
-                    self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
+                self._parse_app_choices(cleaned_data)
             except KeyError:
                 raise forms.ValidationError("Invalid app data")
             if not self.errors:
                 _verify_api_key_access(self, cleaned_data.get("api_key"), self._posted_apps())
             return cleaned_data
+
+    def _clean_learn_fields(self, cleaned_data):
+        """Require the Learn fields when the toggle is on. When it is off, the hidden Learn inputs still post
+        whatever they held, and a learn-less opportunity ignores them."""
+        if self.uses_learn_app():
+            if "uses_learn_app" in self.fields:
+                self._require_learn_fields(cleaned_data)
+            return
+        for field_name in LEARN_APP_FIELDS:
+            self._errors.pop(field_name, None)
+            cleaned_data[field_name] = None
+
+    def _parse_app_choices(self, cleaned_data):
+        """Decode the posted app choices, which the selects post as JSON. Raises KeyError when one is missing."""
+        if self.uses_learn_app():
+            cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
+        cleaned_data["deliver_app"] = json.loads(cleaned_data["deliver_app"])
+        learn_app = cleaned_data["learn_app"]
+        if learn_app and learn_app["id"] == cleaned_data["deliver_app"]["id"]:
+            self.add_error("learn_app", "Learn app and Deliver app cannot be same")
+            self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
 
     def _require_learn_fields(self, cleaned_data):
         for field_name in LEARN_APP_FIELDS:

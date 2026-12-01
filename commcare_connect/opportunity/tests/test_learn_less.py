@@ -17,6 +17,7 @@ def _enable(flag, level, opportunity, user):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("clear_flag_cache")
 @pytest.mark.parametrize(
     "level, expected",
     [
@@ -28,7 +29,7 @@ def _enable(flag, level, opportunity, user):
         ("none", False),
     ],
 )
-def test_learn_less_enabled_levels(level, expected, opportunity, user, clear_flag_cache):
+def test_learn_less_enabled_levels(level, expected, opportunity, user):
     flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=True if level == "everyone" else None)
     _enable(flag, level, opportunity, user)
     assert learn_less_enabled(user, opportunity.program, opportunity) is expected
