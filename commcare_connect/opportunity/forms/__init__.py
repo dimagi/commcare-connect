@@ -834,6 +834,10 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         "Learn and Deliver apps and the API key cannot be changed after Connect Workers have joined. "
         "You can still edit the learn app description and passing score."
     )
+    locked_learn_toggle_hint_text = (
+        "Learn and Deliver apps, whether the opportunity uses a Learn app, and the API key cannot be changed after "
+        "Connect Workers have joined. You can still edit the learn app description and passing score."
+    )
 
     def __init__(self, *args, **kwargs):
         opportunity = kwargs.get("instance")
@@ -866,6 +870,7 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
             self._disabled_fields = (
                 "hq_server",
                 "api_key",
+                "uses_learn_app",
                 "learn_app_domain",
                 "learn_app",
                 "deliver_app_domain",
@@ -874,6 +879,21 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
             for field_name in self._disabled_fields:
                 if field_name in self.fields:
                     self.fields[field_name].disabled = True
+
+    def _shows_learn_toggle(self):
+        # An opportunity that is already learn-less keeps the toggle after the flag is turned off, so it stays
+        # editable and can be given a Learn app.
+        if self.instance.pk and self.instance.learn_app_id is None:
+            return True
+        return self.program is not None and learn_less_enabled(self.user, self.program, self.instance)
+
+    def _uses_learn_app_initial(self):
+        return self.instance.learn_app_id is not None
+
+    def _app_hint_text(self):
+        if self._has_existing_accesses and "uses_learn_app" in self.fields:
+            return self.locked_learn_toggle_hint_text
+        return self.app_hint_text
 
     def _set_initial_api_key(self, api_key):
         choices = [API_KEY_PLACEHOLDER_CHOICE]
@@ -927,13 +947,16 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         created_by = opportunity.created_by or self.user.email
         hq_server = self.cleaned_data["hq_server"]
 
-        opportunity.learn_app = self._build_commcare_app(
-            app_type="learn",
-            organization=opportunity.organization,
-            hq_server=hq_server,
-            created_by=created_by,
-            update_existing=True,
-        )
+        had_learn_app = opportunity.learn_app_id is not None
+        opportunity.learn_app = None
+        if self.uses_learn_app():
+            opportunity.learn_app = self._build_commcare_app(
+                app_type="learn",
+                organization=opportunity.organization,
+                hq_server=hq_server,
+                created_by=created_by,
+                update_existing=True,
+            )
         opportunity.deliver_app = self._build_commcare_app(
             app_type="deliver",
             organization=opportunity.organization,
@@ -947,6 +970,9 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
 
         if commit:
             opportunity.save()
+            if had_learn_app and opportunity.learn_app is None:
+                # Learn-less opportunities have no learning to credential.
+                CredentialConfiguration.objects.filter(opportunity=opportunity).update(learn_level=None)
         return opportunity
 
 
