@@ -7,7 +7,7 @@ from django.utils.translation import gettext_lazy as _
 from django_tables2 import columns
 
 from commcare_connect.opportunity.tables import STAT_COLUMN_ATTRS
-from commcare_connect.solicitation.models import Solicitation, SolicitationApplicationReview
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplicationReview, SolicitationReviewer
 from commcare_connect.utils.tables import DMYTColumn, IndexColumn, order_empty_last, select_column
 
 
@@ -84,6 +84,22 @@ class SolicitationTable(tables.Table):
             actions.append({"title": _("Cancel"), "url": reverse("solicitation:cancel", args=url_args)})
         # Cancelled solicitations are finished, so they get no menu.
         return render_to_string("solicitation/row_actions.html", {"actions": actions}) if actions else ""
+
+
+class MyReviewsTable(tables.Table):
+    title = columns.Column(verbose_name=_("Title"))
+    type = columns.Column(verbose_name=_("Type"))
+    review_role = columns.Column(verbose_name=_("Your role"))
+    status = columns.TemplateColumn(verbose_name=_("Status"), template_name="solicitation/status_badge.html")
+    application_deadline = DMYTColumn(verbose_name=_("Deadline"))
+
+    class Meta:
+        model = Solicitation
+        fields = ("title", "type", "review_role", "status", "application_deadline")
+        empty_text = _("You are not on the review team of any of this organization's solicitations.")
+
+    def render_review_role(self, value):
+        return SolicitationReviewer.Role(value).label
 
 
 class SolicitationInvitationTable(tables.Table):

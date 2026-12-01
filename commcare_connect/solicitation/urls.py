@@ -4,6 +4,7 @@ from commcare_connect.solicitation.views import (
     MarketplaceAttachmentView,
     MarketplaceDetailView,
     MarketplaceListView,
+    MyReviewsView,
     ReceivedApplicationsView,
     SolicitationCancelView,
     SolicitationCloseView,
@@ -58,4 +59,9 @@ marketplace_urlpatterns = [
 # The applications a posting organization's solicitations received.
 received_application_urlpatterns = [
     path("", view=ReceivedApplicationsView.as_view(), name="list"),
+]
+
+# Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.
+review_urlpatterns = [
+    path("", view=MyReviewsView.as_view(), name="list"),
 ]

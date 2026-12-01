@@ -1,6 +1,7 @@
 from functools import cached_property, partial
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -42,6 +43,7 @@ from commcare_connect.solicitation.models import (
     SolicitationReviewer,
 )
 from commcare_connect.solicitation.tables import (
+    MyReviewsTable,
     SolicitationApplicationTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
@@ -536,6 +538,22 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
             .with_review_summary()
             .select_related("solicitation", "organization")
             .newest_first()
+        )
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
+
+
+class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, SingleTableView):
+    waffle_switch = SOLICITATIONS
+    table_class = MyReviewsTable
+    template_name = "solicitation/my_reviews.html"
+
+    def get_queryset(self):
+        return (
+            Solicitation.objects.filter(organization=self.request.org)
+            .reviewed_by(self.request.user)
+            .order_by("application_deadline", "pk")
         )
 
     def get_paginate_by(self, table_data):

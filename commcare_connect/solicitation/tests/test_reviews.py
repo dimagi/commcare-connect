@@ -1,12 +1,18 @@
 import pytest
+from django.urls import reverse
 from django.utils.timezone import now
 
 from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
 from commcare_connect.solicitation.tests.factories import SolicitationFactory, SolicitationReviewerFactory
+from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory
 
 pytestmark = pytest.mark.django_db
 
 Role = SolicitationReviewer.Role
+
+
+def my_reviews_url(organization):
+    return reverse("solicitation_reviews:list", args=[organization.slug])
 
 
 def assign(user, role=Role.REVIEWER, **solicitation_kwargs):
@@ -29,3 +35,24 @@ def test_reviewed_by_gives_the_users_own_role(org_user_member, org_user_admin, o
     SolicitationReviewerFactory(solicitation=solicitation, user=org_user_admin, role=Role.REVIEWER)
 
     assert [s.review_role for s in Solicitation.objects.reviewed_by(org_user_member)] == [Role.OBSERVER]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_my_reviews_lists_the_current_organizations_solicitations(client, org_user_member, organization):
+    other_organization = OrganizationFactory()
+    MembershipFactory(user=org_user_member, organization=other_organization)
+    here = assign(org_user_member, organization=organization)
+    elsewhere = assign(org_user_member, organization=other_organization)
+    client.force_login(org_user_member)
+
+    for org, expected in [(organization, here), (other_organization, elsewhere)]:
+        response = client.get(my_reviews_url(org))
+        assert [row.record for row in response.context["table"].rows] == [expected]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_my_reviews_sends_logged_out_visitors_to_log_in(client, organization):
+    response = client.get(my_reviews_url(organization))
+
+    assert response.status_code == 302
+    assert response.url.startswith(reverse("account_login"))
