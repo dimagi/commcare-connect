@@ -31,6 +31,18 @@
             <i class="fa-regular fa-star text-brand-deep-purple"></i>
             {% translate "Unshortlist" %}
           </button>
+          <button type="button"
+                  class="button button-sm negative-outline"
+                  hx-post="{% url 'received_applications:reject' request.org.slug %}"
+                  hx-trigger="confirmed"
+                  data-title="{% translate "Reject applications" %}"
+                  data-message="{% translate "Reject __count__ application(s)? Each applicant is emailed, and their reviews close." %}"
+                  data-confirm="{% translate "Reject" %}"
+                  @click="const button = $el; $store.confirmModal.show({ title: button.dataset.title, message: button.dataset.message.replace('__count__', selected.length), confirmBtnText: button.dataset.confirm, confirmBtnRed: true, onConfirm: () => htmx.trigger(button, 'confirmed') })"
+                  :disabled="selected.length === 0">
+            <i class="fa-solid fa-ban"></i>
+            {% translate "Reject" %}
+          </button>
         </div>
         {% if filters_applied %}
           <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
@@ -40,6 +52,7 @@
     </div>
     <div class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
   </div>
+  {% include "components/confirm_modal.html" %}
 {% endblock content %}
 {% block inline_javascript %}
   {% include "components/tables/selectable_table.html" %}

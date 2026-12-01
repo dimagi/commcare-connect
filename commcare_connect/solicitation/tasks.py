@@ -65,6 +65,7 @@ def send_reviewer_assignment_emails(assignment_ids):
 APPLICATION_EMAIL_SUBJECTS = {
     "shortlisted": "Your application to {title} has been shortlisted",
     "unshortlisted": "Update on your application to {title}",
+    "rejected": "Update on your application to {title}",
 }
 
 

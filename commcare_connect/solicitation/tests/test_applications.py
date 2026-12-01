@@ -261,6 +261,7 @@ class TestApplicationBulkActions:
             ("shortlist", True, True, Status.UNDER_REVIEW, None),
             ("unshortlist", True, False, Status.UNDER_REVIEW, UPDATE),
             ("unshortlist", False, False, Status.UNDER_REVIEW, None),
+            ("reject", False, False, Status.REJECTED, UPDATE),
         ],
     )
     def test_action_changes_and_emails_only_applications_it_changes(
@@ -291,7 +292,7 @@ class TestApplicationBulkActions:
         ]
         assert sent == ([(subject, [application.submitter_email])] if subject else [])
 
-    @pytest.mark.parametrize("action", ["shortlist", "unshortlist"])
+    @pytest.mark.parametrize("action", ["shortlist", "unshortlist", "reject"])
     def test_refuses_applications_not_under_review_or_from_another_organization(
         self, pm_client, solicitation, mock_send_mail, action
     ):

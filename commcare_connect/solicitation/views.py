@@ -602,6 +602,12 @@ class ApplicationUnshortlistView(ApplicationBulkActionView):
     done_message = _("Removed %(count)d application(s) from the shortlist.")
 
 
+class ApplicationRejectView(ApplicationBulkActionView):
+    changes = {"status": SolicitationApplication.Status.REJECTED}
+    email = "rejected"
+    done_message = _("Rejected %(count)d application(s).")
+
+
 # Public marketplace ---------------------------------------------------------------------------------------------
 
 CARD_RELATED = ("organization", "country", "delivery_type")
