@@ -7,6 +7,7 @@
 {% block content %}
   <div id="application-list"
        class="flex flex-col gap-2 w-full"
+       hx-swap="outerHTML"
        x-data="selectableTable({ selector: 'input[name=ids]' })">
     <div class="flex flex-wrap items-center justify-between gap-3 w-full px-4 py-2 bg-slate-50 rounded-lg shadow-sm min-h-14">
       <h1 class="text-sm text-brand-deep-purple">{% translate "Applications" %}</h1>
