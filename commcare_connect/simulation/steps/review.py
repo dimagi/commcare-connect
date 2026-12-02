@@ -100,15 +100,8 @@ class ReviewSteps:
                 username = _commcare_username(worker, app)
                 times = self._visit_times(opportunity, worker, unit, per_worker, over_days, max_duration)
                 knobs = self._assign_knobs(per_worker, duplicates, no_gps, too_short)
-                entities = []
-                revisited = _beneficiaries(revisit, worker)
-                next_entity = partial(next, cycle(revisited)) if revisited else self._new_entity
-                for time_start, knob in zip(times, knobs):
-                    if knob == "duplicate":
-                        entity = self.rng.choice(entities)
-                    else:
-                        entity = next_entity()
-                        entities.append(entity)
+                entities = self._entities(knobs, _beneficiaries(revisit, worker))
+                for time_start, knob, entity in zip(times, knobs, entities):
                     duration = (
                         TOO_SHORT if knob == "too_short" else min_duration + self._minutes(*EXTRA_DURATION_MINUTES)
                     )
@@ -284,6 +277,18 @@ class ReviewSteps:
         ):
             knobs[index] = knob
         return knobs
+
+    def _entities(self, knobs, revisited):
+        """The beneficiary of each form: a duplicate repeats an earlier one, the rest go to ``revisited`` in turn,
+        or to new beneficiaries when it is empty. Lazy, so the random choices interleave with the caller's."""
+        next_entity = partial(next, cycle(revisited)) if revisited else self._new_entity
+        entities = []
+        for knob in knobs:
+            if knob == "duplicate":
+                yield self.rng.choice(entities)
+            else:
+                entities.append(next_entity())
+                yield entities[-1]
 
     def _new_entity(self):
         entity_id = str(uuid.UUID(int=self.rng.getrandbits(128), version=4))
