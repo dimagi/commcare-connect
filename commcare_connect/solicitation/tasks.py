@@ -6,7 +6,12 @@ from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from commcare_connect.solicitation.models import Solicitation, SolicitationInvitation, SolicitationReviewer
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationInvitation,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tasks import send_mail_async
 from config import celery_app
 
@@ -65,6 +70,20 @@ def send_reviewer_assignment_emails(assignment_ids):
             recipient_list=[assignment.user.email],
             html_message=render_to_string("solicitation/email/reviewer_assignment.html", context),
         )
+
+
+def send_application_under_review_email(application_id):
+    application = SolicitationApplication.objects.select_related("solicitation__organization", "organization").get(
+        pk=application_id
+    )
+    # TODO: link to the applicant's application page once it exists (CCCT-2622).
+    context = {"application": application, "solicitation": application.solicitation}
+    send_mail_async.delay(
+        subject=f"Your application to {application.solicitation.title} is under review",
+        message=render_to_string("solicitation/email/application_under_review.txt", context),
+        recipient_list=[application.submitter_email],
+        html_message=render_to_string("solicitation/email/application_under_review.html", context),
+    )
 
 
 @celery_app.task()

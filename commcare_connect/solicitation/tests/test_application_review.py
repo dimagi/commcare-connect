@@ -1,9 +1,15 @@
 import pytest
 from django.http import Http404
 from django.test import RequestFactory
+from django.utils.timezone import now
 
-from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationReviewer
+from commcare_connect.solicitation.services import (
+    ApplicationNotReviewable,
+    pick_up_application,
+)
 from commcare_connect.solicitation.tests.factories import (
+    SolicitationApplicationFactory,
     SolicitationFactory,
     SolicitationReviewerFactory,
 )
@@ -12,12 +18,51 @@ from commcare_connect.users.tests.factories import OrganizationFactory
 
 pytestmark = pytest.mark.django_db
 
+Status = SolicitationApplication.Status
 Role = SolicitationReviewer.Role
 
 
 @pytest.fixture
 def solicitation(organization):
     return SolicitationFactory(organization=organization)
+
+
+@pytest.fixture
+def reviewer(solicitation, org_user_member):
+    SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member)
+    return org_user_member
+
+
+@pytest.fixture
+def application(solicitation):
+    return SolicitationApplicationFactory(solicitation=solicitation, status=Status.UNDER_REVIEW, submitted_date=now())
+
+
+def test_pick_up_moves_a_submitted_application_under_review_and_emails_once(
+    application, reviewer, mock_send_mail, django_capture_on_commit_callbacks
+):
+    SolicitationApplication.objects.filter(pk=application.pk).update(status=Status.SUBMITTED)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        pick_up_application(application, reviewer)
+        pick_up_application(application, reviewer)
+
+    application.refresh_from_db()
+    assert application.status == Status.UNDER_REVIEW
+    [email] = mock_send_mail.delay.call_args_list
+    assert email.kwargs["recipient_list"] == [application.submitter_email]
+
+
+@pytest.mark.parametrize("status", [Status.DRAFT, Status.AWARDED, Status.REJECTED, Status.WITHDRAWN])
+def test_pick_up_refuses_applications_that_are_not_submitted(application, reviewer, mock_send_mail, status):
+    SolicitationApplication.objects.filter(pk=application.pk).update(status=status)
+
+    with pytest.raises(ApplicationNotReviewable):
+        pick_up_application(application, reviewer)
+
+    application.refresh_from_db()
+    assert application.status == status
+    assert not mock_send_mail.delay.called
 
 
 def _review_gate(user, organization, solicitation):
