@@ -1398,6 +1398,7 @@ class AddBudgetExistingUsersForm(forms.Form):
             UserVisit.objects.filter(
                 opportunity_access_id__in=access_ids,
                 deliver_unit__payment_unit_id__in=payment_unit_ids,
+                deliver_unit__optional=False,
             )
             .exclude(status__in=[VisitValidationStatus.over_limit, VisitValidationStatus.trial])
             .values("opportunity_access_id", "deliver_unit__payment_unit_id")
