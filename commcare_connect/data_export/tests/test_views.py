@@ -409,15 +409,32 @@ class TestProgramOpportunityOrganizationDataView:
         assert is_test_by_id[live_opp.id] is False
         assert is_test_by_id[test_opp.id] is True
 
+    def test_includes_learn_less_opportunities(self, api_client, organization, org_user_member):
+        learn_less_opp = OpportunityFactory(organization=organization, learn_app=None)
+        add_export_credentials(api_client, org_user_member)
+        response = api_client.get(reverse("data_export:opp_org_program_list"))
+        assert response.status_code == 200
+        assert learn_less_opp.id in {opp["id"] for opp in response.json()["opportunities"]}
+
 
 @pytest.mark.django_db
 class TestSingleOpportunityDataView:
-    def test_includes_payment_units(self, api_client, opportunity, org_user_member):
-        payment_units = PaymentUnitFactory.create_batch(2, opportunity=opportunity)
-        add_export_credentials(api_client, org_user_member)
+    def _get(self, api_client, opportunity, user):
+        add_export_credentials(api_client, user)
         response = api_client.get(reverse("data_export:opportunity_data", kwargs={"opp_id": opportunity.id}))
         assert response.status_code == 200
-        assert {unit["id"] for unit in response.json()["payment_units"]} == {unit.id for unit in payment_units}
+        return response.json()
+
+    def test_includes_payment_units(self, api_client, opportunity, org_user_member):
+        payment_units = PaymentUnitFactory.create_batch(2, opportunity=opportunity)
+        data = self._get(api_client, opportunity, org_user_member)
+        assert {unit["id"] for unit in data["payment_units"]} == {unit.id for unit in payment_units}
+
+    def test_learn_less_opportunity_has_null_learn_app(self, api_client, organization, org_user_member):
+        opportunity = OpportunityFactory(organization=organization, learn_app=None)
+        data = self._get(api_client, opportunity, org_user_member)
+        assert data["learn_app"] is None
+        assert data["deliver_app"]["cc_app_id"] == opportunity.deliver_app.cc_app_id
 
 
 @pytest.mark.django_db
