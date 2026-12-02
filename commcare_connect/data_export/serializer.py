@@ -407,7 +407,7 @@ class CompletedModuleDataSerializer(serializers.ModelSerializer):
 class OpportunitySerializer(serializers.ModelSerializer):
     organization = serializers.SlugRelatedField(read_only=True, slug_field="slug")
     currency = serializers.CharField(source="currency_id", read_only=True)
-    learn_app = CommCareAppSerializer()
+    learn_app = CommCareAppSerializer(allow_null=True)  # null for a learn-less opportunity
     deliver_app = CommCareAppSerializer()
     payment_units = PaymentUnitSerializer(source="paymentunit_set", many=True)
     verification_flags = OpportunityVerificationFlagsSerializer(source="opportunityverificationflags", read_only=True)
