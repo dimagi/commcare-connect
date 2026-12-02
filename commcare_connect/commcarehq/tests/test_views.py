@@ -1,3 +1,4 @@
+import datetime
 import json
 import logging
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from django.test import RequestFactory
 
 from commcare_connect.commcarehq.views import (
     OptionsUnavailable,
+    app_ids_in_use,
     application_options,
     domain_options,
     get_users_api_key,
@@ -139,3 +141,17 @@ def test_renders_options(view_result, expected):
     response = view(RequestFactory().get("/"))
     assert response.status_code == 200
     assert response.content.decode().strip() == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("missing, kept", [("learn_app", "deliver_app"), ("deliver_app", "learn_app")])
+def test_app_ids_in_use_skips_missing_apps(missing, kept, opportunity):
+    opportunity.active = True
+    opportunity.end_date = datetime.date.today() + datetime.timedelta(days=30)
+    kept_app = getattr(opportunity, kept)
+    kept_app.cc_domain = "d1"
+    kept_app.save()
+    setattr(opportunity, missing, None)
+    opportunity.save()
+
+    assert app_ids_in_use("d1") == {kept_app.cc_app_id}

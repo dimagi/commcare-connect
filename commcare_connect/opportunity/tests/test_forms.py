@@ -15,14 +15,17 @@ from django.utils.timezone import now
 from waffle.testutils import override_switch
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.flags.switch_names import (
     AUTOMATIC_VISIT_VERIFICATION,
     ENABLE_PROGRAM_ACCESS_REDESIGN,
     OPPORTUNITY_CREDENTIALS,
     OPTIONAL_DAILY_LIMIT,
 )
+from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.opportunity.app_xml import TaskUnit
 from commcare_connect.opportunity.forms import (
+    LEARN_APP_FIELDS,
     AddBudgetNewUsersForm,
     OpportunityChangeForm,
     OpportunityInitForm,
@@ -49,6 +52,7 @@ from commcare_connect.opportunity.models import (
     PaymentInvoice,
     PaymentUnit,
     TaskTypeModeChoices,
+    VisitValidationStatus,
 )
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
@@ -63,6 +67,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
+    UserVisitFactory,
 )
 from commcare_connect.opportunity.tests.form_helpers import (
     OpportunityInitFormTestBase,
@@ -141,7 +146,7 @@ class TestOpportunityChangeForm:
             "country": valid_opportunity.country.code,
             "is_test": valid_opportunity.is_test,
             "delivery_type": valid_opportunity.delivery_type.id,
-            "end_date": valid_opportunity.end_date.isoformat(),
+            "end_date": valid_opportunity.end_date,
         }
         assert all(form.initial.get(key) == value for key, value in expected_initial.items())
 
@@ -194,6 +199,88 @@ class TestOpportunityChangeForm:
             assert form.is_valid()
             if "expected_clean" in test_data:
                 assert form.cleaned_data[test_data["field"]] == test_data["expected_clean"]
+
+    @pytest.mark.parametrize(
+        "unit_dates, end, expected_error",
+        [
+            ((None, 40), 30, "before the end date of payment unit"),
+            ((40, None), 30, "before the start date of payment unit"),
+            ((None, 40), 40, None),
+        ],
+    )
+    def test_end_date_covers_payment_units(self, valid_opportunity, base_form_data, unit_dates, end, expected_error):
+        valid_opportunity.start_date = _days_from_today(0)
+        valid_opportunity.end_date = _days_from_today(60)
+        valid_opportunity.save()
+        start_date, end_date = map(_days_from_today, unit_dates)
+        PaymentUnitFactory(opportunity=valid_opportunity, start_date=start_date, end_date=end_date)
+
+        data = {**base_form_data, "end_date": _days_from_today(end).isoformat()}
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        assert form.fields["end_date"].widget.attrs["min"] == str(_days_from_today(40))
+        assert "or later (last payment unit end)" in form.fields["end_date"].help_text
+        assert form.is_valid() is (expected_error is None), form.errors
+        if expected_error:
+            assert expected_error in form.errors["end_date"][0]
+
+    @pytest.mark.parametrize("new_end, expect_error", [(5, True), (10, True), (11, False)])
+    def test_end_date_after_start_date(self, valid_opportunity, base_form_data, new_end, expect_error):
+        # With no payment unit dates to check against, the start date is the only lower bound in the future
+        valid_opportunity.start_date = _days_from_today(10)
+        valid_opportunity.end_date = _days_from_today(60)
+        valid_opportunity.save()
+        data = {**base_form_data, "end_date": _days_from_today(new_end).isoformat(), "users": ""}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        assert form.is_valid() is not expect_error, form.errors
+        if expect_error:
+            assert form.errors["end_date"] == ["End date must be after start date"]
+
+    @pytest.mark.parametrize(
+        "saved_end, new_end, expect_error",
+        [
+            (30, -1, True),
+            (-5, -5, False),  # unchanged: an ended opportunity can still be edited
+            (30, 0, False),
+        ],
+    )
+    def test_end_date_in_past(self, valid_opportunity, base_form_data, saved_end, new_end, expect_error):
+        valid_opportunity.start_date = _days_from_today(-30)
+        valid_opportunity.end_date = _days_from_today(saved_end)
+        valid_opportunity.save()
+        data = {**base_form_data, "end_date": _days_from_today(new_end).isoformat(), "users": ""}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        earliest = min(_days_from_today(0), valid_opportunity.end_date)
+        assert form.fields["end_date"].widget.attrs["min"] == str(earliest)
+        assert form.is_valid() is not expect_error, form.errors
+        if expect_error:
+            assert form.errors["end_date"] == ["End date can't be in the past."]
+
+    @pytest.mark.parametrize(
+        "new_end, expect_error",
+        [
+            (None, True),  # end date unchanged: still ended
+            (-1, True),
+            (30, False),  # extended in the same submission
+        ],
+    )
+    def test_invite_to_ended_opportunity(self, valid_opportunity, base_form_data, new_end, expect_error):
+        valid_opportunity.start_date = _days_from_today(-30)
+        valid_opportunity.end_date = _days_from_today(-1)
+        valid_opportunity.save()
+        end = valid_opportunity.end_date if new_end is None else _days_from_today(new_end)
+        data = {**base_form_data, "end_date": end.isoformat(), "users": "+15555555555"}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+        form.is_valid()
+
+        assert ("users" in form.errors) is expect_error, form.errors
+        if expect_error:
+            assert "This opportunity has ended" in form.errors["users"][0]
 
     @pytest.mark.parametrize(
         "app_scenario",
@@ -336,6 +423,38 @@ class TestOpportunityChangeForm:
 
 
 @pytest.mark.django_db
+class TestOpportunityChangeFormLearnLess:
+    @pytest.fixture(autouse=True)
+    def credentials_switch(self):
+        with override_switch(OPPORTUNITY_CREDENTIALS, active=True):
+            yield
+
+    def test_hides_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        assert "learn_level" not in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_keeps_learn_level_with_learn_app(self, opportunity):
+        assert "learn_level" in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_saves_no_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        form = change_form(
+            opportunity,
+            None,
+            enable_credentials="on",
+            learn_level=UserCredential.LearnLevel.LEARN_PASSED,
+            delivery_level=UserCredential.DeliveryLevel.TWENTY_FIVE,
+        )
+        assert form.is_valid(), form.errors
+
+        form.save()
+
+        assert CredentialConfiguration.objects.get(opportunity=opportunity).learn_level is None
+
+
+@pytest.mark.django_db
 class TestOpportunityInitUpdateForm:
     @pytest.fixture
     def opportunity(self, organization):
@@ -417,6 +536,20 @@ class TestOpportunityInitUpdateForm:
             learn_score=70,
             deliver_payload={"id": opportunity.deliver_app.cc_app_id, "name": "deliver"},
             deliver_domain=opportunity.deliver_app.cc_domain,
+        )
+
+    def _locked_fields_data(self, opportunity):
+        """What the edit form posts once workers have joined: the app fields are disabled, so they aren't sent."""
+        return self._build_form_data(
+            opportunity,
+            learn_payload=None,
+            learn_domain=None,
+            learn_description="updated learn description",
+            learn_score=91,
+            deliver_payload=None,
+            deliver_domain=None,
+            include_disabled_fields=False,
+            name="updated opportunity",
         )
 
     def _get_form(self, *, opportunity, data, user=None):
@@ -596,19 +729,7 @@ class TestOpportunityInitUpdateForm:
         OpportunityAccessFactory(opportunity=opportunity)
         learn_app = opportunity.learn_app
 
-        form_data = self._build_form_data(
-            opportunity,
-            learn_payload=None,
-            learn_domain=None,
-            learn_description="updated learn description",
-            learn_score=91,
-            deliver_payload=None,
-            deliver_domain=None,
-            include_disabled_fields=False,
-            name="updated opportunity",
-        )
-
-        form = self._get_form(opportunity=opportunity, data=form_data)
+        form = self._get_form(opportunity=opportunity, data=self._locked_fields_data(opportunity))
         assert form.is_valid(), form.errors
 
         updated_opportunity = form.save()
@@ -617,6 +738,132 @@ class TestOpportunityInitUpdateForm:
         assert updated_opportunity.learn_app_id == learn_app.id
         assert learn_app.description == "updated learn description"
         assert learn_app.passing_score == 91
+
+    def _make_learn_less(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save(update_fields=["learn_app"])
+
+    def _learn_less_data(self, opportunity, **overrides):
+        data = self._build_form_data(
+            opportunity,
+            learn_payload={},
+            learn_domain="",
+            learn_description="",
+            learn_score="",
+            deliver_payload={"id": opportunity.deliver_app.cc_app_id, "name": "deliver"},
+            deliver_domain=opportunity.deliver_app.cc_domain,
+        )
+        for field_name in LEARN_APP_FIELDS:
+            data.pop(field_name, None)
+        data.update(overrides)
+        return data
+
+    @pytest.mark.parametrize("has_learn_app", [True, False])
+    def test_toggle_initial_reflects_learn_app(self, opportunity, learn_less_flag, has_learn_app):
+        if not has_learn_app:
+            self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=None)
+        assert form.fields["uses_learn_app"].initial is has_learn_app
+
+    def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
+        assert "uses_learn_app" not in self._get_form(opportunity=opportunity, data=None).fields
+
+    def test_opportunity_level_flag_shows_toggle(self, opportunity, clear_flag_cache):
+        FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None).opportunities.add(opportunity)
+        assert "uses_learn_app" in self._get_form(opportunity=opportunity, data=None).fields
+
+    def test_toggle_shown_for_learn_less_opportunity_with_flag_off(self, opportunity, clear_flag_cache):
+        self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        assert "uses_learn_app" in form.fields
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
+    def test_switch_to_learn_less_clears_learn_app_and_learn_level(self, opportunity, learn_less_flag):
+        CredentialConfiguration.objects.create(
+            opportunity=opportunity,
+            learn_level=UserCredential.LearnLevel.LEARN_PASSED,
+            delivery_level=UserCredential.DeliveryLevel.TWENTY_FIVE,
+        )
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        assert form.is_valid(), form.errors
+
+        updated_opportunity = form.save()
+
+        assert updated_opportunity.learn_app is None
+        credential_config = CredentialConfiguration.objects.get(opportunity=updated_opportunity)
+        assert credential_config.learn_level is None
+        assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_switch_back_to_learn_app(self, opportunity, learn_less_flag):
+        learn_app = opportunity.learn_app
+        data = {**self._valid_data(opportunity), "uses_learn_app": "on"}
+        self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=data)
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app_id == learn_app.id
+
+    def test_disabled_toggle_keeps_learn_app_when_workers_joined(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        learn_app_id = opportunity.learn_app_id
+        form_data = self._locked_fields_data(opportunity)
+
+        form = self._get_form(opportunity=opportunity, data=form_data)
+
+        assert form.fields["uses_learn_app"].disabled
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app_id == learn_app_id
+
+    def test_locked_learn_opportunity_still_requires_learn_details(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        data = {**self._locked_fields_data(opportunity), "learn_app_description": "", "learn_app_passing_score": ""}
+
+        form = self._get_form(opportunity=opportunity, data=data)
+
+        assert "learn_app_description" in form.errors
+        assert "learn_app_passing_score" in form.errors
+        assert 'x-data="{ usesLearnApp: true }"' in render_crispy_form(form)
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_removing_learn_app_rejected_when_worker_joined_after_page_load(self, opportunity, learn_less_flag):
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        OpportunityAccessFactory(opportunity=opportunity)  # joins after the form was built
+
+        assert "uses_learn_app" in form.errors
+
+    def test_learn_less_with_workers_joined_stays_learn_less(self, opportunity, learn_less_flag):
+        self._make_learn_less(opportunity)
+        OpportunityAccessFactory(opportunity=opportunity)
+        form_data = {
+            key: value
+            for key, value in self._learn_less_data(opportunity).items()
+            if key not in ("hq_server", "api_key", "deliver_app_domain", "deliver_app")
+        }
+
+        form = self._get_form(opportunity=opportunity, data=form_data)
+
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    def test_posting_the_locked_toggle_is_rejected(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        form = self._get_form(opportunity=opportunity, data={**self._valid_data(opportunity), "uses_learn_app": ""})
+        assert "uses_learn_app" in form.errors
+
+    def test_locked_hint_for_learn_less_skips_learn_fields(self, opportunity, learn_less_flag):
+        self._make_learn_less(opportunity)
+        OpportunityAccessFactory(opportunity=opportunity)
+        hint = self._get_form(opportunity=opportunity, data=None)._app_hint_text()
+        assert "whether the opportunity uses a Learn app" in hint
+        assert "passing score" not in hint
+
+    def test_hint_mentions_learn_choice_when_locked(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        form = self._get_form(opportunity=opportunity, data=None)
+        assert "whether the opportunity uses a Learn app" in form._app_hint_text()
 
 
 @pytest.mark.django_db
@@ -655,6 +902,90 @@ class TestOpportunityInitForm(OpportunityInitFormTestBase):
             assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
         else:
             assert credential_config is None
+
+
+@pytest.mark.django_db
+class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
+    """The create form with the learn_less_opportunities flag. HQ is mocked for the Deliver app only, so any
+    request about a Learn app fails the test."""
+
+    @staticmethod
+    def _mock_deliver_app_only(httpx_mock, opportunity):
+        deliver_app = opportunity.deliver_app
+        mock_hq_app(httpx_mock, opportunity.hq_server, deliver_app.cc_domain, deliver_app.cc_app_id)
+        mock_hq_mobile_workers(httpx_mock, opportunity.hq_server, deliver_app.cc_domain)
+
+    def _learn_less_form(self, opportunity, **extra_data):
+        form = self._build_form(opportunity, extra_data=extra_data)
+        for field_name in LEARN_APP_FIELDS:
+            form.data.pop(field_name, None)
+        form.data.update(extra_data)
+        return form
+
+    def _valid_learn_less_form(self, httpx_mock, opportunity):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(opportunity)
+        assert form.is_valid(), form.errors
+        return form
+
+    def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
+        assert "uses_learn_app" not in self._build_form(opportunity).fields
+
+    def test_flag_on_toggle_defaults_on(self, opportunity, learn_less_flag):
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        assert form.fields["uses_learn_app"].initial is True
+
+    def test_toggle_renders_and_hides_learn_fields(self, opportunity, learn_less_flag):
+        html = render_crispy_form(OpportunityInitForm(**self._form_kwargs(opportunity)))
+        assert 'x-data="{ usesLearnApp: true }"' in html
+        assert 'x-model="usesLearnApp"' in html
+        assert 'x-show="usesLearnApp"' in html
+        assert "Without a Learn app, workers get no training" in html
+
+    def test_hidden_learn_fields_dont_block_browser_submit(self, opportunity, learn_less_flag):
+        """Hidden inputs marked `required` stop the browser submitting, so the server enforces them instead."""
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        for field_name in LEARN_APP_FIELDS:
+            assert "required" not in form[field_name].build_widget_attrs({})
+
+    def test_create_learn_less(self, opportunity, learn_less_flag, httpx_mock):
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
+
+        new_opportunity = form.save()
+
+        assert new_opportunity.learn_app is None
+        assert new_opportunity.deliver_app.cc_app_id == opportunity.deliver_app.cc_app_id
+
+    def test_toggle_off_ignores_posted_learn_fields(self, opportunity, learn_less_flag, httpx_mock):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(
+            opportunity,
+            learn_app_domain="../bad",
+            learn_app="not json",
+            learn_app_passing_score="abc",
+        )
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_still_requires_learn_fields(self, opportunity, learn_less_flag):
+        form = self._learn_less_form(opportunity, uses_learn_app="on")
+        assert set(LEARN_APP_FIELDS) <= set(form.errors)
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_creates_learn_app(self, opportunity, learn_less_flag):
+        form = self._build_form(opportunity, extra_data={"uses_learn_app": "on"})
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app.cc_app_id == opportunity.learn_app.cc_app_id
+
+    @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
+    def test_learn_less_credentials_have_no_learn_level(self, opportunity, learn_less_flag, httpx_mock):
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
+
+        credential_config = CredentialConfiguration.objects.get(opportunity=form.save())
+
+        assert credential_config.learn_level is None
+        assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
 
 
 class TestAddBudgetNewUsersForm:
@@ -1628,6 +1959,10 @@ class TestEditTaskTypeForm:
         assert saved.slug == "original-slug"
 
 
+def _days_from_today(days):
+    return None if days is None else now().date() + datetime.timedelta(days=days)
+
+
 @pytest.mark.django_db
 class TestPaymentUnitFormBudgetValidation:
     """The per-user delivery limit is allocated from a shared budget pool per payment unit.
@@ -1636,25 +1971,6 @@ class TestPaymentUnitFormBudgetValidation:
     below the count of workers who have already claimed, some workers silently receive a
     reduced limit (or none). ``PaymentUnitForm`` must reject such changes.
     """
-
-    def _form(self, opportunity, data, instance=None):
-        deliver_unit = DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=None)
-        return PaymentUnitForm(
-            data={
-                "name": "Bonus",
-                "description": "Bonus payment unit",
-                "max_daily": 10,
-                "amount": 5,
-                "org_amount": 0,
-                "required_deliver_units": [str(deliver_unit.id)],
-                **data,
-            },
-            deliver_units=[deliver_unit],
-            payment_units=[],
-            org_slug=opportunity.organization.slug,
-            opportunity=opportunity,
-            instance=instance,
-        )
 
     @pytest.mark.parametrize(
         "num_existing, total_budget, num_claimants, edit_existing, new_max_total, expect_valid",
@@ -1681,7 +1997,7 @@ class TestPaymentUnitFormBudgetValidation:
         )
 
         instance = units[0] if edit_existing else None
-        form = self._form(opportunity, {"max_total": new_max_total}, instance=instance)
+        form = _payment_unit_form(opportunity, {"max_total": new_max_total}, instance=instance)
 
         assert form.is_valid() == expect_valid
         if not expect_valid:
@@ -1760,6 +2076,168 @@ def test_payment_unit_form_deliver_unit_display_name(opportunity, initial, submi
         deliver_unit.refresh_from_db()
         assert deliver_unit.display_name == expected
         assert deliver_unit.payment_unit is None
+
+
+@pytest.mark.django_db
+class TestPaymentUnitFormDates:
+    @pytest.mark.parametrize("edit", [False, True])
+    @pytest.mark.parametrize(
+        "opp_end, unit_start, unit_end, error_field",
+        [
+            (30, None, None, None),
+            (30, 0, 30, None),
+            (30, -1, None, "start_date"),
+            (30, None, 31, "end_date"),
+            (30, None, -1, "end_date"),  # no start date: it starts with the opportunity, after this end
+            (30, 31, None, "start_date"),  # no end date: it ends with the opportunity, before this start
+            (None, None, 100, None),  # opportunity with no end date
+        ],
+    )
+    def test_dates_within_opportunity(self, opportunity, edit, opp_end, unit_start, unit_end, error_field):
+        opportunity.start_date = _days_from_today(0)
+        opportunity.end_date = _days_from_today(opp_end)
+        opportunity.save()
+        instance = PaymentUnitFactory(opportunity=opportunity) if edit else None
+
+        form = _payment_unit_form(
+            opportunity,
+            {"start_date": _days_from_today(unit_start) or "", "end_date": _days_from_today(unit_end) or ""},
+            instance=instance,
+        )
+
+        assert form.is_valid() is (error_field is None), form.errors
+        if error_field:
+            # Editing a unit's start into the past fails its own rule first, which is all that's shown
+            expected = "in the past" if edit and unit_start == -1 else "opportunity's"
+            assert expected in form.errors[error_field][0]
+
+    def test_unchanged_dates_outside_opportunity_still_save(self, opportunity):
+        opportunity.start_date = _days_from_today(0)
+        opportunity.end_date = _days_from_today(30)
+        opportunity.save()
+        # Made before units had to sit inside their opportunity's dates
+        unit = PaymentUnitFactory(
+            opportunity=opportunity, start_date=_days_from_today(-5), end_date=_days_from_today(40)
+        )
+
+        form = _payment_unit_form(
+            opportunity, {"start_date": unit.start_date, "end_date": unit.end_date}, instance=unit
+        )
+
+        assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+class TestPaymentUnitStartDate:
+    @pytest.fixture
+    def opportunity(self, opportunity):
+        opportunity.start_date = _days_from_today(-10)
+        opportunity.end_date = _days_from_today(60)
+        opportunity.save()
+        return opportunity
+
+    def _unit(self, opportunity, start, visit_status=None):
+        unit = PaymentUnitFactory(opportunity=opportunity, start_date=_days_from_today(start))
+        if visit_status:
+            UserVisitFactory(
+                opportunity=opportunity,
+                deliver_unit=DeliverUnitFactory(payment_unit=unit),
+                status=visit_status,
+                completed_work=None,
+            )
+        return unit
+
+    def _form(self, unit, new_start, **kwargs):
+        start_date = _days_from_today(new_start)
+        return _payment_unit_form(unit.opportunity, {"start_date": start_date or "", **kwargs}, instance=unit)
+
+    def _assert_result(self, form, error):
+        assert form.is_valid() is (error is None), form.errors
+        if error:
+            assert error in form.errors["start_date"][0]
+
+    # The unit starts in 5 days, so any visit it has is trial
+    @pytest.mark.parametrize(
+        "has_visit, new_start, error",
+        [
+            (False, 15, None),
+            (False, 1, None),
+            (False, 0, None),
+            (True, 0, None),  # trial visits never change, so they don't block today
+            (False, -2, "in the past"),
+            (True, 15, None),  # not started: trial visits only
+            (False, None, "can't be cleared"),
+        ],
+    )
+    def test_start_date_change(self, opportunity, has_visit, new_start, error):
+        unit = self._unit(opportunity, 5, VisitValidationStatus.trial if has_visit else None)
+        self._assert_result(self._form(unit, new_start), error)
+
+    @pytest.mark.parametrize("visit_status", [VisitValidationStatus.approved, VisitValidationStatus.over_limit])
+    def test_started_unit_start_date_locked(self, opportunity, visit_status):
+        unit = self._unit(opportunity, -2, visit_status)
+        form = self._form(unit, 8)
+
+        assert form.fields["start_date"].disabled
+        assert "already has visits" in form.fields["start_date"].help_text
+        assert "min" not in form.fields["start_date"].widget.attrs
+        self._assert_result(form, None)
+        assert form.cleaned_data["start_date"] == _days_from_today(-2)
+
+    # The opportunity runs from 10 days ago to 60 days from now
+    @pytest.mark.parametrize(
+        "edit, visit_status, opp_end, expected_start_min",
+        [
+            (False, None, 60, -10),  # a new unit isn't held to today or later
+            (True, None, 60, 0),
+            (True, VisitValidationStatus.trial, 60, 0),
+            (True, None, None, 0),
+        ],
+    )
+    def test_date_limits(self, opportunity, edit, visit_status, opp_end, expected_start_min):
+        opportunity.end_date = _days_from_today(opp_end)
+        opportunity.save()
+        unit = self._unit(opportunity, 5, visit_status) if edit else None
+
+        form = _payment_unit_form(opportunity, {}, instance=unit)
+
+        start_attrs, end_attrs = form.fields["start_date"].widget.attrs, form.fields["end_date"].widget.attrs
+        latest = str(opportunity.end_date) if opp_end else None
+        assert start_attrs["min"] == str(_days_from_today(expected_start_min))
+        assert start_attrs.get("max") == end_attrs.get("max") == latest
+        assert end_attrs["min"] == str(opportunity.start_date)
+        range_text = "Within the opportunity's dates:" if opp_end else "From the opportunity's start date:"
+        assert form.fields["start_date"].help_text.startswith(range_text)
+        assert form.fields["end_date"].help_text.startswith(range_text)
+
+    # A saved date the server would still accept has to stay in range, or the browser won't submit the form
+    @pytest.mark.parametrize(
+        "unit_dates, expected_start_min, expected_end_max",
+        [
+            ((-2, None), -2, 60),  # started, with no payable visits
+            ((-15, 70), -15, 70),  # saved before units had to sit inside their opportunity's dates
+        ],
+    )
+    def test_saved_dates_stay_in_range(self, opportunity, unit_dates, expected_start_min, expected_end_max):
+        start_date, end_date = map(_days_from_today, unit_dates)
+        unit = PaymentUnitFactory(opportunity=opportunity, start_date=start_date, end_date=end_date)
+
+        form = _payment_unit_form(opportunity, {}, instance=unit)
+
+        assert form.fields["start_date"].widget.attrs["min"] == str(_days_from_today(expected_start_min))
+        assert form.fields["end_date"].widget.attrs["max"] == str(_days_from_today(expected_end_max))
+
+    @pytest.mark.parametrize("visit_status", [None, VisitValidationStatus.trial])
+    def test_started_unit_without_payable_visits_can_move(self, opportunity, visit_status):
+        unit = self._unit(opportunity, -2, visit_status)
+        form = self._form(unit, 8)
+
+        assert not form.fields["start_date"].disabled
+        self._assert_result(form, None)
+
+    def test_started_unit_other_fields_save(self, opportunity):
+        unit = self._unit(opportunity, -2, VisitValidationStatus.approved)
+        self._assert_result(self._form(unit, -2, name="Renamed"), None)
 
 
 @pytest.mark.django_db

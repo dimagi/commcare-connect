@@ -60,10 +60,10 @@ def test_solicitations_shows_every_state(sim):
     listed = solicitations.public()
     assert _values(listed, "type") == {Solicitation.Type.RFP, Solicitation.Type.EOI}
     assert len(_values(listed, "country")) == len(_values(listed, "delivery_type")) == 2
-    private = solicitations.open().get(public=False)
+    private = solicitations.get(status=Solicitation.Status.ACTIVE, public=False)
     assert private.invitations.filter(organization__name__in=scenario.ORG_NAMES).exists()
     assert solicitations.filter(status=Solicitation.Status.DRAFT).count() == 1
-    assert solicitations.expired().count() == 1
+    assert solicitations.filter(status=Solicitation.Status.SCHEDULED).count() == 1
     assert solicitations.filter(status=Solicitation.Status.CLOSED).count() == 1
     assert ("Solicitations Marketplace", reverse("marketplace:list")) in sim.links
 
@@ -112,6 +112,10 @@ def test_opp_setup_shows_every_setup_state(sim):
     flags = OpportunityVerificationFlags.objects.get(opportunity=multi_unit)
     assert (flags.duplicate, flags.gps) == (True, True)
     assert DeliverUnitFlagRules.objects.filter(opportunity=multi_unit).count() == 2
+    learn_less = opportunities["Learn-less Opportunity"]
+    assert learn_less.learn_app is None and learn_less.is_setup_complete
+    locked = opportunities["Learn-less Opportunity with Workers"]
+    assert locked.learn_app is None and locked.opportunityaccess_set.exists()
 
 
 def test_payments_accrue_what_was_approved_and_bill_it(sim):

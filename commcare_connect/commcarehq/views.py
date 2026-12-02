@@ -133,26 +133,27 @@ def application_options(api_key, domain):
     if not applications:
         raise OptionsUnavailable(_("No apps found in this project space."))
 
-    used_app_ids = _app_ids_used_by_active_opportunities(domain)
+    used_app_ids = app_ids_in_use(domain)
     available = [(json.dumps(app), app["name"]) for app in applications if app["id"] not in used_app_ids]
     if not available:
         raise OptionsUnavailable(_("All apps in this project space are already used by active opportunities."))
     return [APP_PLACEHOLDER_CHOICE, *available]
 
 
-def _app_ids_used_by_active_opportunities(domain):
-    active_opp_apps = Opportunity.objects.filter(
+def app_ids_in_use(domain):
+    """The ids of `domain`'s apps that an active, unended opportunity already uses, so the picker can leave them
+    out. Either app can be missing, e.g. on a learn-less opportunity."""
+    active_opps = Opportunity.objects.filter(
         Q(learn_app__cc_domain=domain) | Q(deliver_app__cc_domain=domain),
         active=True,
         end_date__gte=datetime.date.today(),
-    ).values_list("learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id")
-    used_app_ids = set()
-    for learn_domain, learn_app_id, deliver_domain, deliver_app_id in active_opp_apps:
-        if learn_domain == domain:
-            used_app_ids.add(learn_app_id)
-        if deliver_domain == domain:
-            used_app_ids.add(deliver_app_id)
-    return used_app_ids
+    ).select_related("learn_app", "deliver_app")
+    return {
+        app.cc_app_id
+        for opp in active_opps
+        for app in (opp.learn_app, opp.deliver_app)
+        if app and app.cc_domain == domain
+    }
 
 
 def _hq_error_unavailable(error, *, denied_message, failed_message):
