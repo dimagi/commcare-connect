@@ -44,6 +44,7 @@ from commcare_connect.solicitation.models import (
 )
 from commcare_connect.solicitation.tables import (
     MyReviewsTable,
+    ReviewerApplicationTable,
     SolicitationApplicationTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
@@ -560,6 +561,51 @@ class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, PageSizeMixin, Single
             .reviewed_by(self.request.user)
             .order_by("application_deadline", "pk")
         )
+
+
+class SolicitationReviewMixin(LoginRequiredMixin, WaffleSwitchMixin):
+    waffle_switch = SOLICITATIONS
+
+    @cached_property
+    def solicitation(self):
+        return get_object_or_404(
+            Solicitation.objects.filter(organization=self.request.org).reviewed_by(self.request.user),
+            solicitation_id=self.kwargs["solicitation_id"],
+        )
+
+    @property
+    def can_score(self):
+        return self.solicitation.review_role == SolicitationReviewer.Role.REVIEWER
+
+    def breadcrumbs(self, *crumbs):
+        org_slug = self.request.org.slug
+        applications_url = reverse(
+            "solicitation_reviews:applications", args=[org_slug, self.solicitation.solicitation_id]
+        )
+        return [
+            {"title": _("My reviews"), "url": reverse("solicitation_reviews:list", args=[org_slug])},
+            {"title": self.solicitation.title, "url": applications_url},
+            *crumbs,
+        ]
+
+
+class ReviewApplicationListView(SolicitationReviewMixin, PageSizeMixin, SingleTableView):
+    table_class = ReviewerApplicationTable
+    template_name = "solicitation/review_applications.html"
+
+    def get_queryset(self):
+        return (
+            self.solicitation.applications.responses()
+            .with_review_by(self.request.user)
+            .select_related("organization")
+            .newest_first()
+        )
+
+    def get_table_kwargs(self):
+        return {} if self.can_score else {"exclude": ("my_review", "my_score")}
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(solicitation=self.solicitation, path=self.breadcrumbs(), **kwargs)
 
 
 # Public marketplace ---------------------------------------------------------------------------------------------

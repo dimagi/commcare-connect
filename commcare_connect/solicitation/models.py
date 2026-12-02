@@ -247,6 +247,14 @@ class SolicitationApplicationQuerySet(models.QuerySet):
             **recommendation_counts,
         )
 
+    def with_review_by(self, user):
+        review = SolicitationApplicationReview.objects.filter(application=OuterRef("pk"), reviewer=user)
+        return self.annotate(
+            has_my_review=Exists(review),
+            my_score=Subquery(review.values("overall_score")),
+            my_submitted_date=Subquery(review.values("submitted_date")),
+        )
+
 
 class SolicitationApplication(BaseModel):
     """One submission from an organization in response to a solicitation."""

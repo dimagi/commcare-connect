@@ -86,8 +86,14 @@ class SolicitationTable(tables.Table):
         return render_to_string("solicitation/row_actions.html", {"actions": actions}) if actions else ""
 
 
+def review_applications_url(record, table):
+    return reverse("solicitation_reviews:applications", args=(table.request.org.slug, record.solicitation_id))
+
+
 class MyReviewsTable(tables.Table):
-    title = columns.Column(verbose_name=_("Title"))
+    title = columns.Column(
+        verbose_name=_("Title"), linkify=review_applications_url, attrs={"a": {"class": "underline"}}
+    )
     type = columns.Column(verbose_name=_("Type"))
     review_role = columns.Column(verbose_name=_("Your role"))
     status = columns.TemplateColumn(verbose_name=_("Status"), template_name="solicitation/status_badge.html")
@@ -182,3 +188,32 @@ class SolicitationApplicationTable(tables.Table):
             if count:
                 badges.append((recommendation.label, count, badge_class))
         return render_to_string(template_name="solicitation/partials/recommendations.html", context={"badges": badges})
+
+
+class ReviewerApplicationTable(tables.Table):
+    organization = columns.Column(
+        verbose_name=_("Organization"),
+        accessor="organization__name",
+        order_by=("organization__name", "pk"),
+    )
+    submitted_date = DMYTColumn(verbose_name=_("Submitted"), order_by=("submitted_date", "pk"))
+    status = columns.TemplateColumn(
+        verbose_name=_("Status"),
+        template_name="solicitation/partials/application_status_badge.html",
+        order_by=("status", "pk"),
+    )
+    my_review = columns.Column(verbose_name=_("Your review"), empty_values=(), orderable=False)
+    my_score = columns.Column(verbose_name=_("Your score (/100)"), attrs=STAT_COLUMN_ATTRS, orderable=False)
+
+    class Meta:
+        empty_text = _("No applications yet.")
+
+    def render_my_review(self, record):
+        if record.my_submitted_date:
+            return _("Submitted")
+        if record.has_my_review:
+            return _("Draft")
+        return _("Not started")
+
+    def render_my_score(self, value):
+        return value.quantize(Decimal(1), rounding=ROUND_HALF_UP)
