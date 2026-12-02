@@ -285,16 +285,19 @@ LOGGING = {
         },
     },
     "root": {"level": "INFO", "handlers": ["console"]},
-    "django.template": {
-        "handlers": ["console"],
-        "level": env("DJANGO_TEMPLATE_LOG_LEVEL", default="WARN"),
-        "propagate": False,
-    },
     "loggers": {
+        "django.template": {
+            "handlers": ["console"],
+            "level": env("DJANGO_TEMPLATE_LOG_LEVEL", default="WARN"),
+            "propagate": False,
+        },
         "django.security.DisallowedHost": {
             "handlers": ["null"],
             "propagate": False,
         },
+        # WeasyPrint logs each rendering step at INFO, several lines per PDF. Its real problems
+        # (unloadable assets, bad CSS) go to the `weasyprint` logger and still show.
+        "weasyprint.progress": {"level": "WARNING"},
     },
 }
 
