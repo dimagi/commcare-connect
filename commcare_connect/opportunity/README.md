@@ -4,7 +4,7 @@ The opportunity app is the core domain of Connect. It manages paid programs wher
 
 ## Key Concepts
 
-- **Opportunity** — A paid program created by an organization. It has a learn app (training), a deliver app (fieldwork), a budget, and a time window.
+- **Opportunity** — A paid program created by an organization. It has a learn app (training), a deliver app (fieldwork), a budget, and a time window. Behind the `learn_less_opportunities` flag a Program Manager can leave out the learn app; a learn-less opportunity gets no learning credential, and its Learn app choice locks once a Connect Worker joins.
 - **OpportunityAccess** — Links a user to an opportunity. Tracks their journey: invited → accepted → learning → claimed → delivering → paid.
 - **OpportunityClaim** — Created when a user commits to delivering work. Allocates visit limits per payment unit.
 - **PaymentUnit** — Defines what a user gets paid for and how much. Can be hierarchical (parent/child). A unit's start date locks once it has payable visits; before that it can't move to a past date or be cleared. A unit's dates must fall within its opportunity's dates. An opportunity's start date can't move to a past date, and locks once it has passed, or on the day itself once a non-trial visit exists. Its end date can't move to a past date either.

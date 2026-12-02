@@ -1304,7 +1304,10 @@ class TestWorkAreaBulkCreateView(BaseMicroplanningFlagTest):
         self, sync_delay, v2_write_client, opportunity, django_capture_on_commit_callbacks
     ):
         group = WorkAreaGroupFactory(opportunity=opportunity, name="group-a", ward="ward-a")
-        WorkAreaFactory(opportunity=opportunity, work_area_group=group, boundary=square(36.0, -1.3, 0.02))
+        # An explicit slug: the factory's `area-{n}` sequence can produce the posted "area-1".
+        WorkAreaFactory(
+            opportunity=opportunity, work_area_group=group, slug="existing-area", boundary=square(36.0, -1.3, 0.02)
+        )
         group.update_centroid()
         payload = [self._item(work_area_group_name="group-a")]
 

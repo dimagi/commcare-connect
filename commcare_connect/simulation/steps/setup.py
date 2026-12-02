@@ -9,14 +9,21 @@ from oauth2_provider.models import get_application_model
 from waffle import switch_is_active
 
 from commcare_connect.commcarehq.models import HQServer
+from commcare_connect.flags.forms import FlagForm
+from commcare_connect.flags.models import Flag
 from commcare_connect.flags.switch_names import ENABLE_PROGRAM_ACCESS_REDESIGN
+from commcare_connect.opportunity.forms import LEARN_APP_FIELDS
 from commcare_connect.opportunity.models import DeliverUnit, DeliverUnitFlagRules, DeliveryType, HQApiKey, Opportunity
 from commcare_connect.organization.forms import OrganizationChangeForm
 from commcare_connect.organization.models import Contact, Organization
 from commcare_connect.program.models import Program, ProgramApplication
 from commcare_connect.simulation.constants import SIM_DELIVER_APP_PREFIX, SIM_DOMAIN, SIM_LEARN_APP_PREFIX
 from commcare_connect.users.models import User
-from commcare_connect.utils.permission_const import LLO_DIRECTORY_MANAGEMENT_ACCESS, ORG_MANAGEMENT_SETTINGS_ACCESS
+from commcare_connect.utils.permission_const import (
+    LLO_DIRECTORY_MANAGEMENT_ACCESS,
+    ORG_MANAGEMENT_SETTINGS_ACCESS,
+    PRODUCT_FEATURES_ACCESS,
+)
 
 from .form_data import management_form
 from .types import PaymentUnitSpec
@@ -24,6 +31,7 @@ from .types import PaymentUnitSpec
 SIM_HQ_URL = "https://hq.simulation.local"
 SIM_STAFF_USERNAME = "simulation-org-settings"
 SIM_DIRECTORY_STAFF_USERNAME = "simulation-llo-directory"
+SIM_FEATURES_STAFF_USERNAME = "simulation-feature-flags"
 LEARN_PASSING_SCORE = 70
 VERIFICATION_SAVED = "Verification rules saved successfully."
 # The verification page drops these fields when the opportunity verifies visits automatically.
@@ -161,6 +169,7 @@ class SetupSteps:
         finalize=True,
         verification_flags=None,
         deliver_unit_flags=None,
+        uses_learn_app=True,
     ):
         """Create an opportunity for ``nm_org`` under ``program`` through the setup wizard, as ``pm_admin``.
 
@@ -169,7 +178,9 @@ class SetupSteps:
         and, when ``finalize`` is true, the finalize page. ``verification_flags`` is a dict of
         ``OpportunityVerificationFlagsConfigForm`` fields, and ``deliver_unit_flags`` maps a deliver-unit slug to
         its ``DeliverUnitFlagsForm`` fields (``duration``, ``check_attachments``); either submits the verification
-        rules page. Each opportunity gets its own simulated app ids. Returns the ``Opportunity``.
+        rules page. Each opportunity gets its own simulated app ids. With ``uses_learn_app`` false it is created
+        without a Learn app, which needs the ``learn_less_opportunities`` flag on for the program (see
+        ``enable_flag``). Returns the ``Opportunity``.
 
         Finalizing defaults to starting today and running 60 days (within the program), with the budget for
         ``max_users`` workers.
@@ -177,7 +188,7 @@ class SetupSteps:
         browser = self.browser(self.pm_admin)
         pm_slug = program.organization.slug
         with self.step():
-            opportunity = _init_opportunity(browser, program, nm_org, name)
+            opportunity = _init_opportunity(browser, program, nm_org, name, uses_learn_app)
             self.log(f"Created opportunity {opportunity.name} for {nm_org.slug}")
         opp_args = (pm_slug, opportunity.opportunity_id)
         with self.step():
@@ -207,6 +218,36 @@ class SetupSteps:
             reverse("opportunity:detail", args=(nm_org.slug, opportunity.opportunity_id)),
         )
         return opportunity
+
+    def enable_flag(self, name, *, programs=()):
+        """Turn feature flag ``name`` on for ``programs`` on the Toggles & Switches page, as Dimagi staff, keeping
+        whoever already has it."""
+        flag = _flag(name)
+        with self.step():
+            current = FlagForm(instance=flag)
+            data = {field: [_pk(value) for value in current[field].value() or []] for field in current.fields}
+            data["programs"] = sorted(set(data["programs"]) | {program.pk for program in programs})
+            self.browser(_features_staff()).post(
+                reverse("flags:update_flag", args=(name,)),
+                data,
+                succeeded=lambda response: set(data["programs"]) <= set(flag.programs.values_list("pk", flat=True)),
+            )
+        self.log(f"Turned on flag {name} for {', '.join(program.name for program in programs)}")
+
+
+def _flag(name):
+    """Flags are created in Django admin only, so the simulation's are get-or-created by name, off for everyone."""
+    flag, _created = Flag.objects.get_or_create(name=name, defaults={"everyone": None})
+    return flag
+
+
+def _pk(value):
+    return getattr(value, "pk", value)
+
+
+def _features_staff():
+    """The Dimagi staff member who manages feature flags."""
+    return _staff_user(SIM_FEATURES_STAFF_USERNAME, "Simulation feature flags", PRODUCT_FEATURES_ACCESS)
 
 
 def _enable_program_manager(browser, organization):
@@ -267,8 +308,10 @@ def _invited(program, organization):
     return succeeded
 
 
-def _init_opportunity(browser, program, nm_org, name):
-    """Submit the program's "Create opportunity" page; its view also syncs the apps and emails the NM org."""
+def _init_opportunity(browser, program, nm_org, name, uses_learn_app=True):
+    """Submit the program's "Create opportunity" page; its view also syncs the apps and emails the NM org.
+
+    Without a Learn app, the Learn fields are left out and the "uses a Learn app" toggle is left unticked."""
     pm_slug = program.organization.slug
     hq_server = _sim_hq_server()
     # Unique per opportunity: the form receiver resolves a submission to the one opportunity using its app.
@@ -287,7 +330,12 @@ def _init_opportunity(browser, program, nm_org, name):
         "learn_app_passing_score": LEARN_PASSING_SCORE,
         "deliver_app_domain": SIM_DOMAIN,
         "deliver_app": json.dumps({"id": f"{SIM_DELIVER_APP_PREFIX}{app_suffix}", "name": f"{name} Deliver"}),
+        # Only on the page when the learn_less_opportunities flag is on; ignored otherwise.
+        "uses_learn_app": "on",
     }
+    if not uses_learn_app:
+        for field_name in ("uses_learn_app", *LEARN_APP_FIELDS):
+            del data[field_name]
     if switch_is_active(ENABLE_PROGRAM_ACCESS_REDESIGN):
         data["supervising_organization"] = program.organization.pk
     response = browser.post(reverse("program:opportunity_init", args=(pm_slug, program.program_id)), data)
