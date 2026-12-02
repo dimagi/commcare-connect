@@ -207,7 +207,8 @@ class ReviewSteps:
         """``count`` form start times over the last ``over_days`` days that the receiver takes as ordinary visits.
 
         Days the worker's claim or the payment unit doesn't cover are skipped, each day stays under the daily
-        limit, and the claim must have room for every visit, so none come out over-limit or trial.
+        limit, and the claim must have room for every visit, so none come out over-limit or trial. The receiver
+        applies neither limit to optional deliver units, so neither does this.
         """
         payment_unit = unit.payment_unit
         claim_limit = (
@@ -222,12 +223,13 @@ class ReviewSteps:
         if claim_limit is None:
             raise ValueError(f"{worker} has no claim limit for {payment_unit.name}; claim the opportunity first.")
         counted = _counted_visits(opportunity, worker, unit)
-        left = claim_limit.max_visits - counted.count()
-        if count > left:
-            raise ValueError(
-                f"{worker} has {left} of {claim_limit.max_visits} {payment_unit.name} visits left on their claim; "
-                f"cannot deliver {count} more without going over the limit."
-            )
+        if not unit.optional:
+            left = claim_limit.max_visits - counted.count()
+            if count > left:
+                raise ValueError(
+                    f"{worker} has {left} of {claim_limit.max_visits} {payment_unit.name} visits left on their claim; "
+                    f"cannot deliver {count} more without going over the limit."
+                )
 
         current = now()
         first_day = max(
@@ -339,7 +341,7 @@ def _counted_visits(opportunity, worker, unit):
 def _daily_room(counted, unit, days, count):
     """How many more visits each day takes before the payment unit's daily limit marks them over-limit."""
     max_daily = unit.payment_unit.max_daily
-    if max_daily is None:
+    if max_daily is None or unit.optional:
         return dict.fromkeys(days, count)
     per_day = counted.filter(visit_date__date__in=days).values_list("visit_date__date").annotate(count=Count("id"))
     used = Counter(dict(per_day))

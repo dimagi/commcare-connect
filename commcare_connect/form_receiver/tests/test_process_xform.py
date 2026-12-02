@@ -26,6 +26,7 @@ from commcare_connect.form_receiver.tests.xforms import (
 from commcare_connect.opportunity.models import (
     AssignedTask,
     AssignedTaskStatus,
+    DeliverUnit,
     OpportunityAccess,
     OpportunityClaim,
     OpportunityClaimLimit,
@@ -276,17 +277,18 @@ PAST = TODAY - datetime.timedelta(days=1)
 
 
 @pytest.mark.parametrize(
-    "claim_end_date, claim_limit_end_date, max_daily, max_visits, expected_reasons",
+    "optional, claim_end_date, claim_limit_end_date, max_daily, max_visits, expected_reasons",
     [
-        (FUTURE, FUTURE, 5, 10, []),
-        (TODAY, TODAY, 5, 10, []),
-        (FUTURE, None, 5, 10, []),
-        (PAST, FUTURE, 5, 10, [OverLimitReasonChoices.claim_ended]),
-        (FUTURE, PAST, 5, 10, [OverLimitReasonChoices.claim_limit_ended]),
-        (FUTURE, FUTURE, 5, 2, [OverLimitReasonChoices.max_visits]),
-        (FUTURE, FUTURE, 1, 10, [OverLimitReasonChoices.max_daily]),
+        (False, FUTURE, FUTURE, 5, 10, []),
+        (False, TODAY, TODAY, 5, 10, []),
+        (False, FUTURE, None, 5, 10, []),
+        (False, PAST, FUTURE, 5, 10, [OverLimitReasonChoices.claim_ended]),
+        (False, FUTURE, PAST, 5, 10, [OverLimitReasonChoices.claim_limit_ended]),
+        (False, FUTURE, FUTURE, 5, 2, [OverLimitReasonChoices.max_visits]),
+        (False, FUTURE, FUTURE, 1, 10, [OverLimitReasonChoices.max_daily]),
         # Every limit that applies is recorded, widest first
         (
+            False,
             FUTURE,
             FUTURE,
             1,
@@ -294,6 +296,7 @@ PAST = TODAY - datetime.timedelta(days=1)
             [OverLimitReasonChoices.max_visits, OverLimitReasonChoices.max_daily],
         ),
         (
+            False,
             PAST,
             PAST,
             5,
@@ -301,6 +304,7 @@ PAST = TODAY - datetime.timedelta(days=1)
             [OverLimitReasonChoices.claim_ended, OverLimitReasonChoices.claim_limit_ended],
         ),
         (
+            False,
             PAST,
             PAST,
             1,
@@ -312,15 +316,28 @@ PAST = TODAY - datetime.timedelta(days=1)
                 OverLimitReasonChoices.max_daily,
             ],
         ),
+        # Only the end dates apply to optional units, though the counts are at both limits
+        (True, FUTURE, FUTURE, 1, 2, []),
+        (
+            True,
+            PAST,
+            PAST,
+            1,
+            2,
+            [OverLimitReasonChoices.claim_ended, OverLimitReasonChoices.claim_limit_ended],
+        ),
     ],
 )
-def test_check_visit_over_limit(claim_end_date, claim_limit_end_date, max_daily, max_visits, expected_reasons):
+def test_check_visit_over_limit(
+    optional, claim_end_date, claim_limit_end_date, max_daily, max_visits, expected_reasons
+):
     counts = {"daily": 1, "total": 2}
     is_over_limit, reasons = check_visit_over_limit(
         TODAY,
         OpportunityClaim(end_date=claim_end_date),
         OpportunityClaimLimit(end_date=claim_limit_end_date, max_visits=max_visits),
         PaymentUnit(max_daily=max_daily),
+        DeliverUnit(optional=optional),
         counts,
     )
     assert is_over_limit == bool(expected_reasons)

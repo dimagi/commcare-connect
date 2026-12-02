@@ -1483,6 +1483,8 @@ class PaymentUnitForm(forms.ModelForm):
             "display_name": _("Optional. Shown to workers in the Connect app. If blank, workers see the name."),
             "start_date": "Optional. If not specified opportunity start date applies to form submissions.",
             "end_date": "Optional. If not specified opportunity end date applies to form submissions.",
+            "max_total": _("Required deliver units only."),
+            "max_daily": _("Required deliver units only."),
         }
         widgets = {
             "max_daily": forms.NumberInput(attrs={"min": 1}),

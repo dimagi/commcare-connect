@@ -7,6 +7,7 @@ from django.utils.timezone import now
 
 from commcare_connect.opportunity.models import (
     CompletedWork,
+    DeliverUnit,
     DeliverUnitFlagRules,
     OpportunityAccess,
     OpportunityClaimLimit,
@@ -151,6 +152,17 @@ def test_deliver_refuses_what_the_limits_would_mark_over_limit(sim, opportunity,
 
     with pytest.raises(ValueError, match=error):
         sim.deliver(opportunity, workers[:1], per_worker=limit["per_worker"], over_days=limit["over_days"])
+
+
+@pytest.mark.django_db
+def test_deliver_ignores_the_limits_for_optional_units(sim, opportunity, workers):
+    DeliverUnit.objects.filter(app=opportunity.deliver_app).update(optional=True)
+    OpportunityClaimLimit.objects.filter(opportunity_claim__opportunity_access__user=workers[0]).update(max_visits=2)
+
+    visits = sim.deliver(opportunity, workers[:1], per_worker=MAX_DAILY * 3, over_days=2)
+
+    assert len(visits) == MAX_DAILY * 3
+    assert VisitValidationStatus.over_limit not in {visit.status for visit in visits}
 
 
 @pytest.mark.django_db

@@ -534,7 +534,9 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
                 defaults={"entity_name": entity_name},
             )
             user_visit.completed_work = completed_work
-            is_over_limit, over_limit_reasons = check_visit_over_limit(today, claim, claim_limit, payment_unit, counts)
+            is_over_limit, over_limit_reasons = check_visit_over_limit(
+                today, claim, claim_limit, payment_unit, deliver_unit, counts
+            )
             if is_over_limit:
                 user_visit.status = VisitValidationStatus.over_limit
                 # Work already approved keeps its status: the over-limit visit is not paid anyway, and
@@ -618,6 +620,7 @@ def check_visit_over_limit(
     claim: OpportunityClaim,
     claim_limit: OpportunityClaimLimit,
     payment_unit: PaymentUnit,
+    deliver_unit: DeliverUnit,
     counts: dict,
 ) -> tuple[bool, list[OverLimitReasonChoices]]:
     """Return whether this visit is over limit and every limit that barred it.
@@ -625,16 +628,20 @@ def check_visit_over_limit(
     A visit can breach more than one limit at once, so all of them are collected rather
     than just the first. They are listed widest limit first. `counts` holds the worker's
     existing visit counts for this deliver unit, as aggregated in process_deliver_unit().
+
+    Optional deliver units skip the max_visits and max_daily limits: the required visits alone
+    hold payment within the claim's budget (see opportunity/PAYMENTS.md).
     """
     reasons = []
     if today > claim.end_date:
         reasons.append(OverLimitReasonChoices.claim_ended)
     if claim_limit.end_date and today > claim_limit.end_date:
         reasons.append(OverLimitReasonChoices.claim_limit_ended)
-    if counts["total"] >= claim_limit.max_visits:
-        reasons.append(OverLimitReasonChoices.max_visits)
-    if payment_unit.max_daily is not None and counts["daily"] >= payment_unit.max_daily:
-        reasons.append(OverLimitReasonChoices.max_daily)
+    if not deliver_unit.optional:
+        if counts["total"] >= claim_limit.max_visits:
+            reasons.append(OverLimitReasonChoices.max_visits)
+        if payment_unit.max_daily is not None and counts["daily"] >= payment_unit.max_daily:
+            reasons.append(OverLimitReasonChoices.max_daily)
     return bool(reasons), reasons
 
 
