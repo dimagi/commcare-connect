@@ -40,7 +40,6 @@ from commcare_connect.opportunity.models import (
     OpportunityClaimLimit,
     OpportunityVerificationFlags,
     OverLimitReasonChoices,
-    PaymentUnit,
     UserVisit,
     VisitReviewStatus,
     VisitValidationStatus,
@@ -534,9 +533,7 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
                 defaults={"entity_name": entity_name},
             )
             user_visit.completed_work = completed_work
-            is_over_limit, over_limit_reasons = check_visit_over_limit(
-                today, claim, claim_limit, payment_unit, deliver_unit, counts
-            )
+            is_over_limit, over_limit_reasons = check_visit_over_limit(today, claim, claim_limit, deliver_unit, counts)
             if is_over_limit:
                 user_visit.status = VisitValidationStatus.over_limit
                 # Work already approved keeps its status: the over-limit visit is not paid anyway, and
@@ -619,7 +616,6 @@ def check_visit_over_limit(
     today: datetime.date,
     claim: OpportunityClaim,
     claim_limit: OpportunityClaimLimit,
-    payment_unit: PaymentUnit,
     deliver_unit: DeliverUnit,
     counts: dict,
 ) -> tuple[bool, list[OverLimitReasonChoices]]:
@@ -640,7 +636,8 @@ def check_visit_over_limit(
     if not deliver_unit.optional:
         if counts["total"] >= claim_limit.max_visits:
             reasons.append(OverLimitReasonChoices.max_visits)
-        if payment_unit.max_daily is not None and counts["daily"] >= payment_unit.max_daily:
+        max_daily = deliver_unit.payment_unit.max_daily
+        if max_daily is not None and counts["daily"] >= max_daily:
             reasons.append(OverLimitReasonChoices.max_daily)
     return bool(reasons), reasons
 

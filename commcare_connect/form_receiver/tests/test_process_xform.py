@@ -336,8 +336,7 @@ def test_check_visit_over_limit(
         TODAY,
         OpportunityClaim(end_date=claim_end_date),
         OpportunityClaimLimit(end_date=claim_limit_end_date, max_visits=max_visits),
-        PaymentUnit(max_daily=max_daily),
-        DeliverUnit(optional=optional),
+        DeliverUnit(optional=optional, payment_unit=PaymentUnit(max_daily=max_daily)),
         counts,
     )
     assert is_over_limit == bool(expected_reasons)
