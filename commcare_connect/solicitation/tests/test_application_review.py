@@ -5,6 +5,7 @@ from django.http import Http404
 from django.test import RequestFactory
 from django.utils.timezone import now
 
+from commcare_connect.solicitation.forms import ApplicationReviewForm
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationReviewer
 from commcare_connect.solicitation.services import (
     ApplicationNotReviewable,
@@ -134,6 +135,35 @@ def test_reviews_only_change_while_the_application_is_under_review(application, 
         _save(application, reviewer, {criterion: (7, "") for criterion in criteria})
 
     assert not application.reviews.exists()
+
+
+@pytest.mark.parametrize(
+    "first_score, first_comment, submit, error",
+    [
+        ("8", "", False, None),
+        ("", "", False, None),
+        ("", "", True, "Score every criterion before submitting."),
+        ("", "Too vague", False, "Score this criterion to keep its comment."),
+        ("11", "", False, "Select a valid choice. 11 is not one of the available choices."),
+        ("0", "", False, "Select a valid choice. 0 is not one of the available choices."),
+    ],
+)
+def test_review_form(criteria, first_score, first_comment, submit, error):
+    first, second = criteria
+    data = {
+        f"score_{first.pk}": first_score,
+        f"comment_{first.pk}": first_comment,
+        f"score_{second.pk}": "5",
+        "tags": "budget\n\nfield team\n",
+    }
+
+    form = ApplicationReviewForm(data, criteria=criteria, submit=submit)
+
+    assert form.is_valid() is (error is None)
+    if error:
+        assert form.errors[f"score_{first.pk}"] == [error]
+    else:
+        assert form.cleaned_data["tags"] == ["budget", "field team"]
 
 
 def _review_gate(user, organization, solicitation):

@@ -18,6 +18,7 @@ from commcare_connect.program.forms import DATE_INPUT
 from commcare_connect.program.models import Program
 from commcare_connect.solicitation.models import (
     Solicitation,
+    SolicitationApplicationReview,
     SolicitationEvaluationCriterion,
     SolicitationInvitation,
     SolicitationQuestion,
@@ -414,6 +415,78 @@ class SolicitationReviewerForm(forms.Form):
     def new_participants(self):
         role = self.cleaned_data["role"]
         return [SolicitationReviewer(user=user, role=role) for user in self.cleaned_data["users"]]
+
+
+SCORE_CHOICES = [(score, str(score)) for score in range(1, 11)]
+
+
+class ApplicationReviewForm(forms.Form):
+    recommendation = forms.ChoiceField(
+        label=_("Recommendation"),
+        choices=[("", _("Undecided")), *SolicitationApplicationReview.Recommendation.choices],
+        required=False,
+        widget=forms.RadioSelect(attrs={"class": "sr-only"}),
+    )
+    notes = forms.CharField(label=_("Notes"), required=False, widget=forms.Textarea(attrs={"rows": 4}))
+    tags = SimpleArrayField(
+        forms.CharField(required=False),
+        label=_("Tags"),
+        delimiter="\n",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 1}),
+    )
+
+    def __init__(self, *args, criteria, review=None, submit=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.criteria = criteria
+        self.submit = submit
+        saved_scores = {}
+        if review:
+            self.initial.update(recommendation=review.recommendation, notes=review.notes, tags=review.tags or [])
+            saved_scores = {score.criterion_id: score for score in review.criterion_scores.all()}
+        for criterion in criteria:
+            saved = saved_scores.get(criterion.pk)
+            self.fields[f"score_{criterion.pk}"] = forms.TypedChoiceField(
+                label=_("Score"),
+                choices=SCORE_CHOICES,
+                coerce=int,
+                empty_value=None,
+                required=False,
+                widget=forms.RadioSelect(attrs={"class": "sr-only"}),
+                initial=saved and saved.score,
+            )
+            self.fields[f"comment_{criterion.pk}"] = forms.CharField(
+                label=_("Comment"),
+                required=False,
+                widget=forms.Textarea(attrs={"rows": 2}),
+                initial=saved and saved.comment,
+            )
+
+    def clean_tags(self):
+        return [tag for tag in self.cleaned_data["tags"] if tag]
+
+    def clean(self):
+        cleaned_data = super().clean()
+        for criterion in self.criteria:
+            score_field = f"score_{criterion.pk}"
+            if score_field in self.errors or cleaned_data.get(score_field) is not None:
+                continue
+            if cleaned_data.get(f"comment_{criterion.pk}"):
+                self.add_error(score_field, _("Score this criterion to keep its comment."))
+            elif self.submit:
+                self.add_error(score_field, _("Score every criterion before submitting."))
+        return cleaned_data
+
+    def criterion_fields(self):
+        return [
+            (criterion, self[f"score_{criterion.pk}"], self[f"comment_{criterion.pk}"]) for criterion in self.criteria
+        ]
+
+    def scores(self):
+        return {
+            criterion: (self.cleaned_data[f"score_{criterion.pk}"], self.cleaned_data[f"comment_{criterion.pk}"])
+            for criterion in self.criteria
+        }
 
 
 def member_label(user):
