@@ -112,6 +112,10 @@ def test_opp_setup_shows_every_setup_state(sim):
     flags = OpportunityVerificationFlags.objects.get(opportunity=multi_unit)
     assert (flags.duplicate, flags.gps) == (True, True)
     assert DeliverUnitFlagRules.objects.filter(opportunity=multi_unit).count() == 2
+    learn_less = opportunities["Learn-less Opportunity"]
+    assert learn_less.learn_app is None and learn_less.is_setup_complete
+    locked = opportunities["Learn-less Opportunity with Workers"]
+    assert locked.learn_app is None and locked.opportunityaccess_set.exists()
 
 
 def test_payments_accrue_what_was_approved_and_bill_it(sim):
