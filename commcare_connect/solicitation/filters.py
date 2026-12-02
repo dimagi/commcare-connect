@@ -43,8 +43,8 @@ class MarketplaceFilterSet(django_filters.FilterSet):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Only values some listed solicitation uses: any other option would always come back empty, and one taken
-        # from a private or closed solicitation would give away that it exists.
-        listed = Solicitation.objects.public()
+        # from a closed solicitation, or a private one the user wasn't invited to, would give away that it exists.
+        listed = Solicitation.objects.public() | Solicitation.objects.invited_to(self.request.user)
         self._set_queryset_or_drop("country", Country.objects.filter(code__in=listed.values("country")))
         self._set_queryset_or_drop("delivery_type", DeliveryType.objects.filter(pk__in=listed.values("delivery_type")))
 

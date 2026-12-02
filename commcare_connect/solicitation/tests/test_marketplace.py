@@ -2,8 +2,10 @@ import datetime
 import re
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
+from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import localdate, now
@@ -20,11 +22,12 @@ from commcare_connect.solicitation.tests.factories import (
     SolicitationInvitationFactory,
     SolicitationQuestionFactory,
 )
-from commcare_connect.users.tests.factories import OrganizationFactory
+from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory
 
 pytestmark = pytest.mark.django_db
 
 MARKETPLACE_URL = reverse("marketplace:list")
+INVITED_URL = reverse("marketplace:invited")
 
 
 def listed(**kwargs):
@@ -37,7 +40,9 @@ def in_days(days, hour=12, minute=0):
 
 
 def marketplace_filter(data):
-    return MarketplaceFilterSet(data=data, queryset=Solicitation.objects.public())
+    request = RequestFactory().get(MARKETPLACE_URL)
+    request.user = AnonymousUser()
+    return MarketplaceFilterSet(data=data, queryset=Solicitation.objects.public(), request=request)
 
 
 def custom_range(from_days, to_days):
@@ -452,3 +457,118 @@ def test_attachment_missing_from_storage_is_not_found(client):
     attachment.file.storage.delete(attachment.file.name)
 
     assert client.get(attachment_url(attachment)).status_code == 404
+
+
+def invited_titles(client, **params):
+    response = client.get(INVITED_URL, params)
+    return [solicitation.title for solicitation in response.context["solicitations"]]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_invited_tab_lists_only_open_solicitations_the_organization_was_invited_to(
+    client, org_user_member, organization
+):
+    for solicitation in [
+        private(title="Invited"),
+        SolicitationFactory(status=Solicitation.Status.CLOSED, public=False, title="Invited, closed"),
+        listed(title="Invited, public"),
+    ]:
+        invite(solicitation, organization, invited=True)
+    invite(private(title="Not invited"), organization, invited=False)
+    private(title="Posted by us", organization=organization)
+    client.force_login(org_user_member)
+
+    assert invited_titles(client) == ["Invited", "Invited, public"]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_invited_tab_covers_every_organization_the_user_belongs_to(client, org_user_member, organization):
+    other_organization = OrganizationFactory()
+    MembershipFactory(user=org_user_member, organization=other_organization, role="member")
+    for days, org in [(10, organization), (20, other_organization)]:
+        invite(private(title=f"For {org.name}", application_deadline=in_days(days)), org, invited=True)
+    client.force_login(org_user_member)
+
+    assert invited_titles(client) == [f"For {organization.name}", f"For {other_organization.name}"]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_tabs_count_open_and_invited_solicitations(client, org_user_member, organization):
+    listed()
+    listed()
+    invite(private(), organization, invited=True)
+    client.force_login(org_user_member)
+
+    for url in [MARKETPLACE_URL, INVITED_URL]:
+        assert client.get(url).context["tab_counts"] == {"public": 2, "invited": 1}
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_logged_out_visitor_gets_only_the_open_tab(client):
+    listed()
+
+    response = client.get(MARKETPLACE_URL)
+
+    assert response.context["tab_counts"] == {"public": 1}
+    assert INVITED_URL not in response.content.decode()
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_invited_tab_sends_logged_out_visitors_to_log_in(client):
+    response = client.get(INVITED_URL)
+
+    assert response.status_code == 302
+    assert response.url.startswith(reverse("account_login"))
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize("data, expected", [({}, ["RFP"]), ({"type": "eoi"}, []), ({"type": "bogus"}, [])])
+def test_filters_narrow_the_invited_tab(client, org_user_member, organization, data, expected):
+    invite(private(title="RFP", type=Solicitation.Type.RFP), organization, invited=True)
+    client.force_login(org_user_member)
+
+    assert invited_titles(client, **data) == expected
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "data, count", [({}, 0), ({"type": "rfp"}, 1), ({"type": "rfp", "deadline_range": "next_30_days"}, 2)]
+)
+def test_filter_button_counts_the_filters_applied(client, data, count):
+    listed()
+
+    assert client.get(MARKETPLACE_URL, data).context["filters_applied_count"] == count
+
+
+def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_user_member, organization):
+    invited, other = DeliveryTypeFactory.create_batch(2)
+    invite(private(delivery_type=invited), organization, invited=True)
+    invite(private(delivery_type=other), organization, invited=False)
+    request = rf.get(MARKETPLACE_URL)
+    request.user = org_user_member
+
+    form = MarketplaceFilterSet(data={}, queryset=Solicitation.objects.public(), request=request).form
+
+    assert list(form.fields["delivery_type"].queryset) == [invited]
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_queries_do_not_grow_with_the_number_of_invited_cards(client, org_user_member, organization):
+    client.force_login(org_user_member)
+
+    def queries_for_page():
+        with CaptureQueriesContext(connection) as queries:
+            client.get(INVITED_URL)
+        return len(queries)
+
+    def card():
+        solicitation = private(country=Country.objects.get(code="KEN"), delivery_type=DeliveryTypeFactory())
+        invite(solicitation, organization, invited=True)
+
+    card()
+    queries_for_page()
+    one_card = queries_for_page()
+    for _ in range(4):
+        card()
+
+    assert queries_for_page() == one_card
