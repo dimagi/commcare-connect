@@ -142,6 +142,20 @@ class TestPaymentUnits:
         )
         assert response.status_code == 400
 
+    @pytest.mark.parametrize("required", [None, []], ids=["missing", "empty"])
+    def test_payment_unit_needs_a_required_deliver_unit(
+        self, api_client, program_manager_org_user_admin, opp_with_deliver_units, required
+    ):
+        opportunity, _, du2 = opp_with_deliver_units
+        payment_unit = _payment_unit(required=required or [], optional=[du2.id])
+        if required is None:
+            del payment_unit["required_deliver_units"]
+        api_client.force_authenticate(program_manager_org_user_admin)
+        response = _post_payment_units(api_client=api_client, opportunity=opportunity, payment_units=[payment_unit])
+        assert response.status_code == 400
+        assert "required_deliver_units" in response.data["payment_units"][0]
+        assert not PaymentUnit.objects.filter(opportunity=opportunity).exists()
+
     def test_payment_unit_rejects_already_assigned_deliver_unit(
         self, api_client, program_manager_org_user_admin, opp_with_deliver_units
     ):
