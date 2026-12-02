@@ -90,6 +90,13 @@ def review_applications_url(record, table):
     return reverse("solicitation_reviews:applications", args=(table.request.org.slug, record.solicitation_id))
 
 
+def application_review_url(record, table):
+    return reverse(
+        "solicitation_reviews:application",
+        args=(table.request.org.slug, record.solicitation.solicitation_id, record.application_id),
+    )
+
+
 class MyReviewsTable(tables.Table):
     title = columns.Column(
         verbose_name=_("Title"), linkify=review_applications_url, attrs={"a": {"class": "underline"}}
@@ -194,6 +201,8 @@ class ReviewerApplicationTable(tables.Table):
     organization = columns.Column(
         verbose_name=_("Organization"),
         accessor="organization__name",
+        linkify=application_review_url,
+        attrs={"a": {"class": "underline"}},
         order_by=("organization__name", "pk"),
     )
     submitted_date = DMYTColumn(verbose_name=_("Submitted"), order_by=("submitted_date", "pk"))

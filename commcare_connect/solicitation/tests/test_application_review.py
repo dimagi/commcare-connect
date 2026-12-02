@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 from django.http import Http404
 from django.test import RequestFactory
+from django.urls import reverse
 from django.utils.timezone import now
 
 from commcare_connect.solicitation.forms import ApplicationReviewForm
@@ -15,6 +16,7 @@ from commcare_connect.solicitation.services import (
 )
 from commcare_connect.solicitation.tests.factories import (
     SolicitationApplicationFactory,
+    SolicitationApplicationReviewFactory,
     SolicitationEvaluationCriterionFactory,
     SolicitationFactory,
     SolicitationReviewerFactory,
@@ -202,3 +204,71 @@ def test_review_gate_turns_away(organization, org_user_member, posted_here, on_t
 
     with pytest.raises(Http404):
         _review_gate(org_user_member, organization, solicitation).solicitation
+
+
+def _review_url(application, url_name="application"):
+    solicitation = application.solicitation
+    return reverse(
+        f"solicitation_reviews:{url_name}",
+        args=[solicitation.organization.slug, solicitation.solicitation_id, application.application_id],
+    )
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "hide_scores, role, own_review_submitted, shown",
+    [
+        (True, Role.REVIEWER, False, False),
+        (True, Role.REVIEWER, True, True),
+        (False, Role.REVIEWER, False, True),
+        (True, Role.OBSERVER, False, True),
+    ],
+)
+def test_team_reviews_are_hidden_until_the_reviewer_submits(
+    client, application, org_user_member, org_user_admin, hide_scores, role, own_review_submitted, shown
+):
+    solicitation = application.solicitation
+    Solicitation.objects.filter(pk=solicitation.pk).update(hide_scores_until_submit=hide_scores)
+    SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member, role=role)
+    teammate_review = SolicitationApplicationReviewFactory(
+        application=application, reviewer=org_user_admin, submitted=True
+    )
+    SolicitationApplicationReviewFactory(application=application, submitted=False)
+    if own_review_submitted:
+        SolicitationApplicationReviewFactory(application=application, reviewer=org_user_member, submitted=True)
+    client.force_login(org_user_member)
+
+    response = client.get(_review_url(application))
+
+    team_reviews = response.context["team_reviews"]
+    assert (list(team_reviews) if shown else team_reviews) == ([teammate_review] if shown else None)
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_reviewer_submits_from_the_review_page(client, application, reviewer, criteria):
+    first, second = criteria
+    client.force_login(reviewer)
+
+    client.post(
+        _review_url(application),
+        {f"score_{first.pk}": "9", f"score_{second.pk}": "6", "recommendation": "approve", "submit": ""},
+    )
+
+    review = application.reviews.get(reviewer=reviewer)
+    assert review.submitted_date is not None
+    assert review.recommendation == "approve"
+    assert review.overall_score == Decimal("78.00")
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize("url_name", ["application", "pick_up"])
+def test_observers_cannot_score_or_pick_up(client, application, org_user_member, criteria, url_name):
+    SolicitationReviewerFactory(solicitation=application.solicitation, user=org_user_member, role=Role.OBSERVER)
+    client.force_login(org_user_member)
+
+    response = client.post(
+        _review_url(application, url_name), {f"score_{criterion.pk}": "7" for criterion in criteria} | {"submit": ""}
+    )
+
+    assert response.status_code == 403
+    assert not application.reviews.exists()

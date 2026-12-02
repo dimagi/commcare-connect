@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% load static %}
+{% block title %}
+  {{ application.organization.name }}
+{% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  {# Not deferred: it defines the reviewScore x-data helper, so it has to run before Alpine starts. #}
+  <script src="{% static 'bundles/js/application_review-bundle.js' %}"></script>
+{% endblock javascript %}
+{% block content %}
+  <div class="flex flex-col gap-4 w-full">
+    {% include "components/breadcrumbs.html" with path=path %}
+    <div class="card_bg flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <h1 class="title flex items-center gap-2">
+          {{ application.organization.name }}
+          {% include "solicitation/partials/application_status_badge.html" with record=application %}
+          {% if application.status == "under_review" %}
+            {% translate "The review stays open for the whole team until the program manager awards or rejects this application. Submitting your review doesn't change its status." as under_review_info %}
+            <i class="fa-solid fa-circle-info text-sm text-gray-400"
+               x-tooltip.raw="{{ under_review_info }}"
+               aria-label="{{ under_review_info }}"></i>
+          {% endif %}
+        </h1>
+        <p class="hint">
+          {% blocktranslate with name=application.submitter_name date=application.submitted_date|date:"d M Y, H:i T" %}Submitted by {{ name }} on {{ date }}{% endblocktranslate %}
+        </p>
+      </div>
+      {% if view.can_score and application.status == "submitted" %}
+        <form method="post"
+              action="{% url 'solicitation_reviews:pick_up' request.org.slug solicitation.solicitation_id application.application_id %}">
+          {% csrf_token %}
+          <button type="submit" class="button button-md primary-dark">{% translate "Pick up for review" %}</button>
+        </form>
+      {% endif %}
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
+      <section class="card_bg flex flex-col gap-4 lg:col-span-2 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+        <h2 class="title-sm">{% translate "Answers" %}</h2>
+        <dl class="flex flex-col gap-6">
+          {% for question, answer in answered_questions %}
+            <div class="flex flex-col gap-2">
+              <dt class="text-sm font-semibold text-brand-deep-purple">
+                <span class="text-gray-400">{{ forloop.counter }}.</span> {{ question.text }}
+              </dt>
+              <dd class="text-sm text-gray-700 rounded-lg bg-slate-50 border-l-4 border-brand-indigo/40 px-4 py-3">
+                {% if answer.file %}
+                  <a class="underline"
+                     href="{% url 'solicitation_reviews:answer_file' request.org.slug solicitation.solicitation_id application.application_id answer.pk %}">
+                    <i class="fa-solid fa-paperclip" aria-hidden="true"></i> {% translate "Download file" %}
+                  </a>
+                {% elif answer.answer is not None %}
+                  {{ answer.answer|linebreaksbr }}
+                {% else %}
+                  <span class="hint">{% translate "Not answered" %}</span>
+                {% endif %}
+              </dd>
+            </div>
+          {% empty %}
+            <p class="hint">{% translate "This solicitation has no questions." %}</p>
+          {% endfor %}
+        </dl>
+      </section>
+      <div class="flex flex-col gap-4 lg:col-span-3">
+        {% if view.can_score %}
+          <section class="card_bg flex flex-col gap-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="title-sm">{% translate "Your review" %}</h2>
+              {% if review.submitted_date %}
+                <span class="badge badge-sm positive-light">{% translate "Submitted" %}</span>
+              {% elif review %}
+                <span class="badge badge-sm warning-light">{% translate "Draft" %}</span>
+              {% endif %}
+            </div>
+            {% if view.can_edit_review %}
+              {% include "solicitation/partials/review_form.html" %}
+            {% elif review %}
+              {% if not review.submitted_date %}
+                <p class="hint">{% translate "This application is no longer under review, so your draft can't change." %}</p>
+              {% endif %}
+              {% include "solicitation/partials/review_summary.html" with heading=None %}
+            {% elif application.status == "submitted" %}
+              <p class="hint">{% translate "Pick up the application to start scoring it." %}</p>
+            {% else %}
+              <p class="hint">{% translate "This application is no longer under review." %}</p>
+            {% endif %}
+          </section>
+        {% endif %}
+        {% if team_reviews is not None %}
+          <section class="card_bg flex flex-col gap-4">
+            <h2 class="title-sm">{% translate "Team reviews" %}</h2>
+            <div class="flex flex-col gap-4">
+              {% for team_review in team_reviews %}
+                {% include "solicitation/partials/review_summary.html" with review=team_review heading=team_review.reviewer.name|default:team_review.reviewer.email %}
+              {% empty %}
+                <p class="hint">{% translate "No other submitted reviews yet." %}</p>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% include "components/confirm_modal.html" %}
+{% endblock content %}

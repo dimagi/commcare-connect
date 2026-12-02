@@ -474,6 +474,10 @@
   @apply text-brand-deep-purple pointer-events-none border-gray-200 bg-white shadow-sm;
 }
 
+.choice-pill {
+  @apply hover:border-brand-indigo has-checked:border-brand-indigo has-checked:bg-brand-indigo has-focus-visible:ring-brand-indigo cursor-pointer rounded-lg border border-gray-200 text-sm has-checked:text-white has-focus-visible:ring-2;
+}
+
 /*-- tooltips ---------------------------------------*/
 @layer components {
   .tooltip {
