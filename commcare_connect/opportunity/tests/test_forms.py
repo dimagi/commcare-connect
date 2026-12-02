@@ -820,6 +820,7 @@ class TestOpportunityInitForm(OpportunityInitFormTestBase):
             assert credential_config is None
 
 
+@pytest.mark.django_db
 class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
     """The create form with the learn_less_opportunities flag. HQ is mocked for the Deliver app only, so any
     request about a Learn app fails the test."""

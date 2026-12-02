@@ -735,7 +735,7 @@ class OpportunityInitForm(forms.ModelForm):
                 self._require_learn_fields(cleaned_data)
             return
         for field_name in LEARN_APP_FIELDS:
-            self._errors.pop(field_name, None)
+            self.errors.pop(field_name, None)
             cleaned_data[field_name] = None
 
     def _parse_app_choices(self, cleaned_data):
@@ -750,7 +750,7 @@ class OpportunityInitForm(forms.ModelForm):
 
     def _require_learn_fields(self, cleaned_data):
         for field_name in LEARN_APP_FIELDS:
-            if field_name not in self._errors and cleaned_data.get(field_name) in (None, ""):
+            if field_name not in self.errors and cleaned_data.get(field_name) in (None, ""):
                 self.add_error(field_name, self.fields[field_name].error_messages["required"])
 
     def _posted_apps(self):

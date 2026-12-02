@@ -11,7 +11,7 @@ from tablib import Dataset
 
 from commcare_connect.connect_id_client.models import ConnectIdUser, Message
 from commcare_connect.microplanning.tests.factories import WorkAreaInaccessibilityRequestFactory
-from commcare_connect.opportunity.app_xml import Module
+from commcare_connect.opportunity.app_xml import DeliverUnit as AppDeliverUnit
 from commcare_connect.opportunity.models import (
     AudioAttachment,
     BlobMeta,
@@ -844,7 +844,7 @@ def test_sync_skips_learn_half_without_learn_app(opportunity, monkeypatch):
     monkeypatch.setattr("commcare_connect.opportunity.tasks.get_connect_blocks_for_app", no_learn_app_fetch)
     monkeypatch.setattr(
         "commcare_connect.opportunity.tasks.get_deliver_units_for_app",
-        lambda app: [Module(id="du1", name="Unit 1", description="", time_estimate=0)],
+        lambda app: [AppDeliverUnit(id="du1", name="Unit 1")],
     )
 
     sync_learn_modules_and_deliver_units(opportunity)
