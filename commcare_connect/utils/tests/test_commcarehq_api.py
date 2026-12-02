@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,6 +11,7 @@ from commcare_connect.utils.commcarehq_api import (
     CommCareHQAPIException,
     app_path,
     check_api_key_access,
+    get_app_structure,
     get_applications_for_user_by_domain,
     get_domains_for_user,
     is_valid_hq_domain_name,
@@ -79,6 +81,16 @@ class TestAppAccessErrors:
         assert ok is None  # the check that finished keeps its result
         assert error is not None
         assert not isinstance(error, CommCareHQAccessDenied)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["http://[::1", "http://example.com:99999"])
+def test_app_structure_fetch_with_a_malformed_server_url_raises_hq_exception(url):
+    """httpx raises these outside RequestError, so the fetch must turn them into an HQ error, not a 500."""
+    key = HQApiKeyFactory()
+    key.hq_server.url = url
+    with pytest.raises(CommCareHQAPIException):
+        get_app_structure(key, SimpleNamespace(cc_domain="dom", cc_app_id="app1"))
 
 
 @pytest.mark.django_db

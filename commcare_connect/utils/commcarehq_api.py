@@ -1,5 +1,6 @@
 import asyncio
 import re
+from contextlib import contextmanager
 
 import httpx
 from asgiref.sync import async_to_sync
@@ -92,28 +93,27 @@ def mobile_workers_path(cc_domain):
 
 
 def _fetch_app(api_key, cc_domain, cc_app_id, timeout) -> httpx.Response:
-    try:
+    action = "Failed to fetch app structure"
+    with _hq_errors(action, timeout):
         response = httpx.get(
             f"{api_key.hq_server.url}{app_path(cc_domain, cc_app_id)}",
             headers={"Authorization": _auth_header(api_key)},
             timeout=timeout,
         )
-        response.raise_for_status()
-    except httpx.HTTPStatusError:
-        raise _domain_response_error(response, "Failed to fetch app structure")
-    except (httpx.RequestError, UnicodeEncodeError) as e:
-        raise CommCareHQAPIException(f"Failed to fetch app structure: {e}")
+    if not response.is_success:
+        raise _domain_response_error(response, action)
     return response
 
 
 @async_to_sync
 async def _check_access(hq_server_url, auth_header, paths):
     try:
-        client = httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_REQUEST_TIMEOUT)
-    except UnicodeEncodeError as e:
-        error = CommCareHQAPIException(f"Failed to check access: {_NON_ASCII_CREDENTIALS} ({e})")
+        with _hq_errors("Failed to check access", HQ_REQUEST_TIMEOUT):
+            client = httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_REQUEST_TIMEOUT)
+    except CommCareHQAPIException as error:
         return [error for _path in paths]
     async with client:
+        # A check that raises comes back as its exception, so it can't take down the other checks.
         return await asyncio.gather(
             *(_check_path(client, hq_server_url, path) for path in paths),
             return_exceptions=True,
@@ -122,7 +122,7 @@ async def _check_access(hq_server_url, auth_header, paths):
 
 async def _check_path(client, hq_server_url, path):
     failure = f"Failed to check access to {path}"
-    try:
+    with _hq_errors(failure, HQ_REQUEST_TIMEOUT):
         # httpx's timeout applies to each phase (connect, then each read) separately, so it alone can't stop
         # a slow server from running the check past the deadline. This bounds the whole check.
         async with asyncio.timeout(HQ_REQUEST_TIMEOUT):
@@ -131,11 +131,7 @@ async def _check_path(client, hq_server_url, path):
                 if response.is_success:
                     return None
                 await response.aread()
-                return _domain_response_error(response, failure)
-    except httpx.RequestError as e:
-        return CommCareHQAPIException(f"{failure}: {e}")
-    except TimeoutError:
-        return CommCareHQAPIException(f"{failure}: no answer within {HQ_REQUEST_TIMEOUT}s")
+    raise _domain_response_error(response, failure)
 
 
 def _domain_response_error(response, action) -> CommCareHQAPIException:
@@ -168,7 +164,7 @@ def _fetch_hq_list(api_key, path, *, action, parse_item, timeout, denied_status_
 
 @async_to_sync
 async def _get_within_deadline(hq_server_url, auth_header, path, action, timeout):
-    try:
+    with _hq_errors(action, timeout):
         async with httpx.AsyncClient(
             timeout=timeout, headers={"Authorization": auth_header}, base_url=hq_server_url
         ) as client:
@@ -176,6 +172,13 @@ async def _get_within_deadline(hq_server_url, auth_header, path, action, timeout
             # keeps trickling data in would outlast the proxies. This bounds the whole request.
             async with asyncio.timeout(timeout):
                 return await client.get(path)
+
+
+@contextmanager
+def _hq_errors(action, timeout):
+    """Raise CommCareHQAPIException for every way a call to HQ can fail before HQ answers."""
+    try:
+        yield
     # A malformed server URL fails outside RequestError: InvalidURL for a bad host (raised as the client parses
     # it), OverflowError for a port out of range.
     except (httpx.RequestError, httpx.InvalidURL, OverflowError) as e:
