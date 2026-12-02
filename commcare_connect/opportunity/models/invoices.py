@@ -46,8 +46,8 @@ class PaymentInvoice(models.Model):
 
     payment_invoice_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     opportunity = models.ForeignKey(Opportunity, on_delete=models.CASCADE)
-    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
-    amount_usd = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
+    amount_usd = models.DecimalField(max_digits=15, decimal_places=2, null=True)
     date = models.DateField()
     invoice_number = models.CharField(max_length=50)
     service_delivery = models.BooleanField(default=True)
@@ -139,8 +139,8 @@ class InvoiceFinanceRequest(BaseModel):
 class Payment(models.Model):
     payment_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
-    amount_usd = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
+    amount_usd = models.DecimalField(max_digits=15, decimal_places=2, null=True)
     date_paid = models.DateTimeField(default=datetime.datetime.utcnow)
     # This is used to indicate payments made to Opportunity Users
     opportunity_access = models.ForeignKey(OpportunityAccess, on_delete=models.DO_NOTHING, null=True, blank=True)
@@ -185,10 +185,10 @@ class CompletedWorkInvoice(BaseModel):
         validators=[MinValueValidator(1)],
         help_text=gettext_lazy("Approved units billed on THIS invoice (delta)."),
     )
-    flw_amount_local = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    flw_amount_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    org_amount_local = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    org_amount_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    flw_amount_local = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    flw_amount_usd = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    org_amount_local = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    org_amount_usd = models.DecimalField(max_digits=15, decimal_places=2, default=0)
     exchange_rate = models.ForeignKey(
         ExchangeRate,
         on_delete=models.PROTECT,

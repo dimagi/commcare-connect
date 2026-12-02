@@ -41,13 +41,13 @@ class CompletedWork(models.Model):
     saved_approved_count = models.IntegerField(default=0)
     saved_payment_accrued = models.IntegerField(default=0, help_text="Payment accrued for the FLW.")
     saved_payment_accrued_usd = models.DecimalField(
-        max_digits=10, decimal_places=2, default=0, help_text="Payment accrued for the FLW in USD."
+        max_digits=15, decimal_places=2, default=0, help_text="Payment accrued for the FLW in USD."
     )
     saved_org_payment_accrued = models.IntegerField(
         default=0, help_text=gettext_lazy("Payment accrued for the organization")
     )
     saved_org_payment_accrued_usd = models.DecimalField(
-        max_digits=10,
+        max_digits=15,
         decimal_places=2,
         default=0,
         help_text=gettext_lazy("Payment accrued for the organization in USD."),
