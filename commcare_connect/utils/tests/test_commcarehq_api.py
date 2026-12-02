@@ -68,7 +68,7 @@ class TestAppAccessErrors:
 
     def test_a_check_that_outlasts_the_deadline_is_not_access_denied(self, httpx_mock, key, monkeypatch):
         """httpx times each phase separately, so a slow server is cut off by the overall deadline instead."""
-        monkeypatch.setattr(commcarehq_api, "HQ_ACCESS_TIMEOUT", 0.1)
+        monkeypatch.setattr(commcarehq_api, "HQ_REQUEST_TIMEOUT", 0.1)
 
         async def stall(request):
             await asyncio.sleep(5)

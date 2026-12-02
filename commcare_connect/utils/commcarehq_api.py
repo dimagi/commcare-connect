@@ -27,11 +27,7 @@ DOMAIN_ACCESS_DENIED_STATUS_CODES = (*ACCESS_DENIED_STATUS_CODES, 404)
 # The access check and the setup selects call HQ inside a web request, so they must answer before the proxies in
 # front of Connect give up on it. Production has CloudFront in front of the load balancer, and its origin timeout
 # defaults to 30s. Giving up first means the user sees our error message instead of a 504 from CloudFront.
-HQ_ACCESS_TIMEOUT = 25
-HQ_LIST_TIMEOUT = 25
-# The app list holds each app's full structure, so large domains can take HQ a long time to list. Big domains that
-# need longer than CloudFront allows will fail until the list is fetched outside the request.
-HQ_APP_LIST_TIMEOUT = 25
+HQ_REQUEST_TIMEOUT = 25
 # HQ can answer an error with a whole HTML page; keep enough of it to tell what went wrong.
 ERROR_BODY_LIMIT = 500
 # httpx sends headers as ASCII, so a key or email with any other character can't go in the Authorization header.
@@ -47,7 +43,7 @@ def is_valid_hq_domain_name(domain: str) -> bool:
     return bool(HQ_DOMAIN_RE.fullmatch(domain)) and bool(domain.strip("."))
 
 
-def get_domains_for_user(api_key, *, timeout=HQ_LIST_TIMEOUT):
+def get_domains_for_user(api_key, *, timeout=HQ_REQUEST_TIMEOUT):
     return _fetch_hq_list(
         api_key,
         "/api/v0.5/user_domains/?limit=100",
@@ -58,7 +54,7 @@ def get_domains_for_user(api_key, *, timeout=HQ_LIST_TIMEOUT):
     )
 
 
-def get_applications_for_user_by_domain(api_key: HQApiKey, domain, *, timeout=HQ_APP_LIST_TIMEOUT):
+def get_applications_for_user_by_domain(api_key: HQApiKey, domain, *, timeout=HQ_REQUEST_TIMEOUT):
     return _fetch_hq_list(
         api_key,
         f"/a/{domain}/api/v0.5/application/",
@@ -113,7 +109,7 @@ def _fetch_app(api_key, cc_domain, cc_app_id, timeout) -> httpx.Response:
 @async_to_sync
 async def _check_access(hq_server_url, auth_header, paths):
     try:
-        client = httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_ACCESS_TIMEOUT)
+        client = httpx.AsyncClient(headers={"Authorization": auth_header}, timeout=HQ_REQUEST_TIMEOUT)
     except UnicodeEncodeError as e:
         error = CommCareHQAPIException(f"Failed to check access: {_NON_ASCII_CREDENTIALS} ({e})")
         return [error for _path in paths]
@@ -129,7 +125,7 @@ async def _check_path(client, hq_server_url, path):
     try:
         # httpx's timeout applies to each phase (connect, then each read) separately, so it alone can't stop
         # a slow server from running the check past the deadline. This bounds the whole check.
-        async with asyncio.timeout(HQ_ACCESS_TIMEOUT):
+        async with asyncio.timeout(HQ_REQUEST_TIMEOUT):
             # Streamed, so a successful check reads only the status, not the whole resource.
             async with client.stream("GET", f"{hq_server_url}{path}") as response:
                 if response.is_success:
@@ -139,7 +135,7 @@ async def _check_path(client, hq_server_url, path):
     except httpx.RequestError as e:
         return CommCareHQAPIException(f"{failure}: {e}")
     except TimeoutError:
-        return CommCareHQAPIException(f"{failure}: no answer within {HQ_ACCESS_TIMEOUT}s")
+        return CommCareHQAPIException(f"{failure}: no answer within {HQ_REQUEST_TIMEOUT}s")
 
 
 def _domain_response_error(response, action) -> CommCareHQAPIException:
