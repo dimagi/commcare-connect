@@ -97,7 +97,8 @@ class PaymentUnitListCreateSerializer(serializers.Serializer):
             PaymentUnit(max_total=pu["max_total"], amount=pu["amount"], org_amount=pu.get("org_amount") or 0)
             for pu in payment_units
         ]
-        opportunity.validate_budget_for_payment_units([*proposed_units, *opportunity.paymentunit_set.all()])
+        existing_units = opportunity.paymentunit_set.prefetch_related("pay_rates")
+        opportunity.validate_budget_for_payment_units([*proposed_units, *existing_units])
 
     @transaction.atomic
     def create(self, validated_data):

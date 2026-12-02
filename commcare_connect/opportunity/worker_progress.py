@@ -30,7 +30,7 @@ from commcare_connect.opportunity.worker_progress_types import (
 
 
 def get_delivery_allocation(opportunity: Opportunity) -> DeliveryAllocation:
-    payment_units = list(opportunity.paymentunit_set.order_by("pk"))
+    payment_units = list(opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"))
     limit_by_unit = opportunity.allotted_visits_by_unit(payment_units)
     status_counts_by_unit = _status_counts_by_payment_unit(opportunity)
     active_worker_count, synced_worker_count = _active_and_synced_worker_counts(opportunity)
@@ -49,7 +49,7 @@ def get_delivery_allocation(opportunity: Opportunity) -> DeliveryAllocation:
 
 def get_payment_unit_breakdown(opportunity: Opportunity) -> PaymentUnitBreakdown:
     """The Delivery Allocation card's per payment unit usage, which the dashboard loads only when it is opened."""
-    payment_units = list(opportunity.paymentunit_set.order_by("pk"))
+    payment_units = list(opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"))
     limit_by_unit = opportunity.allotted_visits_by_unit(payment_units)
     status_counts_by_unit = _status_counts_by_payment_unit(opportunity)
     daily_limit_used_by_unit = _daily_limit_used_by_payment_unit(

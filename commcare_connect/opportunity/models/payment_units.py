@@ -92,11 +92,20 @@ class PaymentUnit(models.Model):
         """Org pay per delivery today, from the Active Pay Rate."""
         return self.active_pay_rate().org_amount
 
+    @property
+    def budget_cost_per_delivery(self):
+        """What one delivery costs the opportunity's budget: worker pay plus org pay, at the Active Pay Rate."""
+        rate = self.active_pay_rate()
+        return rate.flw_amount + rate.org_amount
+
     def active_pay_rate(self):
         """The Active Pay Rate, or a stand-in from the unit's own fields when it has none.
 
         Read it once where both worker and org pay are needed, so they come from the same rate.
         """
+        if self.pk is None:
+            # Not saved yet: save() will give it an Initial Pay Rate from these same fields
+            return self._pay_rate_from_fields()
         return self.current_pay_rate or self._missing_pay_rate()
 
     def _missing_pay_rate(self):

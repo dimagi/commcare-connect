@@ -457,11 +457,32 @@ def test_units_that_cost_nothing_put_no_limit_on_claims(
 
 
 @pytest.mark.django_db
+def test_budget_reads_the_pay_rate_history(opportunity: Opportunity):
+    opportunity.total_budget = 100
+    opportunity.save(update_fields=["total_budget"])
+    unit = _budget_unit(opportunity, amount=10, org_amount=0, max_total=10)
+    # The fields say 10 a delivery; the Active Pay Rate says 15 + 5 = 20
+    unit.pay_rates.update(flw_amount=15, org_amount=5)
+
+    claim = _claim(opportunity)
+    opportunity = Opportunity.objects.get(pk=opportunity.pk)
+
+    # 100 // 20 = 5 visits, where the fields would have funded all 10
+    assert claim.opportunityclaimlimit_set.get().max_visits == 5
+    assert (opportunity.claimed_budget, opportunity.remaining_budget) == (100, 0)
+    # A full limit costs 10 × 20; the budget of 100 only funded 5 of them
+    assert opportunity.budget_per_user() == 200
+    assert opportunity.budget_per_user(include_org_pay=False) == 150
+    assert opportunity.budget_per_visit == 15
+    assert opportunity.max_workers == 1
+
+
+@pytest.mark.django_db
 def test_budget_capacity_reads_units_and_claims_once(opportunity: Opportunity, django_assert_num_queries):
     _claimed_two_unit_opportunity(opportunity, claims=3)
 
-    # Payment units, claim limits by unit, claim count: shared by both figures
-    with django_assert_num_queries(3):
+    # Payment units, their pay rates, claim limits by unit, claim count: shared by both figures
+    with django_assert_num_queries(4):
         workers, visits = opportunity.max_workers, opportunity.allotted_visits
 
     assert (workers, visits) == (3 + 7, 30 + 70 + 30 + 70)

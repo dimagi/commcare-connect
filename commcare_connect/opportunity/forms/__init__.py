@@ -1249,8 +1249,12 @@ class AddBudgetExistingUsersForm(forms.Form):
     @cached_property
     def claim_limits(self):
         selected_users = self.cleaned_data.get("selected_users", [])
-        return OpportunityClaimLimit.objects.filter(opportunity_claim__in=selected_users).select_related(
-            "opportunity_claim__opportunity_access__user", "opportunity_claim__opportunity_access", "payment_unit"
+        return (
+            OpportunityClaimLimit.objects.filter(opportunity_claim__in=selected_users)
+            .select_related(
+                "opportunity_claim__opportunity_access__user", "opportunity_claim__opportunity_access", "payment_unit"
+            )
+            .prefetch_related("payment_unit__pay_rates")
         )
 
     def clean(self):
@@ -1336,8 +1340,7 @@ class AddBudgetExistingUsersForm(forms.Form):
             number_of_visits = -number_of_visits
         budget_change = 0
         for claim in self.claim_limits:
-            org_amount = claim.payment_unit.org_amount
-            budget_change += (claim.payment_unit.amount + org_amount) * number_of_visits
+            budget_change += claim.payment_unit.budget_cost_per_delivery * number_of_visits
         return budget_change
 
     def clean_end_date(self):
@@ -1716,7 +1719,7 @@ class PaymentUnitForm(forms.ModelForm):
             return
 
         proposed_unit = PaymentUnit(max_total=max_total, amount=amount, org_amount=cleaned_data.get("org_amount") or 0)
-        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk)
+        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk).prefetch_related("pay_rates")
 
         self.opportunity.validate_budget_for_payment_units([proposed_unit, *other_units])
 

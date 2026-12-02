@@ -41,6 +41,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
     OpportunityAccess,
     OpportunityActiveEvent,
+    OpportunityClaim,
     OpportunityClaimLimit,
     Payment,
     PaymentInvoice,
@@ -85,6 +86,7 @@ from commcare_connect.opportunity.utils.invoice_export import invoice_pdf_filena
 from commcare_connect.opportunity.views import (
     OpportunityList,
     _fixed_hq_server,
+    _per_visit_cost_by_claim,
     add_api_key,
     api_key_owner_warning,
     get_export_task_id,
@@ -279,6 +281,32 @@ def test_add_budget_existing_users_per_visit_cost_includes_org_amount(
 
     per_visit_costs = json.loads(response.context["per_visit_costs_json"])
     assert per_visit_costs[str(claim.id)] == 33984
+
+
+@pytest.mark.django_db
+def test_add_budget_costs_read_the_pay_rate_history(opportunity: Opportunity):
+    opportunity.total_budget = 1000
+    opportunity.save(update_fields=["total_budget"])
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=3, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=2)
+    claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
+    OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=unit, max_visits=5)
+    unlimited_claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
+    claims = OpportunityClaim.objects.filter(opportunity_access__opportunity=opportunity)
+
+    assert _per_visit_cost_by_claim(opportunity, claims) == {claim.id: 9, unlimited_claim.id: 0}
+
+    form = AddBudgetExistingUsersForm(
+        opportunity_claims=claims,
+        opportunity=opportunity,
+        data={
+            "selected_users": [claim.id],
+            "number_of_visits": 2,
+            "adjustment_type": AddBudgetExistingUsersForm.AdjustmentType.INCREASE_VISITS,
+        },
+    )
+    assert form.is_valid(), form.errors
+    assert form.budget_change == 18
 
 
 @pytest.mark.django_db
