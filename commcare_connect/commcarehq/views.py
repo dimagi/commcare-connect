@@ -1,4 +1,5 @@
 import datetime
+import functools
 import json
 import logging
 
@@ -25,74 +26,102 @@ from commcare_connect.utils.commcarehq_api import (
 
 logger = logging.getLogger(__name__)
 
-# The Edit page can show the opportunity's current key though a colleague added it. The selects only ever use
-# the user's own keys, so for any other key they say what to do instead.
-API_KEY_NOT_ALLOWED_CHOICE = ("", _("Select one of your own API keys to load project spaces and apps."))
-INVALID_DOMAIN_CHOICE = ("", _("This isn't a valid project space name. Select another domain."))
+
+class OptionsUnavailable(Exception):
+    """A setup select has nothing to offer. `message` says why, and what to do about it."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = message
+
+
+def renders_options(view):
+    """Render the `(value, label)` pairs the view returns as `<option>` tags, or, when the view raises
+    OptionsUnavailable, its message as the only option.
+
+    Always answers 200, because htmx doesn't swap in an error response and the select would keep its old text."""
+
+    @functools.wraps(view)
+    def wrapper(request, *args, **kwargs):
+        try:
+            options = view(request, *args, **kwargs)
+        except OptionsUnavailable as e:
+            options = [("", e.message)]
+        return HttpResponse(render_to_string("commcarehq/select_options.html", {"options": options}))
+
+    return wrapper
 
 
 # used for loading domain dropdown
 @require_GET
 @login_required
+@renders_options
 def get_domains(request):
     hq_server = request.GET.get("hq_server")
     api_key_id = request.GET.get("api_key")
     if not hq_server or not api_key_id:
-        return _render_options([DOMAIN_PLACEHOLDER_CHOICE])
-
-    return _render_options(options_for_api_key(request, hq_server, api_key_id, domain_options))
+        return [DOMAIN_PLACEHOLDER_CHOICE]
+    return domain_options(get_users_api_key(request, hq_server, api_key_id))
 
 
 # used for loading learn_app and deliver_app dropdowns
 @require_GET
 @login_required
+@renders_options
 def get_application(request):
     hq_server = request.GET.get("hq_server")
     api_key_id = request.GET.get("api_key")
     domain = request.GET.get("learn_app_domain") or request.GET.get("deliver_app_domain")
     if not hq_server or not api_key_id or not domain:
-        return _render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
-    # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
-    if not is_valid_hq_domain_name(domain):
-        return _render_options([INVALID_DOMAIN_CHOICE])
-
-    return _render_options(
-        options_for_api_key(request, hq_server, api_key_id, lambda api_key: application_options(api_key, domain))
-    )
+        return [APP_DOMAIN_PLACEHOLDER_CHOICE]
+    return application_options(get_users_api_key(request, hq_server, api_key_id), domain)
 
 
-def options_for_api_key(request, hq_server, api_key_id, build_options):
-    """Return `build_options(api_key)` for the user's API key, or a message option when the key isn't theirs."""
-    api_key = _get_api_key(request, hq_server, api_key_id)
+def get_users_api_key(request, hq_server, api_key_id):
+    """Return the user's own API key with this ID.
+
+    The Edit page can show the opportunity's current key though a colleague added it. The selects only ever use
+    the user's own keys, so for any other key (or an ID that isn't a number) they say what to do instead."""
+    try:
+        api_key = (
+            HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
+            .select_related("hq_server", "user")
+            .first()
+        )
+    except (TypeError, ValueError):
+        api_key = None
     if api_key is None:
-        return [API_KEY_NOT_ALLOWED_CHOICE]
-    return build_options(api_key)
+        raise OptionsUnavailable(_("Select one of your own API keys to load project spaces and apps."))
+    return api_key
 
 
 def domain_options(api_key):
-    """Return the `(value, label)` options for the domain select, or a single message option when there are none."""
+    """Return the `(value, label)` options for the domain select."""
     try:
         domains = get_domains_for_user(api_key)
     except CommCareHQAPIException as e:
-        return _hq_error_options(
+        raise _hq_error_unavailable(
             e,
             denied_message=_(
                 "CommCare HQ refused this API key. Check that it is still active, or select another key."
             ),
             failed_message=_("Couldn't load domains from CommCare HQ. Try again."),
-        )
+        ) from e
     if not domains:
-        return [("", _("No project spaces found for this API key."))]
+        raise OptionsUnavailable(_("No project spaces found for this API key."))
     return [("", _("Select a Domain.")), *((domain, domain) for domain in domains)]
 
 
 def application_options(api_key, domain):
     """Return the `(value, label)` options for an app select, leaving out apps that active opportunities already
-    use, or a single message option when there are none to pick."""
+    use."""
+    # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
+    if not is_valid_hq_domain_name(domain):
+        raise OptionsUnavailable(_("This isn't a valid project space name. Select another domain."))
     try:
         applications = get_applications_for_user_by_domain(api_key, domain)
     except CommCareHQAPIException as e:
-        return _hq_error_options(
+        raise _hq_error_unavailable(
             e,
             # The same key has just listed this domain, so a refusal here is about access to the domain's apps.
             denied_message=_(
@@ -100,27 +129,15 @@ def application_options(api_key, domain):
                 "see its applications, or select another domain."
             ),
             failed_message=_("Couldn't load apps from CommCare HQ. Try again."),
-        )
+        ) from e
     if not applications:
-        return [("", _("No apps found in this project space."))]
+        raise OptionsUnavailable(_("No apps found in this project space."))
 
     used_app_ids = _app_ids_used_by_active_opportunities(domain)
     available = [(json.dumps(app), app["name"]) for app in applications if app["id"] not in used_app_ids]
     if not available:
-        return [("", _("All apps in this project space are already used by active opportunities."))]
+        raise OptionsUnavailable(_("All apps in this project space are already used by active opportunities."))
     return [APP_PLACEHOLDER_CHOICE, *available]
-
-
-def _get_api_key(request, hq_server, api_key_id):
-    """Return the user's API key, or None when the ID isn't one of theirs (or isn't a number)."""
-    try:
-        return (
-            HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
-            .select_related("hq_server", "user")
-            .first()
-        )
-    except (TypeError, ValueError):
-        return None
 
 
 def _app_ids_used_by_active_opportunities(domain):
@@ -138,17 +155,11 @@ def _app_ids_used_by_active_opportunities(domain):
     return used_app_ids
 
 
-def _hq_error_options(error, *, denied_message, failed_message):
+def _hq_error_unavailable(error, *, denied_message, failed_message):
+    """The OptionsUnavailable to raise for an HQ error, logged at a level that matches whose problem it is."""
     # A refused key is the user's to fix, so it's only a warning; anything else means HQ is failing us.
     if isinstance(error, CommCareHQAccessDenied):
         logger.warning("CommCare HQ refused a setup select request: %s", error)
-        return [("", denied_message)]
+        return OptionsUnavailable(denied_message)
     logger.error("CommCare HQ request for a setup select failed: %s", error)
-    return [("", failed_message)]
-
-
-def _render_options(options):
-    """Render `(value, label)` pairs as `<option>` tags.
-
-    Always answers 200, because htmx doesn't swap in an error response and the select would keep its old text."""
-    return HttpResponse(render_to_string("commcarehq/select_options.html", {"options": options}))
+    return OptionsUnavailable(failed_message)
