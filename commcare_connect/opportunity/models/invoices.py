@@ -185,10 +185,10 @@ class CompletedWorkInvoice(BaseModel):
         validators=[MinValueValidator(1)],
         help_text=gettext_lazy("Approved units billed on THIS invoice (delta)."),
     )
-    flw_amount_local = models.DecimalField(max_digits=15, decimal_places=2, default=0)
-    flw_amount_usd = models.DecimalField(max_digits=15, decimal_places=2, default=0)
-    org_amount_local = models.DecimalField(max_digits=15, decimal_places=2, default=0)
-    org_amount_usd = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    flw_amount_local = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    flw_amount_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    org_amount_local = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    org_amount_usd = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     exchange_rate = models.ForeignKey(
         ExchangeRate,
         on_delete=models.PROTECT,
