@@ -95,7 +95,7 @@ document.addEventListener('alpine:init', () => {
               @click="$store.confirmModal.close()">{% trans 'Cancel' %}</button>
       <button type="button"
               class="button button-md text-white"
-              :class="$store.confirmModal.confirmBtnRed ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-deep-purple hover:bg-brand-deep-purple/90'"
+              :class="$store.confirmModal.confirmBtnRed ? 'bg-red-600 hover:bg-red-700' : 'primary-dark'"
               @click="$store.confirmModal.confirm()">
         <span x-text="$store.confirmModal.confirmBtnText || '{% trans "Confirm" %}'"></span>
       </button>
