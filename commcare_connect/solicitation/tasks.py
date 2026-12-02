@@ -52,7 +52,11 @@ def send_reviewer_assignment_emails(assignment_ids):
             "assignment": assignment,
             "solicitation": solicitation,
             "reviews_url": build_absolute_uri(
-                None, reverse("solicitation_reviews:list", args=[solicitation.organization.slug])
+                None,
+                reverse(
+                    "solicitation_reviews:applications",
+                    args=[solicitation.organization.slug, solicitation.solicitation_id],
+                ),
             ),
         }
         send_mail_async.delay(
