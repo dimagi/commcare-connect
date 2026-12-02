@@ -14,12 +14,14 @@ permissions: {}
 jobs:
   notify-qa-agent:
     name: Notify QA agent
-    # Fork PRs get no secrets, so the dispatch would only fail.
+    # Fork and Dependabot PRs get no Actions secrets, so the dispatch would only fail.
     # Of the review events, only approvals count.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
       && (github.event_name == 'pull_request' || github.event.review.state == 'approved')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Dispatch qa_agent_from_pr.yaml
