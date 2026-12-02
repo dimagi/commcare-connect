@@ -447,6 +447,7 @@ def test_decrease_budget_validation_error_completed_visits(
     "required_visits, optional_visits, max_decrease",
     [
         pytest.param([4], [8], 6, id="optional_visits_ignored"),
+        pytest.param([6, 4], [], 4, id="busiest_required_unit_counts"),
         pytest.param([], [8], 10, id="no_required_visits"),
     ],
 )
