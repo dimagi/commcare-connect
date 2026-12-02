@@ -7,7 +7,7 @@ The opportunity app is the core domain of Connect. It manages paid programs wher
 - **Opportunity** — A paid program created by an organization. It has a learn app (training), a deliver app (fieldwork), a budget, and a time window.
 - **OpportunityAccess** — Links a user to an opportunity. Tracks their journey: invited → accepted → learning → claimed → delivering → paid.
 - **OpportunityClaim** — Created when a user commits to delivering work. Allocates visit limits per payment unit.
-- **PaymentUnit** — Defines what a user gets paid for and how much. Can be hierarchical (parent/child).
+- **PaymentUnit** — Defines what a user gets paid for. How much comes from its Active Pay Rate (`PaymentUnitRate`). Can be hierarchical (parent/child).
 - **PaymentUnitRate** — Pay rate history of a payment unit, one row per pay rate. Rows are never deleted except with their opportunity. Every unit gets an Initial Pay Rate row when created.
 - **DeliverUnit** — A type of form submission within a delivery app (e.g., "household visit", "follow-up").
 - **Task** — A named task within a learn/deliver app, distinct from a LearnModule.
@@ -83,7 +83,7 @@ Organization
   │     └── DeliverUnit → PaymentUnit
   └── Opportunity (refs learn_app, deliver_app)
         ├── DeliverUnit (its own units of deliver_app)
-        ├── PaymentUnit (amount, limits)
+        ├── PaymentUnit (limits; pay from PaymentUnitRate)
         │     └── PaymentUnit (child, optional)
         ├── OpportunityVerificationFlags (1:1)
         ├── DeliverUnitFlagRules (per DeliverUnit)
