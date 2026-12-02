@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from django.http import Http404
 from django.test import RequestFactory
@@ -6,10 +8,13 @@ from django.utils.timezone import now
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationReviewer
 from commcare_connect.solicitation.services import (
     ApplicationNotReviewable,
+    ReviewAlreadySubmitted,
     pick_up_application,
+    save_review,
 )
 from commcare_connect.solicitation.tests.factories import (
     SolicitationApplicationFactory,
+    SolicitationEvaluationCriterionFactory,
     SolicitationFactory,
     SolicitationReviewerFactory,
 )
@@ -28,6 +33,14 @@ def solicitation(organization):
 
 
 @pytest.fixture
+def criteria(solicitation):
+    return [
+        SolicitationEvaluationCriterionFactory(solicitation=solicitation, weight=60),
+        SolicitationEvaluationCriterionFactory(solicitation=solicitation, weight=40),
+    ]
+
+
+@pytest.fixture
 def reviewer(solicitation, org_user_member):
     SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member)
     return org_user_member
@@ -36,6 +49,18 @@ def reviewer(solicitation, org_user_member):
 @pytest.fixture
 def application(solicitation):
     return SolicitationApplicationFactory(solicitation=solicitation, status=Status.UNDER_REVIEW, submitted_date=now())
+
+
+def _save(application, reviewer, scores, submit=False):
+    return save_review(
+        application=application,
+        reviewer=reviewer,
+        scores=scores,
+        recommendation="",
+        notes="",
+        tags=[],
+        submit=submit,
+    )
 
 
 def test_pick_up_moves_a_submitted_application_under_review_and_emails_once(
@@ -63,6 +88,52 @@ def test_pick_up_refuses_applications_that_are_not_submitted(application, review
     application.refresh_from_db()
     assert application.status == status
     assert not mock_send_mail.delay.called
+
+
+def test_save_review_keeps_one_review_with_its_scores(application, reviewer, criteria):
+    first, second = criteria
+
+    draft = _save(application, reviewer, {first: (8, "Strong"), second: (None, "")})
+    assert draft.submitted_date is None
+    assert draft.overall_score == Decimal("48.00")
+
+    submitted = _save(application, reviewer, {first: (8, "Strong"), second: (5, "")}, submit=True)
+
+    assert submitted.pk == draft.pk
+    assert submitted.submitted_date is not None
+    assert submitted.overall_score == Decimal("68.00")
+    assert {(s.criterion, s.score, s.comment) for s in submitted.criterion_scores.all()} == {
+        (first, 8, "Strong"),
+        (second, 5, ""),
+    }
+
+
+def test_save_review_removes_a_score_that_was_cleared(application, reviewer, criteria):
+    first, second = criteria
+    _save(application, reviewer, {first: (8, ""), second: (5, "")})
+
+    review = _save(application, reviewer, {first: (8, ""), second: (None, "")})
+
+    assert [s.criterion for s in review.criterion_scores.all()] == [first]
+    assert review.overall_score == Decimal("48.00")
+
+
+def test_a_submitted_review_is_locked(application, reviewer, criteria):
+    scores = {criterion: (7, "") for criterion in criteria}
+    _save(application, reviewer, scores, submit=True)
+
+    with pytest.raises(ReviewAlreadySubmitted):
+        _save(application, reviewer, scores)
+
+
+@pytest.mark.parametrize("status", [Status.SUBMITTED, Status.AWARDED, Status.REJECTED, Status.WITHDRAWN])
+def test_reviews_only_change_while_the_application_is_under_review(application, reviewer, criteria, status):
+    SolicitationApplication.objects.filter(pk=application.pk).update(status=status)
+
+    with pytest.raises(ApplicationNotReviewable):
+        _save(application, reviewer, {criterion: (7, "") for criterion in criteria})
+
+    assert not application.reviews.exists()
 
 
 def _review_gate(user, organization, solicitation):
