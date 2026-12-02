@@ -167,15 +167,22 @@ class TestListCalls:
             fetch()
         assert len(str(exc_info.value)) < 1_000
 
-    def test_lists_domains_and_apps(self, httpx_mock, key):
+    def test_lists_domains(self, httpx_mock, key):
         httpx_mock.add_response(json={"objects": [{"domain_name": "dom"}]})
-        httpx_mock.add_response(
-            json={"objects": [{"id": "a1", "name": "App", "versions": [{"is_released": True}]}, {"id": "a2"}]}
-        )
         assert get_domains_for_user(key) == ["dom"]
+
+    def test_lists_apps(self, httpx_mock, key):
+        httpx_mock.add_response(
+            json={
+                "objects": [
+                    {"id": "a1", "name": "App", "versions": [{"is_released": False}, {"is_released": True}]},
+                    {"id": "a2", "versions": [{"is_released": False}]},
+                ]
+            }
+        )
         assert get_applications_for_user_by_domain(key, "dom") == [
-            {"id": "a1", "name": "App"},
-            {"id": "a2", "name": "Unreleased - a2"},
+            {"id": "a1", "name": "App", "is_released": True},
+            {"id": "a2", "name": "a2", "is_released": False},
         ]
 
 

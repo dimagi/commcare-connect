@@ -134,10 +134,21 @@ def application_options(api_key, domain):
         raise OptionsUnavailable(_("No apps found in this project space."))
 
     used_app_ids = _app_ids_used_by_active_opportunities(domain)
-    available = [(json.dumps(app), app["name"]) for app in applications if app["id"] not in used_app_ids]
+    available = [
+        # The form saves the value's name as the app's name, so the "Unreleased" mark goes in the label alone.
+        (json.dumps({"id": app["id"], "name": app["name"]}), _application_label(app))
+        for app in applications
+        if app["id"] not in used_app_ids
+    ]
     if not available:
         raise OptionsUnavailable(_("All apps in this project space are already used by active opportunities."))
     return [APP_PLACEHOLDER_CHOICE, *available]
+
+
+def _application_label(app):
+    if app["is_released"]:
+        return app["name"]
+    return _("Unreleased - {name}").format(name=app["name"])
 
 
 def _app_ids_used_by_active_opportunities(domain):
