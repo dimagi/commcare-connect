@@ -22,20 +22,10 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.AlterField(
-            model_name="paymentinvoice",
-            name="amount_usd",
-            field=models.DecimalField(decimal_places=2, max_digits=15, null=True),
-        ),
-        migrations.AlterField(
             model_name="payment",
             name="amount",
             field=models.DecimalField(
                 decimal_places=2, max_digits=15, validators=[django.core.validators.MinValueValidator(0)]
             ),
-        ),
-        migrations.AlterField(
-            model_name="payment",
-            name="amount_usd",
-            field=models.DecimalField(decimal_places=2, max_digits=15, null=True),
         ),
     ]
