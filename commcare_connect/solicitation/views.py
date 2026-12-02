@@ -544,7 +544,12 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
         return get_validated_page_size(self.request)
 
 
-class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, SingleTableView):
+class PageSizeMixin:
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
+
+
+class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, PageSizeMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
     table_class = MyReviewsTable
     template_name = "solicitation/my_reviews.html"
@@ -555,9 +560,6 @@ class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, SingleTableView):
             .reviewed_by(self.request.user)
             .order_by("application_deadline", "pk")
         )
-
-    def get_paginate_by(self, table_data):
-        return get_validated_page_size(self.request)
 
 
 # Public marketplace ---------------------------------------------------------------------------------------------
