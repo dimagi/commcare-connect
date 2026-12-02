@@ -7,6 +7,7 @@ from waffle import switch_is_active
 from commcare_connect.commcarehq.models import HQServer
 from commcare_connect.flags.switch_names import AUTOMATIC_VISIT_VERIFICATION
 from commcare_connect.opportunity.forms import API_KEY_CANNOT_CREATE_MOBILE_WORKERS
+from commcare_connect.opportunity.learn_less import learn_less_enabled
 from commcare_connect.opportunity.models import (
     CommCareApp,
     Country,
@@ -150,7 +151,8 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
     end_date = serializers.DateField()
     total_budget = serializers.IntegerField(min_value=1)
     is_test = serializers.BooleanField(required=False, default=True)
-    learn_app = LearnAppInputSerializer()
+    # Left out or null, the opportunity has no Learn app. Only programs with the learn-less flag on may do that.
+    learn_app = LearnAppInputSerializer(required=False, allow_null=True)
     deliver_app = CommCareAppInputSerializer()
 
     def validate_organization(self, value):
@@ -166,7 +168,10 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
     def validate(self, data):
         program = self.context["program"]
 
-        if data["learn_app"]["cc_app_id"] == data["deliver_app"]["cc_app_id"]:
+        learn_data = data.get("learn_app")
+        if learn_data is None:
+            self._check_learn_less_allowed(data)
+        elif learn_data["cc_app_id"] == data["deliver_app"]["cc_app_id"]:
             raise serializers.ValidationError(_("Learn app and deliver app must be different."))
 
         start_date = data["start_date"]
@@ -188,6 +193,14 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
 
         return data
 
+    def _check_learn_less_allowed(self, data):
+        """Refuse a request without a Learn app unless the flag is on, with the error it got before the Learn app
+        became optional."""
+        if learn_less_enabled(self.context["request"].user, self.context["program"]):
+            return
+        error = "required" if "learn_app" not in data else "null"
+        raise serializers.ValidationError({"learn_app": [self.fields["learn_app"].error_messages[error]]})
+
     def _resolve_api_key(self, user, hq_server, api_key_string):
         try:
             api_key, __ = HQApiKey.objects.get_or_create(
@@ -199,9 +212,9 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
         except IntegrityError:
             raise serializers.ValidationError({"api_key": _("This API key is already registered to another user.")})
 
-    def _check_mobile_worker_access(self, api_key, domains):
-        """Refuse a key that can't create mobile workers in the domains, as every new worker needs to start
-        learning."""
+    def _check_mobile_worker_access(self, api_key, domains, key_field):
+        """Refuse a key that can't create mobile workers in the domains, as every new worker needs one.
+        `key_field` is the app input the key came from, which the error is reported against."""
         domains = sorted(domains)
         errors = check_api_key_access(api_key, [mobile_workers_path(domain) for domain in domains])
         refused = [
@@ -210,7 +223,7 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
             if isinstance(error, CommCareHQAccessDenied)
         ]
         if refused:
-            raise serializers.ValidationError({"learn_app": {"api_key": refused}})
+            raise serializers.ValidationError({key_field: {"api_key": refused}})
         if any(errors):
             raise serializers.ValidationError(
                 {"non_field_errors": [_("Could not reach CommCare HQ to check the API key.")]}
@@ -242,44 +255,32 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
         user = self.context["request"].user
         program = self.context["program"]
         organization = validated_data["organization"]
-        learn_data = validated_data["learn_app"]
+        learn_data = validated_data.get("learn_app")
         deliver_data = validated_data["deliver_app"]
 
-        learn_api_key = self._resolve_api_key(user, learn_data["hq_server"], learn_data["api_key"])
+        learn_api_key = (
+            self._resolve_api_key(user, learn_data["hq_server"], learn_data["api_key"]) if learn_data else None
+        )
         deliver_api_key = self._resolve_api_key(user, deliver_data["hq_server"], deliver_data["api_key"])
 
-        # The opportunity keeps only the learn key, and creates every worker's mobile worker with it in both domains.
-        self._check_mobile_worker_access(learn_api_key, {learn_data["cc_domain"], deliver_data["cc_domain"]})
-
-        learn_app_name = self._get_hq_app_name(learn_api_key, learn_data["cc_domain"], learn_data["cc_app_id"])
-        deliver_app_name = self._get_hq_app_name(deliver_api_key, deliver_data["cc_domain"], deliver_data["cc_app_id"])
-
-        learn_app, __ = CommCareApp.objects.get_or_create(
-            cc_app_id=learn_data["cc_app_id"],
-            cc_domain=learn_data["cc_domain"],
-            organization=organization,
-            hq_server=learn_data["hq_server"],
-            defaults={
-                "name": learn_app_name,
-                "description": learn_data["description"],
-                "passing_score": learn_data["passing_score"],
-                "created_by": user.email,
-                "modified_by": user.email,
-            },
+        # The opportunity keeps one key and server: the Learn app's, or the Deliver app's when there is no Learn app.
+        # It creates every worker's mobile worker with that key in both domains.
+        key_field, key_data, api_key = (
+            ("learn_app", learn_data, learn_api_key) if learn_data else ("deliver_app", deliver_data, deliver_api_key)
         )
+        domains = {app_data["cc_domain"] for app_data in (learn_data, deliver_data) if app_data}
+        self._check_mobile_worker_access(api_key, domains, key_field)
 
-        deliver_app, __ = CommCareApp.objects.get_or_create(
-            cc_app_id=deliver_data["cc_app_id"],
-            cc_domain=deliver_data["cc_domain"],
-            organization=organization,
-            hq_server=deliver_data["hq_server"],
-            defaults={
-                "name": deliver_app_name,
-                "description": "",
-                "created_by": user.email,
-                "modified_by": user.email,
-            },
-        )
+        learn_app = None
+        if learn_data:
+            learn_app = self._get_or_create_app(
+                organization,
+                learn_data,
+                learn_api_key,
+                description=learn_data["description"],
+                passing_score=learn_data["passing_score"],
+            )
+        deliver_app = self._get_or_create_app(organization, deliver_data, deliver_api_key, description="")
 
         opportunity = Opportunity.objects.create(
             name=validated_data["name"],
@@ -296,14 +297,27 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
             currency=program.currency,
             country=program.country,
             delivery_type=program.delivery_type,
-            api_key=learn_api_key,
-            hq_server=learn_data["hq_server"],
+            api_key=api_key,
+            hq_server=key_data["hq_server"],
             active=False,
             automatic_visit_verification=switch_is_active(AUTOMATIC_VISIT_VERIFICATION),
             created_by=user.email,
             modified_by=user.email,
         )
         return opportunity
+
+    def _get_or_create_app(self, organization, app_data, api_key, **defaults):
+        """The organization's record of the HQ app, created with its HQ name and `defaults` if it has none."""
+        user = self.context["request"].user
+        app_name = self._get_hq_app_name(api_key, app_data["cc_domain"], app_data["cc_app_id"])
+        app, __ = CommCareApp.objects.get_or_create(
+            cc_app_id=app_data["cc_app_id"],
+            cc_domain=app_data["cc_domain"],
+            organization=organization,
+            hq_server=app_data["hq_server"],
+            defaults={"name": app_name, "created_by": user.email, "modified_by": user.email, **defaults},
+        )
+        return app
 
 
 class DeliverUnitResponseSerializer(serializers.ModelSerializer):
@@ -358,6 +372,8 @@ class ProgramOpportunityResponseSerializer(serializers.ModelSerializer):
 
     def get_learn_app(self, obj):
         app = obj.learn_app
+        if app is None:
+            return None
         return {
             "cc_domain": app.cc_domain,
             "cc_app_id": app.cc_app_id,
