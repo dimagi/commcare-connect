@@ -2,12 +2,12 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
-from waffle import switch_is_active
+from waffle import flag_is_active, switch_is_active
 
 from commcare_connect.commcarehq.models import HQServer
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.flags.switch_names import AUTOMATIC_VISIT_VERIFICATION
 from commcare_connect.opportunity.forms import API_KEY_CANNOT_CREATE_MOBILE_WORKERS
-from commcare_connect.opportunity.learn_less import learn_less_enabled
 from commcare_connect.opportunity.models import (
     CommCareApp,
     Country,
@@ -196,7 +196,8 @@ class ProgramOpportunityCreateSerializer(serializers.Serializer):
     def _check_learn_less_allowed(self, data):
         """Refuse a request without a Learn app unless the flag is on, with the error it got before the Learn app
         became optional."""
-        if learn_less_enabled(self.context["request"].user, self.context["program"]):
+        # ProgramAPIView.get_program sets request.program and request.org, so the flag reaches both.
+        if flag_is_active(self.context["request"], LEARN_LESS_OPPORTUNITIES):
             return
         error = "required" if "learn_app" not in data else "null"
         raise serializers.ValidationError({"learn_app": [self.fields["learn_app"].error_messages[error]]})

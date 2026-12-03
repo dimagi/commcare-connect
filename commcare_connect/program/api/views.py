@@ -46,6 +46,9 @@ class ProgramAPIView(APIView):
         program = get_object_or_404(Program, program_id=self.kwargs["program_id"])
         if not user_is_org_admin(self.request.user, program.organization):
             self.permission_denied(self.request)
+        # Like the program page decorators, so flag_is_active reaches the program and its organization.
+        self.request.program = program
+        self.request.org = program.organization
         return program
 
 
