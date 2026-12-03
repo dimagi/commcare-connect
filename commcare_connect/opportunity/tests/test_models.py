@@ -26,6 +26,8 @@ from commcare_connect.opportunity.models import (
     PaymentInvoice,
     PaymentInvoiceStatusEvent,  # added via pghistory
     TaskTypeModeChoices,
+    UserInvite,
+    UserInviteStatus,
     UserVisit,
     VisitValidationStatus,
 )
@@ -46,6 +48,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentUnitFactory,
     PaymentUnitRateFactory,
     TaskTypeFactory,
+    UserInviteFactory,
     UserVisitFactory,
 )
 from commcare_connect.opportunity.utils.invoice import generate_invoice_number
@@ -1338,3 +1341,29 @@ class TestInitialPayRate:
         unit.name = "Renamed"
         unit.save()
         assert unit.pay_rates.count() == 1
+
+
+@pytest.mark.django_db
+def test_accept_invite():
+    access = OpportunityAccessFactory(accepted=False)
+    invite = UserInviteFactory(
+        opportunity=access.opportunity, opportunity_access=access, status=UserInviteStatus.invited
+    )
+
+    access.accept_invite()
+
+    access.refresh_from_db()
+    invite.refresh_from_db()
+    assert access.accepted is True
+    assert invite.status == UserInviteStatus.accepted
+
+
+@pytest.mark.django_db
+def test_accept_invite_without_invite_row():
+    access = OpportunityAccessFactory(accepted=False)
+    assert not UserInvite.objects.filter(opportunity_access=access).exists()
+
+    access.accept_invite()
+
+    access.refresh_from_db()
+    assert access.accepted is True
