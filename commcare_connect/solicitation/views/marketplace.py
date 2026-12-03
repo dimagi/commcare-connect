@@ -1,4 +1,4 @@
-"""The public marketplace: open solicitations, not scoped to an organization."""
+"""The marketplace: open solicitations, shown with the current organization's applications and invitations."""
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Prefetch
@@ -20,8 +20,8 @@ CARD_RELATED = ("organization", "country", "delivery_type")
 
 
 class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
-    """Every solicitation an organization can apply to. Not scoped to an organization and, unlike every other
-    view here, open to visitors who aren't logged in."""
+    """Public solicitations, or on the Invitations tab those the user's current organization was invited to.
+    Unlike every other view here, open to visitors who aren't logged in."""
 
     waffle_switch = SOLICITATIONS
     filterset_class = MarketplaceFilterSet
@@ -33,7 +33,7 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
 
     def get_queryset(self):
         solicitations = (
-            Solicitation.objects.invited_to(self.request.user) if self.invited_tab else Solicitation.objects.public()
+            Solicitation.objects.invited_to(self.request.org) if self.invited_tab else Solicitation.objects.public()
         )
         # Soonest deadline first.
         solicitations = solicitations.select_related(*CARD_RELATED).order_by("application_deadline", "pk")
@@ -45,7 +45,7 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         if self.request.user.is_authenticated:
             tab_counts = {
                 "public": Solicitation.objects.public().count(),
-                "invited": Solicitation.objects.invited_to(self.request.user).count(),
+                "invited": Solicitation.objects.invited_to(self.request.org).count(),
             }
         return super().get_context_data(tab_counts=tab_counts, **kwargs)
 

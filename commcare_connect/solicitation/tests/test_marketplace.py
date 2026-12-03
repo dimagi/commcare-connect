@@ -670,14 +670,17 @@ def test_invited_tab_lists_only_open_solicitations_the_organization_was_invited_
 
 
 @pytest.mark.usefixtures("solicitations_on")
-def test_invited_tab_covers_every_organization_the_user_belongs_to(client, org_user_member, organization):
-    other_organization = OrganizationFactory()
-    MembershipFactory(user=org_user_member, organization=other_organization, role="member")
-    for days, org in [(10, organization), (20, other_organization)]:
-        invite(private(title=f"For {org.name}", application_deadline=in_days(days)), org, invited=True)
+def test_invited_tab_shows_only_the_current_organizations_invitations(client, org_user_member, organization):
+    other = MembershipFactory(user=org_user_member, role="member").organization
+    for org in [organization, other]:
+        invite(private(title=f"For {org.name}"), org, invited=True)
     client.force_login(org_user_member)
 
-    assert invited_titles(client) == [f"For {organization.name}", f"For {other_organization.name}"]
+    for current in [organization, other]:
+        remember(client, current)
+        response = client.get(INVITED_URL)
+        assert [solicitation.title for solicitation in response.context["solicitations"]] == [f"For {current.name}"]
+        assert response.context["tab_counts"]["invited"] == 1
 
 
 @pytest.mark.usefixtures("solicitations_on")
@@ -728,12 +731,13 @@ def test_filter_button_counts_the_filters_applied(client, data, count):
     assert client.get(MARKETPLACE_URL, data).context["filters_applied_count"] == count
 
 
-def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_user_member, organization):
+def test_choices_include_private_solicitations_the_organization_was_invited_to(rf, org_user_member, organization):
     invited, other = DeliveryTypeFactory.create_batch(2)
     invite(private(delivery_type=invited), organization, invited=True)
     invite(private(delivery_type=other), organization, invited=False)
     request = rf.get(MARKETPLACE_URL)
     request.user = org_user_member
+    request.org = organization
 
     form = MarketplaceFilterSet(data={}, queryset=Solicitation.objects.public(), request=request).form
 
