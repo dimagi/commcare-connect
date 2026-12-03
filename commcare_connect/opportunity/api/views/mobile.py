@@ -18,6 +18,7 @@ from commcare_connect.opportunity.api.serializers.mobile import (
     OpportunitySerializer,
     UserLearnProgressSerializer,
 )
+from commcare_connect.opportunity.learn_less import phone_visible
 from commcare_connect.opportunity.models import (
     CompletedWork,
     Opportunity,
@@ -39,9 +40,8 @@ class OpportunityViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         payment_units = PaymentUnit.objects.order_by("pk").prefetch_related("pay_rates")
-        return Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False).prefetch_related(
-            Prefetch("paymentunit_set", queryset=payment_units)
-        )
+        opportunities = Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False)
+        return phone_visible(opportunities).prefetch_related(Prefetch("paymentunit_set", queryset=payment_units))
 
 
 class UserLearnProgressView(RetrieveAPIView):
