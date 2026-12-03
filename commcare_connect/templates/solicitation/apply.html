@@ -151,6 +151,28 @@
           </div>
         </form>
       {% endif %}
+      {% if application.pk and not form %}
+        <section class="flex flex-col gap-3">
+          <h2 class="title">{% translate "Your answers" %}</h2>
+          <ol class="card_bg flex flex-col gap-6">
+            {% for question, answer in application.question_answers %}
+              <li class="flex flex-col gap-1">
+                <span class="hint">{% blocktranslate with number=forloop.counter %}Question {{ number }}{% endblocktranslate %}</span>
+                <span class="title-sm">{{ question.text }}</span>
+                {% if answer.file %}
+                  <p class="card_description">{{ answer.file_name }}</p>
+                {% elif answer.answer is not None and answer.answer != "" %}
+                  <p class="card_description">{{ answer.answer|linebreaksbr }}</p>
+                {% else %}
+                  <p class="hint">{% translate "Not answered" %}</p>
+                {% endif %}
+              </li>
+            {% empty %}
+              <li class="card_description">{% translate "This solicitation asks no questions." %}</li>
+            {% endfor %}
+          </ol>
+        </section>
+      {% endif %}
     </div>
   </div>
 {% endblock content %}

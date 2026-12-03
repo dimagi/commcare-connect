@@ -381,6 +381,38 @@ def test_sent_application_is_shown_after_the_solicitation_closes(applicant, admi
     assert heading not in content
 
 
+@pytest.mark.parametrize("solicitation_status", [Solicitation.Status.ACTIVE, Solicitation.Status.CLOSED])
+def test_sent_application_shows_its_answers(applicant, admin_org, solicitation_status):
+    solicitation = SolicitationFactory(public=True, status=solicitation_status)
+    text = question(solicitation, text="Why you?", display_order=1)
+    upload = question(solicitation, QuestionType.FILE, text="Budget", display_order=2)
+    question(solicitation, text="Anything else?", display_order=3, required=False)
+    application = SolicitationApplicationFactory(
+        solicitation=solicitation,
+        organization=admin_org,
+        status=SolicitationApplication.Status.SUBMITTED,
+        submitted_date=now(),
+    )
+    application.answers.create(question=text, answer="We know the area.")
+    application.answers.create(question=upload, file=SimpleUploadedFile("budget.pdf", b"%PDF"))
+
+    content = applicant.get(apply_url(solicitation, admin_org)).content.decode()
+
+    assert "Your answers" in content
+    assert "We know the area." in content
+    assert "budget" in content
+    assert "Not answered" in content
+    assert content.index("Why you?") < content.index("Budget") < content.index("Anything else?")
+
+
+def test_draft_being_edited_does_not_show_read_only_answers(applicant, solicitation, admin_org):
+    SolicitationApplicationFactory(solicitation=solicitation, organization=admin_org)
+
+    content = applicant.get(apply_url(solicitation, admin_org)).content.decode()
+
+    assert "Your answers" not in content
+
+
 def test_cancelled_solicitation_says_it_was_cancelled(applicant):
     solicitation = SolicitationFactory(public=True, status=Solicitation.Status.CANCELLED)
 

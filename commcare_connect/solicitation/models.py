@@ -1,3 +1,4 @@
+import os
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -305,6 +306,12 @@ class SolicitationApplication(BaseModel):
         """Where the applying organization follows this application: its Apply page, which shows it once sent."""
         return self.solicitation.apply_url(self.organization)
 
+    def question_answers(self):
+        """Each of the solicitation's questions in order, paired with this application's answer or None."""
+        answers = {answer.question_id: answer for answer in self.answers.all()}
+        questions = self.solicitation.questions.order_by("display_order", "pk")
+        return [(question, answers.get(question.pk)) for question in questions]
+
 
 class SolicitationApplicationAnswer(BaseModel):
     """An applicant's response to a single question."""
@@ -316,6 +323,10 @@ class SolicitationApplicationAnswer(BaseModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "question"], name="one_answer_per_question")]
+
+    @property
+    def file_name(self):
+        return os.path.basename(self.file.name) if self.file else ""
 
 
 class SolicitationReviewer(BaseModel):
