@@ -32,7 +32,7 @@ def get_organization_for_request(request, view_kwargs):
         return organization
 
     memberships = request.user.memberships.select_related("organization")
-    session = getattr(request, "session", None)  # API requests authenticated by token may have none
+    session = getattr(request, "session", None)  # Missing only on RequestFactory requests in tests
     remembered_slug = session.get(CURRENT_ORG_SESSION_KEY) if session is not None else None
     if remembered_slug:
         # Looked up among their memberships, since the user may have left it; one query either way.
@@ -43,7 +43,7 @@ def get_organization_for_request(request, view_kwargs):
 
 def remember_organization(request, organization):
     """Makes `organization` the one used on pages whose URL names none, such as the marketplace."""
-    session = getattr(request, "session", None)  # API requests authenticated by token may have none
+    session = getattr(request, "session", None)  # Missing only on RequestFactory requests in tests
     # Only written when it changes, so the session isn't saved on every request. Staff can open organizations
     # they don't belong to; those aren't remembered.
     if session is None or session.get(CURRENT_ORG_SESSION_KEY) == organization.slug:
