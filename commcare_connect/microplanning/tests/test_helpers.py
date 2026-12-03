@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.gis.geos import Polygon
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import formats, timezone, translation
 
 from commcare_connect.microplanning.const import HQ_BULK_CHUNK_SIZE
@@ -63,6 +65,23 @@ class TestExcludeWorkAreas:
             assert wa.excluded_reason == "Flooding"
 
         assert mock_bulk_hq.call_count == 1
+
+    @patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases")
+    def test_locks_the_areas_in_id_order(self, mock_bulk_hq, org_user_admin, opportunity):
+        """Like assignment, so an area can't be excluded while it's being given to a worker."""
+        work_areas = WorkAreaFactory.create_batch(2, opportunity=opportunity, status=WorkAreaStatus.NOT_VISITED)
+
+        with CaptureQueriesContext(connection) as queries:
+            exclude_work_areas_for_opportunity(
+                opportunity=opportunity,
+                work_area_ids=[wa.id for wa in reversed(work_areas)],
+                user=org_user_admin,
+                exclusion_reason="Flooding",
+            )
+
+        lock = next(q["sql"] for q in queries if "FOR UPDATE" in q["sql"])
+        assert '"microplanning_workarea"' in lock
+        assert lock.endswith('ORDER BY "microplanning_workarea"."id" ASC FOR UPDATE')
 
     @patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases")
     def test_mixed_batch_eligible_and_ineligible(self, mock_bulk_hq, org_user_admin, opportunity):

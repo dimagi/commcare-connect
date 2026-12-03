@@ -205,7 +205,10 @@ def exclude_work_areas_for_opportunity(opportunity, work_area_ids, user, exclusi
     skipped = 0
     failed = 0
 
-    work_areas_map = {wa.id: wa for wa in WorkArea.objects.filter(id__in=work_area_ids, opportunity=opportunity)}
+    # Locked like assignment, so an area can't be excluded while it's being given to a worker.
+    work_areas_map = (
+        WorkArea.objects.filter(opportunity=opportunity).select_for_update().order_by("pk").in_bulk(work_area_ids)
+    )
 
     wa_to_wag_id_map = {wa.id: wa.work_area_group_id for wa in work_areas_map.values()}
 
