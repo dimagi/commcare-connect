@@ -25,7 +25,7 @@ def backfill_invoice_bill_to(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('opportunity', '0159_learnmodule_time_estimate_minutes'),
+        ('opportunity', '0160_widen_invoice_amount_digits'),
     ]
 
     operations = [
