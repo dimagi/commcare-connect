@@ -7,7 +7,12 @@ from django.utils.translation import gettext_lazy as _
 from django_tables2 import columns
 
 from commcare_connect.opportunity.tables import STAT_COLUMN_ATTRS
-from commcare_connect.solicitation.models import Solicitation, SolicitationApplicationReview, SolicitationReviewer
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationApplicationReview,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tables import DMYTColumn, IndexColumn, order_empty_last, select_column
 
 
@@ -140,6 +145,12 @@ class SolicitationApplicationTable(tables.Table):
     Expects rows annotated by SolicitationApplicationQuerySet.with_review_summary.
     """
 
+    select = select_column(
+        td_extra={
+            "name": "ids",
+            "disabled": lambda record: record.status != SolicitationApplication.Status.UNDER_REVIEW or None,
+        }
+    )
     # Each sortable column also orders by pk, so rows with equal values stay in the same order across pages.
     solicitation = columns.Column(
         verbose_name=_("Solicitation"), accessor="solicitation__title", order_by=("solicitation__title", "pk")

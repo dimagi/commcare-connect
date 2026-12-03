@@ -39,6 +39,7 @@ from commcare_connect.opportunity.forms.assigned_tasks import (
 from commcare_connect.opportunity.forms.invoices import AutomatedPaymentInvoiceForm
 from commcare_connect.opportunity.models import (
     AssignedTaskStatus,
+    BilledEntity,
     CompletedWorkInvoice,
     CompletedWorkStatus,
     CredentialConfiguration,
@@ -49,9 +50,11 @@ from commcare_connect.opportunity.models import (
     PaymentInvoice,
     PaymentUnit,
     TaskTypeModeChoices,
+    VisitValidationStatus,
 )
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
+    BilledEntityFactory,
     CommCareAppFactory,
     CompletedWorkFactory,
     DeliverUnitFactory,
@@ -63,6 +66,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
+    UserVisitFactory,
 )
 from commcare_connect.opportunity.tests.form_helpers import (
     OpportunityInitFormTestBase,
@@ -141,7 +145,7 @@ class TestOpportunityChangeForm:
             "country": valid_opportunity.country.code,
             "is_test": valid_opportunity.is_test,
             "delivery_type": valid_opportunity.delivery_type.id,
-            "end_date": valid_opportunity.end_date.isoformat(),
+            "end_date": valid_opportunity.end_date,
         }
         assert all(form.initial.get(key) == value for key, value in expected_initial.items())
 
@@ -194,6 +198,88 @@ class TestOpportunityChangeForm:
             assert form.is_valid()
             if "expected_clean" in test_data:
                 assert form.cleaned_data[test_data["field"]] == test_data["expected_clean"]
+
+    @pytest.mark.parametrize(
+        "unit_dates, end, expected_error",
+        [
+            ((None, 40), 30, "before the end date of payment unit"),
+            ((40, None), 30, "before the start date of payment unit"),
+            ((None, 40), 40, None),
+        ],
+    )
+    def test_end_date_covers_payment_units(self, valid_opportunity, base_form_data, unit_dates, end, expected_error):
+        valid_opportunity.start_date = _days_from_today(0)
+        valid_opportunity.end_date = _days_from_today(60)
+        valid_opportunity.save()
+        start_date, end_date = map(_days_from_today, unit_dates)
+        PaymentUnitFactory(opportunity=valid_opportunity, start_date=start_date, end_date=end_date)
+
+        data = {**base_form_data, "end_date": _days_from_today(end).isoformat()}
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        assert form.fields["end_date"].widget.attrs["min"] == str(_days_from_today(40))
+        assert "or later (last payment unit end)" in form.fields["end_date"].help_text
+        assert form.is_valid() is (expected_error is None), form.errors
+        if expected_error:
+            assert expected_error in form.errors["end_date"][0]
+
+    @pytest.mark.parametrize("new_end, expect_error", [(5, True), (10, True), (11, False)])
+    def test_end_date_after_start_date(self, valid_opportunity, base_form_data, new_end, expect_error):
+        # With no payment unit dates to check against, the start date is the only lower bound in the future
+        valid_opportunity.start_date = _days_from_today(10)
+        valid_opportunity.end_date = _days_from_today(60)
+        valid_opportunity.save()
+        data = {**base_form_data, "end_date": _days_from_today(new_end).isoformat(), "users": ""}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        assert form.is_valid() is not expect_error, form.errors
+        if expect_error:
+            assert form.errors["end_date"] == ["End date must be after start date"]
+
+    @pytest.mark.parametrize(
+        "saved_end, new_end, expect_error",
+        [
+            (30, -1, True),
+            (-5, -5, False),  # unchanged: an ended opportunity can still be edited
+            (30, 0, False),
+        ],
+    )
+    def test_end_date_in_past(self, valid_opportunity, base_form_data, saved_end, new_end, expect_error):
+        valid_opportunity.start_date = _days_from_today(-30)
+        valid_opportunity.end_date = _days_from_today(saved_end)
+        valid_opportunity.save()
+        data = {**base_form_data, "end_date": _days_from_today(new_end).isoformat(), "users": ""}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+
+        earliest = min(_days_from_today(0), valid_opportunity.end_date)
+        assert form.fields["end_date"].widget.attrs["min"] == str(earliest)
+        assert form.is_valid() is not expect_error, form.errors
+        if expect_error:
+            assert form.errors["end_date"] == ["End date can't be in the past."]
+
+    @pytest.mark.parametrize(
+        "new_end, expect_error",
+        [
+            (None, True),  # end date unchanged: still ended
+            (-1, True),
+            (30, False),  # extended in the same submission
+        ],
+    )
+    def test_invite_to_ended_opportunity(self, valid_opportunity, base_form_data, new_end, expect_error):
+        valid_opportunity.start_date = _days_from_today(-30)
+        valid_opportunity.end_date = _days_from_today(-1)
+        valid_opportunity.save()
+        end = valid_opportunity.end_date if new_end is None else _days_from_today(new_end)
+        data = {**base_form_data, "end_date": end.isoformat(), "users": "+15555555555"}
+
+        form = OpportunityChangeForm(data=data, instance=valid_opportunity)
+        form.is_valid()
+
+        assert ("users" in form.errors) is expect_error, form.errors
+        if expect_error:
+            assert "This opportunity has ended" in form.errors["users"][0]
 
     @pytest.mark.parametrize(
         "app_scenario",
@@ -741,6 +827,72 @@ class TestAddBudgetNewUsersForm:
 
 @pytest.mark.django_db
 class TestAutomatedPaymentInvoiceForm:
+    def _custom_data(self, **extra):
+        return {
+            "date": "2025-11-06",
+            "usd_currency": False,
+            "amount": 100.0,
+            "description": "Why",
+            "title": "",
+            "date_of_expense": "2025-11-05",
+            **extra,
+        }
+
+    def _form(self, opportunity, invoice_type="custom", data=None, **kwargs):
+        """Bound forms get the default bill_to unless `data` supplies one."""
+        if data is not None:
+            data = {"bill_to": BilledEntity.get_default().pk, **data}
+        return AutomatedPaymentInvoiceForm(
+            opportunity=opportunity, invoice_type=invoice_type, is_opportunity_pm=False, data=data, **kwargs
+        )
+
+    def _billable_work(self, opportunity):
+        """One approved, unbilled delivery approved in October 2025, worth 100 to the worker and 20 to the org."""
+        payment_unit = PaymentUnitFactory(opportunity=opportunity, amount=100, org_amount=20)
+        cw = CompletedWorkFactory(
+            opportunity_access__opportunity=opportunity,
+            payment_unit=payment_unit,
+            status=CompletedWorkStatus.approved,
+            saved_approved_count=1,
+        )
+        cw.status_modified_date = datetime.date(2025, 10, 5)
+        cw.save()
+        return cw
+
+    @pytest.fixture
+    def entities(self, db):
+        return {
+            "default": BilledEntity.objects.get(is_default=True),
+            "other": BilledEntityFactory(name="Dimagi South Africa"),
+            "inactive": BilledEntityFactory(name="Old Entity", is_active=False),
+        }
+
+    def test_bill_to_lists_active_entities_with_default_selected(self, valid_opportunity, entities):
+        field = self._form(valid_opportunity).fields["bill_to"]
+        assert list(field.queryset) == [entities["default"], entities["other"]]
+        assert field.initial == entities["default"]
+
+    @pytest.mark.parametrize("choice", ["default", "other"])
+    def test_saves_chosen_bill_to(self, valid_opportunity, entities, choice):
+        ExchangeRateFactory(rate_date="2020-01-01")
+        form = self._form(valid_opportunity, data=self._custom_data(bill_to=entities[choice].pk))
+        assert form.is_valid(), form.errors
+        assert form.save().bill_to == entities[choice]
+
+    def test_bill_to_is_required(self, valid_opportunity):
+        ExchangeRateFactory(rate_date="2020-01-01")
+        form = self._form(valid_opportunity, data=self._custom_data(bill_to=""))
+        assert not form.is_valid()
+        assert "bill_to" in form.errors
+
+    def test_read_only_shows_invoice_entity_even_if_deactivated(self, valid_opportunity, entities):
+        invoice = PaymentInvoiceFactory(opportunity=valid_opportunity, bill_to=entities["other"])
+        entities["other"].is_active = False
+        entities["other"].save()
+        form = self._form(valid_opportunity, instance=invoice, read_only=True)
+        assert form.fields["bill_to"].initial == f"Dimagi South Africa\n{entities['other'].address}"
+        assert form.fields["bill_to"].widget.attrs["readonly"] == "readonly"
+
     def test_form_initialization(self, valid_opportunity):
         valid_opportunity.start_date = datetime.date(2025, 1, 15)
         valid_opportunity.save()
@@ -787,8 +939,8 @@ class TestAutomatedPaymentInvoiceForm:
         ExchangeRateFactory(rate_date="2020-01-01")
         PaymentInvoiceFactory(opportunity=valid_opportunity, invoice_number="INV-001")
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="custom",
             data={
                 "invoice_number": "INV-001",
@@ -800,7 +952,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "description": "",
                 "title": "",
             },
-            is_opportunity_pm=False,
         )
         assert not form.is_valid()
         assert form.errors["invoice_number"][0] == "Please use a different invoice number"
@@ -808,8 +959,8 @@ class TestAutomatedPaymentInvoiceForm:
     def test_valid_form(self, valid_opportunity):
         ExchangeRateFactory(rate_date="2020-01-01")
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="custom",
             data={
                 "date": "2025-11-06",
@@ -821,7 +972,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "title": "",
                 "date_of_expense": "2025-11-05",
             },
-            is_opportunity_pm=False,
         )
         assert form.is_valid()
         invoice = form.save()
@@ -832,8 +982,8 @@ class TestAutomatedPaymentInvoiceForm:
     def test_non_service_delivery_form(self, mock_bill_invoice, valid_opportunity):
         ExchangeRateFactory(rate_date="2020-01-01")
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="custom",
             data={
                 "invoice_number": "INV-001",
@@ -846,7 +996,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "description": "Monthly consulting services rendered.",
                 "date_of_expense": "2025-11-05",
             },
-            is_opportunity_pm=False,
         )
         assert form.is_valid()
         invoice = form.save()
@@ -868,9 +1017,8 @@ class TestAutomatedPaymentInvoiceForm:
     ):
         rate = ExchangeRateFactory(currency_code=valid_opportunity.currency_code, rate=2.0, rate_date="2025-11-01")
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
-            invoice_type="custom",
+        form = self._form(
+            valid_opportunity,
             data={
                 "date": "2025-11-06",
                 "usd_currency": usd_currency,
@@ -881,7 +1029,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "description": "A mandatory description",
                 "date_of_expense": "2025-11-05",
             },
-            is_opportunity_pm=False,
         )
         with patch.object(ExchangeRate, "latest_exchange_rate", wraps=ExchangeRate.latest_exchange_rate) as lookup:
             assert form.is_valid(), form.errors
@@ -916,19 +1063,10 @@ class TestAutomatedPaymentInvoiceForm:
 
     def test_service_delivery_invoice_snapshots_its_line_items(self, valid_opportunity):
         ExchangeRateFactory(rate_date="2020-01-01")
-        payment_unit = PaymentUnitFactory(opportunity=valid_opportunity, amount=100, org_amount=20)
-        cw = CompletedWorkFactory(
-            opportunity_access__opportunity=valid_opportunity,
-            payment_unit=payment_unit,
-            status=CompletedWorkStatus.approved,
-            saved_approved_count=1,
-            invoiced_approved_count=0,
-        )
-        cw.status_modified_date = datetime.date(2025, 10, 5)
-        cw.save()
+        cw = self._billable_work(valid_opportunity)
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="service_delivery",
             data={
                 "invoice_number": "INV-001",
@@ -942,7 +1080,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "end_date": "2025-10-31",
                 "description": "Monthly consulting services rendered.",
             },
-            is_opportunity_pm=False,
         )
 
         assert form.is_valid()
@@ -980,8 +1117,8 @@ class TestAutomatedPaymentInvoiceForm:
     ):
         ExchangeRateFactory(rate_date=datetime.date(2020, 1, 1))
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="service_delivery",
             data={
                 "invoice_number": "INV-WINDOW",
@@ -991,7 +1128,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "end_date": end_date,
                 "description": "Monthly consulting services rendered.",
             },
-            is_opportunity_pm=False,
         )
 
         assert form.is_valid() is (expected_error is None)
@@ -1011,18 +1147,10 @@ class TestAutomatedPaymentInvoiceForm:
         Saving anyway would hand the NM an invoice for a figure they never reviewed.
         """
         ExchangeRateFactory(rate_date=datetime.date(2020, 1, 1), currency_code="USD", rate=1.0)
-        payment_unit = PaymentUnitFactory(opportunity=valid_opportunity, amount=100, org_amount=20)
-        cw = CompletedWorkFactory(
-            opportunity_access__opportunity=valid_opportunity,
-            payment_unit=payment_unit,
-            status=CompletedWorkStatus.approved,
-            saved_approved_count=1,
-        )
-        cw.status_modified_date = datetime.date(2025, 10, 5)
-        cw.save()
+        self._billable_work(valid_opportunity)
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="service_delivery",
             data={
                 "invoice_number": "INV-001",
@@ -1032,7 +1160,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "end_date": "2025-10-31",
                 "description": "Monthly consulting services rendered.",
             },
-            is_opportunity_pm=False,
         )
 
         assert form.is_valid() is expect_valid
@@ -1049,18 +1176,10 @@ class TestAutomatedPaymentInvoiceForm:
         then be 0 rather than the 120 that was posted, so it never claims money it has no rows for.
         """
         ExchangeRateFactory(rate_date=datetime.date(2020, 1, 1))
-        payment_unit = PaymentUnitFactory(opportunity=valid_opportunity, amount=100, org_amount=20)
-        cw = CompletedWorkFactory(
-            opportunity_access__opportunity=valid_opportunity,
-            payment_unit=payment_unit,
-            status=CompletedWorkStatus.approved,
-            saved_approved_count=1,
-        )
-        cw.status_modified_date = datetime.date(2025, 10, 5)
-        cw.save()
+        self._billable_work(valid_opportunity)
 
-        form = AutomatedPaymentInvoiceForm(
-            opportunity=valid_opportunity,
+        form = self._form(
+            valid_opportunity,
             invoice_type="service_delivery",
             data={
                 "invoice_number": "INV-STALE",
@@ -1072,7 +1191,6 @@ class TestAutomatedPaymentInvoiceForm:
                 "end_date": "2025-10-31",
                 "description": "Monthly consulting services rendered.",
             },
-            is_opportunity_pm=False,
         )
 
         assert form.is_valid()
@@ -1628,6 +1746,10 @@ class TestEditTaskTypeForm:
         assert saved.slug == "original-slug"
 
 
+def _days_from_today(days):
+    return None if days is None else now().date() + datetime.timedelta(days=days)
+
+
 @pytest.mark.django_db
 class TestPaymentUnitFormBudgetValidation:
     """The per-user delivery limit is allocated from a shared budget pool per payment unit.
@@ -1636,25 +1758,6 @@ class TestPaymentUnitFormBudgetValidation:
     below the count of workers who have already claimed, some workers silently receive a
     reduced limit (or none). ``PaymentUnitForm`` must reject such changes.
     """
-
-    def _form(self, opportunity, data, instance=None):
-        deliver_unit = DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=None)
-        return PaymentUnitForm(
-            data={
-                "name": "Bonus",
-                "description": "Bonus payment unit",
-                "max_daily": 10,
-                "amount": 5,
-                "org_amount": 0,
-                "required_deliver_units": [str(deliver_unit.id)],
-                **data,
-            },
-            deliver_units=[deliver_unit],
-            payment_units=[],
-            org_slug=opportunity.organization.slug,
-            opportunity=opportunity,
-            instance=instance,
-        )
 
     @pytest.mark.parametrize(
         "num_existing, total_budget, num_claimants, edit_existing, new_max_total, expect_valid",
@@ -1681,7 +1784,7 @@ class TestPaymentUnitFormBudgetValidation:
         )
 
         instance = units[0] if edit_existing else None
-        form = self._form(opportunity, {"max_total": new_max_total}, instance=instance)
+        form = _payment_unit_form(opportunity, {"max_total": new_max_total}, instance=instance)
 
         assert form.is_valid() == expect_valid
         if not expect_valid:
@@ -1760,6 +1863,168 @@ def test_payment_unit_form_deliver_unit_display_name(opportunity, initial, submi
         deliver_unit.refresh_from_db()
         assert deliver_unit.display_name == expected
         assert deliver_unit.payment_unit is None
+
+
+@pytest.mark.django_db
+class TestPaymentUnitFormDates:
+    @pytest.mark.parametrize("edit", [False, True])
+    @pytest.mark.parametrize(
+        "opp_end, unit_start, unit_end, error_field",
+        [
+            (30, None, None, None),
+            (30, 0, 30, None),
+            (30, -1, None, "start_date"),
+            (30, None, 31, "end_date"),
+            (30, None, -1, "end_date"),  # no start date: it starts with the opportunity, after this end
+            (30, 31, None, "start_date"),  # no end date: it ends with the opportunity, before this start
+            (None, None, 100, None),  # opportunity with no end date
+        ],
+    )
+    def test_dates_within_opportunity(self, opportunity, edit, opp_end, unit_start, unit_end, error_field):
+        opportunity.start_date = _days_from_today(0)
+        opportunity.end_date = _days_from_today(opp_end)
+        opportunity.save()
+        instance = PaymentUnitFactory(opportunity=opportunity) if edit else None
+
+        form = _payment_unit_form(
+            opportunity,
+            {"start_date": _days_from_today(unit_start) or "", "end_date": _days_from_today(unit_end) or ""},
+            instance=instance,
+        )
+
+        assert form.is_valid() is (error_field is None), form.errors
+        if error_field:
+            # Editing a unit's start into the past fails its own rule first, which is all that's shown
+            expected = "in the past" if edit and unit_start == -1 else "opportunity's"
+            assert expected in form.errors[error_field][0]
+
+    def test_unchanged_dates_outside_opportunity_still_save(self, opportunity):
+        opportunity.start_date = _days_from_today(0)
+        opportunity.end_date = _days_from_today(30)
+        opportunity.save()
+        # Made before units had to sit inside their opportunity's dates
+        unit = PaymentUnitFactory(
+            opportunity=opportunity, start_date=_days_from_today(-5), end_date=_days_from_today(40)
+        )
+
+        form = _payment_unit_form(
+            opportunity, {"start_date": unit.start_date, "end_date": unit.end_date}, instance=unit
+        )
+
+        assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+class TestPaymentUnitStartDate:
+    @pytest.fixture
+    def opportunity(self, opportunity):
+        opportunity.start_date = _days_from_today(-10)
+        opportunity.end_date = _days_from_today(60)
+        opportunity.save()
+        return opportunity
+
+    def _unit(self, opportunity, start, visit_status=None):
+        unit = PaymentUnitFactory(opportunity=opportunity, start_date=_days_from_today(start))
+        if visit_status:
+            UserVisitFactory(
+                opportunity=opportunity,
+                deliver_unit=DeliverUnitFactory(payment_unit=unit),
+                status=visit_status,
+                completed_work=None,
+            )
+        return unit
+
+    def _form(self, unit, new_start, **kwargs):
+        start_date = _days_from_today(new_start)
+        return _payment_unit_form(unit.opportunity, {"start_date": start_date or "", **kwargs}, instance=unit)
+
+    def _assert_result(self, form, error):
+        assert form.is_valid() is (error is None), form.errors
+        if error:
+            assert error in form.errors["start_date"][0]
+
+    # The unit starts in 5 days, so any visit it has is trial
+    @pytest.mark.parametrize(
+        "has_visit, new_start, error",
+        [
+            (False, 15, None),
+            (False, 1, None),
+            (False, 0, None),
+            (True, 0, None),  # trial visits never change, so they don't block today
+            (False, -2, "in the past"),
+            (True, 15, None),  # not started: trial visits only
+            (False, None, "can't be cleared"),
+        ],
+    )
+    def test_start_date_change(self, opportunity, has_visit, new_start, error):
+        unit = self._unit(opportunity, 5, VisitValidationStatus.trial if has_visit else None)
+        self._assert_result(self._form(unit, new_start), error)
+
+    @pytest.mark.parametrize("visit_status", [VisitValidationStatus.approved, VisitValidationStatus.over_limit])
+    def test_started_unit_start_date_locked(self, opportunity, visit_status):
+        unit = self._unit(opportunity, -2, visit_status)
+        form = self._form(unit, 8)
+
+        assert form.fields["start_date"].disabled
+        assert "already has visits" in form.fields["start_date"].help_text
+        assert "min" not in form.fields["start_date"].widget.attrs
+        self._assert_result(form, None)
+        assert form.cleaned_data["start_date"] == _days_from_today(-2)
+
+    # The opportunity runs from 10 days ago to 60 days from now
+    @pytest.mark.parametrize(
+        "edit, visit_status, opp_end, expected_start_min",
+        [
+            (False, None, 60, -10),  # a new unit isn't held to today or later
+            (True, None, 60, 0),
+            (True, VisitValidationStatus.trial, 60, 0),
+            (True, None, None, 0),
+        ],
+    )
+    def test_date_limits(self, opportunity, edit, visit_status, opp_end, expected_start_min):
+        opportunity.end_date = _days_from_today(opp_end)
+        opportunity.save()
+        unit = self._unit(opportunity, 5, visit_status) if edit else None
+
+        form = _payment_unit_form(opportunity, {}, instance=unit)
+
+        start_attrs, end_attrs = form.fields["start_date"].widget.attrs, form.fields["end_date"].widget.attrs
+        latest = str(opportunity.end_date) if opp_end else None
+        assert start_attrs["min"] == str(_days_from_today(expected_start_min))
+        assert start_attrs.get("max") == end_attrs.get("max") == latest
+        assert end_attrs["min"] == str(opportunity.start_date)
+        range_text = "Within the opportunity's dates:" if opp_end else "From the opportunity's start date:"
+        assert form.fields["start_date"].help_text.startswith(range_text)
+        assert form.fields["end_date"].help_text.startswith(range_text)
+
+    # A saved date the server would still accept has to stay in range, or the browser won't submit the form
+    @pytest.mark.parametrize(
+        "unit_dates, expected_start_min, expected_end_max",
+        [
+            ((-2, None), -2, 60),  # started, with no payable visits
+            ((-15, 70), -15, 70),  # saved before units had to sit inside their opportunity's dates
+        ],
+    )
+    def test_saved_dates_stay_in_range(self, opportunity, unit_dates, expected_start_min, expected_end_max):
+        start_date, end_date = map(_days_from_today, unit_dates)
+        unit = PaymentUnitFactory(opportunity=opportunity, start_date=start_date, end_date=end_date)
+
+        form = _payment_unit_form(opportunity, {}, instance=unit)
+
+        assert form.fields["start_date"].widget.attrs["min"] == str(_days_from_today(expected_start_min))
+        assert form.fields["end_date"].widget.attrs["max"] == str(_days_from_today(expected_end_max))
+
+    @pytest.mark.parametrize("visit_status", [None, VisitValidationStatus.trial])
+    def test_started_unit_without_payable_visits_can_move(self, opportunity, visit_status):
+        unit = self._unit(opportunity, -2, visit_status)
+        form = self._form(unit, 8)
+
+        assert not form.fields["start_date"].disabled
+        self._assert_result(form, None)
+
+    def test_started_unit_other_fields_save(self, opportunity):
+        unit = self._unit(opportunity, -2, VisitValidationStatus.approved)
+        self._assert_result(self._form(unit, -2, name="Renamed"), None)
 
 
 @pytest.mark.django_db
