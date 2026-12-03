@@ -22,6 +22,8 @@ from commcare_connect.opportunity.models import (
     PaymentInvoice,
     PaymentInvoiceStatusEvent,  # added via pghistory
     TaskTypeModeChoices,
+    UserInvite,
+    UserInviteStatus,
     UserVisit,
     VisitValidationStatus,
 )
@@ -40,6 +42,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
+    UserInviteFactory,
     UserVisitFactory,
 )
 from commcare_connect.opportunity.utils.invoice import generate_invoice_number
@@ -1188,3 +1191,29 @@ def test_payment_unit_has_payable_visits(status, link, has_payable_visits):
             completed_work=CompletedWorkFactory(payment_unit=unit) if removed else None,
         )
     assert unit.has_payable_visits() is has_payable_visits
+
+
+@pytest.mark.django_db
+def test_accept_invite():
+    access = OpportunityAccessFactory(accepted=False)
+    invite = UserInviteFactory(
+        opportunity=access.opportunity, opportunity_access=access, status=UserInviteStatus.invited
+    )
+
+    access.accept_invite()
+
+    access.refresh_from_db()
+    invite.refresh_from_db()
+    assert access.accepted is True
+    assert invite.status == UserInviteStatus.accepted
+
+
+@pytest.mark.django_db
+def test_accept_invite_without_invite_row():
+    access = OpportunityAccessFactory(accepted=False)
+    assert not UserInvite.objects.filter(opportunity_access=access).exists()
+
+    access.accept_invite()
+
+    access.refresh_from_db()
+    assert access.accepted is True
