@@ -3,13 +3,23 @@
 import json
 
 import pytest
+from waffle import flag_is_active
 
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.opportunity.forms import OpportunityChangeForm, OpportunityInitForm
 from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.program.models import ProgramApplicationStatus
 from commcare_connect.program.tests.factories import ProgramApplicationFactory
 from commcare_connect.users.tests.factories import UserFactory
 from commcare_connect.utils.test_utils import make_membership, make_request
+
+
+def learn_less_enabled_on_page(user, program, opportunity=None):
+    """The learn_less_opportunities check the program's opportunity create (no opportunity) or edit page makes."""
+    request = make_request(user, org=program.organization)
+    request.program = program
+    request.opportunity = opportunity
+    return flag_is_active(request, LEARN_LESS_OPPORTUNITIES)
 
 
 def request_for(org, opportunity, role=UserOrganizationMembership.Role.ADMIN):
@@ -96,4 +106,5 @@ class OpportunityInitFormTestBase:
             "user": opportunity.api_key.user,
             "org_slug": opportunity.organization.slug,
             "program": opportunity.program,
+            "learn_less_enabled": learn_less_enabled_on_page(opportunity.api_key.user, opportunity.program),
         }
