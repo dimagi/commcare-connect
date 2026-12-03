@@ -43,7 +43,7 @@
         {# Shown after the deadline too: the confirmation email links here to follow the application. #}
         <div class="card_bg">
           <p class="card_description">
-            {% blocktranslate with name=organization.name date=application.submitted_date|date:"j M Y, H:i" status=application.get_status_display %}{{ name }} submitted its application on {{ date }} UTC. Its status is {{ status }}.{% endblocktranslate %}
+            {% blocktranslate with date=application.submitted_date|date:"j M Y, H:i" %}Submitted on {{ date }} UTC.{% endblocktranslate %}
           </p>
         </div>
       {% elif closed %}

@@ -377,7 +377,7 @@ def test_sent_application_is_shown_after_the_solicitation_closes(applicant, admi
 
     content = applicant.get(apply_url(solicitation, admin_org)).content.decode()
 
-    assert "submitted its application" in content
+    assert "Submitted on" in content
     assert heading not in content
 
 
