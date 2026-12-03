@@ -4,8 +4,6 @@ from unittest.mock import patch
 import pytest
 from rest_framework.test import APIClient
 
-from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
-from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.opportunity.api.serializers.mobile import (
     AssignedTaskSerializer,
     CommCareAppSerializer,
@@ -434,7 +432,6 @@ def test_opportunity_list_endpoint_excludes_archived(
 
 
 @pytest.mark.django_db
-@pytest.mark.usefixtures("clear_flag_cache")
 @pytest.mark.parametrize(
     "headers",
     [
@@ -443,12 +440,11 @@ def test_opportunity_list_endpoint_excludes_archived(
         pytest.param({"HTTP_ACCEPT": "application/json; version=2.0"}, id="v2"),
     ],
 )
-def test_opportunity_list_learn_less_visibility(headers, mobile_user, api_client, opportunity):
-    flagged = OpportunityFactory(learn_app=None)
-    unflagged = OpportunityFactory(learn_app=None)
-    flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None)
-    flag.programs.add(flagged.program)
-    for opp in (opportunity, flagged, unflagged):
+def test_opportunity_list_includes_learn_less(headers, mobile_user, api_client, opportunity):
+    """Learn-less opportunities go to every app version whether or not learn_less_opportunities is on: the flag only
+    decides who can create them."""
+    learn_less = OpportunityFactory(learn_app=None)
+    for opp in (opportunity, learn_less):
         OpportunityAccessFactory(opportunity=opp, user=mobile_user)
     api_client.force_authenticate(mobile_user)
 
@@ -456,10 +452,10 @@ def test_opportunity_list_learn_less_visibility(headers, mobile_user, api_client
 
     assert response.status_code == 200
     data = {opp["id"]: opp for opp in response.data}
-    assert set(data) == {opportunity.id, flagged.id}
-    assert data[flagged.id]["learn_app"] is None
-    assert data[flagged.id]["learn_progress"] is None
-    assert data[flagged.id]["deliver_app"]["cc_app_id"] == flagged.deliver_app.cc_app_id
+    assert set(data) == {opportunity.id, learn_less.id}
+    assert data[learn_less.id]["learn_app"] is None
+    assert data[learn_less.id]["learn_progress"] is None
+    assert data[learn_less.id]["deliver_app"]["cc_app_id"] == learn_less.deliver_app.cc_app_id
     assert data[opportunity.id]["learn_progress"].keys() == {"total_modules", "completed_modules"}
 
 
