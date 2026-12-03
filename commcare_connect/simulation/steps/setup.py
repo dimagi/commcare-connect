@@ -219,9 +219,15 @@ class SetupSteps:
         )
         return opportunity
 
-    def enable_flag(self, name, *, programs=()):
+    def enable_flag(self, name, *, programs=(), checked_on=None):
         """Turn feature flag ``name`` on for ``programs`` on the Toggles & Switches page, as Dimagi staff, keeping
-        whoever already has it."""
+        whoever already has it.
+
+        Toggles & Switches only lists flags that exist, and waffle creates a flag, off, the first time a page checks
+        it. ``checked_on`` is the URL of such a page; the program manager admin opens it first."""
+        if checked_on is not None:
+            with self.step():
+                self.browser(self.pm_admin).get(checked_on)
         flag = _flag(name)
         with self.step():
             current = FlagForm(instance=flag)
@@ -236,8 +242,12 @@ class SetupSteps:
 
 
 def _flag(name):
-    """Flags are created in Django admin only, so the simulation's are get-or-created by name, off for everyone."""
-    flag, _created = Flag.objects.get_or_create(name=name, defaults={"everyone": None})
+    flag = Flag.objects.filter(name=name).first()
+    if flag is None:
+        raise ValueError(
+            f"Flag {name} doesn't exist yet. Pass enable_flag a page that checks it as checked_on, or create it in "
+            "Django admin."
+        )
     return flag
 
 
