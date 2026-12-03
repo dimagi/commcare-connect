@@ -352,13 +352,25 @@ class TestAdminCredentialChanges:
 
         assert events(caplog) == []
 
-    @pytest.mark.parametrize("changed_fields,expected", [(["email"], ["email_changed"]), (["name"], [])])
-    def test_email_change(self, rf, admin_user, user, caplog, changed_fields, expected):
-        request = rf.post("/")
-        request.user = admin_user
-        form = SimpleNamespace(changed_data=changed_fields)
+    @pytest.fixture
+    def save_in_admin(self, rf, admin_user, user):
+        """Saves `user` through the user admin as `admin_user`, with a form that changed the given fields."""
 
-        admin.site._registry[type(user)].save_model(request, user, form, change=True)
+        def save(changed_fields):
+            request = rf.post("/")
+            request.user = admin_user
+            form = SimpleNamespace(changed_data=changed_fields)
+            admin.site._registry[type(user)].save_model(request, user, form, change=True)
 
-        assert [e["event"] for e in events(caplog)] == expected
+        return save
+
+    def test_email_change(self, save_in_admin, user, caplog):
+        save_in_admin(["email"])
+
+        assert events(caplog) == [{"event": "email_changed", "user_id": user.pk, "change": "changed"}]
         assert user.email not in caplog.text
+
+    def test_a_change_to_another_field_logs_nothing(self, save_in_admin, caplog):
+        save_in_admin(["name"])
+
+        assert events(caplog) == []
