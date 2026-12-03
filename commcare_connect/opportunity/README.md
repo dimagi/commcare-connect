@@ -48,7 +48,7 @@ On a learn-less opportunity there is no learning step, so "Start learning" never
 This is the contract the mobile app builds on. There is no new API version: every version gets the same responses (see "Why no new phone API version" in the optional Learn apps design doc, CCCT-2963).
 
 - `GET /api/opportunity/` lists a learn-less opportunity only when the `learn_less_opportunities` flag is on for everyone, the opportunity, its program or its program's organization (`phone_visible` in `learn_less.py`). Flagging a user doesn't count. A listed learn-less opportunity has `learn_app: null` and `learn_progress: null`; every other field is as for any opportunity. Opportunities with a Learn app don't change.
-- `POST /api/opportunity/<id>/claim` returns the same responses as for any opportunity (`201`, `200` when already claimed, `400 OPPORTUNITY_FULL` / `OPPORTUNITY_ENDED`, `400`/`502 FAILED_USER_CREATE`), and on a learn-less opportunity also accepts the invite.
+- `POST /api/opportunity/<id>/claim` returns the same responses as for any opportunity (`201`, `200` when already claimed, `400 OPPORTUNITY_FULL` / `OPPORTUNITY_ENDED`, `400`/`502 FAILED_USER_CREATE`), and on a learn-less opportunity also accepts the invite. Because the claim is the only call that creates a learn-less worker's HQ user, an "already claimed" retry on a learn-less opportunity tries again and can return `FAILED_USER_CREATE` instead of `200`.
 - `POST /users/start_learn_app/` returns `400 {"error_code": "NO_LEARN_APP"}` for a learn-less opportunity, before it creates an HQ user or accepts the invite.
 - `GET /api/opportunity/<id>/learn_progress` returns empty `completed_modules` and `assessments`.
 
