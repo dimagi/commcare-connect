@@ -132,6 +132,25 @@ def test_cards_link_to_the_current_organizations_applications(client, org_user_a
 
 
 @pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "status, label",
+    [
+        (SolicitationApplication.Status.DRAFT, "Continue application"),
+        (SolicitationApplication.Status.SUBMITTED, "View application"),
+    ],
+)
+def test_application_link_says_continue_for_a_draft(client, org_user_admin, organization, status, label):
+    solicitation = listed()
+    application = SolicitationApplicationFactory(solicitation=solicitation, organization=organization, status=status)
+    client.force_login(org_user_admin)
+
+    for url in (MARKETPLACE_URL, detail_url(solicitation)):
+        content = client.get(url).content.decode()
+        link = re.search(rf'href="{re.escape(application.applicant_url)}">(.*?)</a>', content, re.DOTALL)
+        assert link.group(1).strip() == label
+
+
+@pytest.mark.usefixtures("solicitations_on")
 def test_only_admins_see_their_organizations_application(client, org_user_member, organization):
     # Only admins can open the application, so a link would lead members nowhere.
     solicitation = listed()
@@ -438,6 +457,22 @@ def test_apply_is_hidden_until_the_user_switches_to_an_organization_that_has_not
     remember(client, other)
 
     assert apply_href(solicitation, organization=other.slug) in client.get(detail_url(solicitation)).content.decode()
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_detail_ignores_applications_from_the_users_other_organizations(client, org_user_admin, organization):
+    # Like the cards, the detail page is about the organization the user is working in.
+    solicitation = listed()
+    other = MembershipFactory(user=org_user_admin, role="admin").organization
+    draft = SolicitationApplicationFactory(solicitation=solicitation, organization=other)
+    client.force_login(org_user_admin)
+    remember(client, organization)
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert draft.applicant_url not in content
+    assert ">Draft</span>" not in content
+    assert apply_href(solicitation, organization=organization.slug) in content
 
 
 def remember(client, organization):

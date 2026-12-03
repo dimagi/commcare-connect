@@ -57,7 +57,7 @@
       {% if application %}
         {# Raised above the link that covers the card, so it can be clicked on its own. #}
         <a class="relative z-10 button button-sm primary-dark shrink-0"
-           href="{{ application.applicant_url }}">{% translate "View application" %}</a>
+           href="{{ application.applicant_url }}">{% include "solicitation/partials/application_link_label.html" %}</a>
       {% endif %}
     </div>
   </article>
