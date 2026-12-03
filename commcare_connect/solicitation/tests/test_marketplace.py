@@ -692,13 +692,13 @@ def test_tabs_count_open_and_invited_solicitations(client, org_user_member, orga
 
 
 @pytest.mark.usefixtures("solicitations_on")
-def test_logged_out_visitor_gets_only_the_open_tab(client):
+def test_logged_out_visitor_gets_no_tabs(client):
     listed()
 
-    response = client.get(MARKETPLACE_URL)
+    content = client.get(MARKETPLACE_URL).content.decode()
 
-    assert response.context["tab_counts"] == {"public": 1}
-    assert INVITED_URL not in response.content.decode()
+    assert "Open to all" not in content
+    assert INVITED_URL not in content
 
 
 @pytest.mark.usefixtures("solicitations_on")
