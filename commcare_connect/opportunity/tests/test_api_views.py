@@ -67,10 +67,18 @@ def _setup_opportunity_and_access(
     return opportunity, opportunity_access
 
 
-def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
+def _claimable_opportunity(mobile_user: User, **opportunity_kwargs):
+    """An opportunity with budget and time left for `mobile_user` to claim, and their access to it."""
+    return _setup_opportunity_and_access(
+        mobile_user,
+        total_budget=1000,
+        end_date=datetime.date.today() + datetime.timedelta(days=100),
+        **opportunity_kwargs,
     )
+
+
+def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
+    opportunity, opportunity_access = _claimable_opportunity(mobile_user)
     api_client.force_authenticate(mobile_user)
     response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
     assert response.status_code == 201
@@ -79,12 +87,7 @@ def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
 
 
 def _claim_with_invite(mobile_user, api_client, with_invite=True, **opportunity_kwargs):
-    opportunity, access = _setup_opportunity_and_access(
-        mobile_user,
-        total_budget=1000,
-        end_date=datetime.date.today() + datetime.timedelta(days=100),
-        **opportunity_kwargs,
-    )
+    opportunity, access = _claimable_opportunity(mobile_user, **opportunity_kwargs)
     if with_invite:
         UserInviteFactory(opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited)
     api_client.force_authenticate(mobile_user)
@@ -127,9 +130,7 @@ def test_claim_retry_after_hq_failure(learn_less, retries_hq_user, mobile_user: 
     """A learn-less claim is the only place the worker's HQ user is made, so a retry after HQ failed must try
     again rather than answer "already claimed". Learn opportunities keep today's behaviour."""
     kwargs = {"learn_app": None} if learn_less else {}
-    opportunity, _ = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100), **kwargs
-    )
+    opportunity, _ = _claimable_opportunity(mobile_user, **kwargs)
     api_client.force_authenticate(mobile_user)
     url = f"/api/opportunity/{opportunity.id}/claim"
     with patch("commcare_connect.users.helpers.create_hq_user_and_link", return_value=False):
@@ -179,16 +180,11 @@ def test_claim_endpoint_budget_exhausted(opportunity: Opportunity, api_client: A
 
 
 def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    response, opportunity_access = _claim_with_invite(mobile_user, api_client, with_invite=False)
     assert response.status_code == 201
-    claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
-    assert claim.exists()
+    assert OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists()
 
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    response = api_client.post(f"/api/opportunity/{opportunity_access.opportunity_id}/claim")
     assert response.status_code == 200
     assert response.data == "Opportunity is already claimed"
 
@@ -282,9 +278,7 @@ def _assert_full_claim_limits(opportunity: Opportunity, opportunity_access: Oppo
 
 @pytest.mark.django_db
 def test_learn_progress_endpoint(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
+    opportunity, opportunity_access = _claimable_opportunity(mobile_user)
     learn_module = LearnModuleFactory(slug="module_1", app=opportunity.learn_app)
     CompletedModuleFactory(
         module=learn_module, user=mobile_user, opportunity=opportunity, opportunity_access=opportunity_access
