@@ -8,6 +8,7 @@ from commcare_connect.microplanning.tests.factories import WorkAreaFactory, Work
 from commcare_connect.opportunity.filters import TasksFilterSet
 from commcare_connect.opportunity.helpers import (
     api_key_owner_has_left,
+    get_annotated_opportunity_access,
     get_annotated_opportunity_access_deliver_status,
     get_opportunity_delivery_progress,
     get_opportunity_funnel_progress,
@@ -933,3 +934,16 @@ def _opportunity_in_funded_program(**kwargs):
     return OpportunityFactory(
         program=ProgramFactory(funder=OrganizationFactory()), supervising_organization=OrganizationFactory(), **kwargs
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("helper", [get_annotated_opportunity_access, get_worker_learn_table_data])
+def test_helpers_without_learn_app(helper, opportunity):
+    access = OpportunityAccessFactory(opportunity=opportunity, accepted=True)
+    UserInviteFactory(opportunity=opportunity, opportunity_access=access)
+    opportunity.learn_app = None
+    opportunity.save()
+
+    rows = list(helper(opportunity))
+
+    assert len(rows) == 1
