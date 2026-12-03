@@ -40,9 +40,13 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         return self._with_own_application(solicitations)
 
     def get_context_data(self, **kwargs):
-        tab_counts = {"public": Solicitation.objects.public().count()}
+        # Logged-out visitors get no tabs, so nothing to count.
+        tab_counts = None
         if self.request.user.is_authenticated:
-            tab_counts["invited"] = Solicitation.objects.invited_to(self.request.user).count()
+            tab_counts = {
+                "public": Solicitation.objects.public().count(),
+                "invited": Solicitation.objects.invited_to(self.request.user).count(),
+            }
         return super().get_context_data(tab_counts=tab_counts, **kwargs)
 
     def _with_own_application(self, solicitations):
