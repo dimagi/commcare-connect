@@ -50,22 +50,34 @@ def log_security_event(event: str, level: int = logging.WARNING, **fields):
 
     context = request_context.current()
     if context is not None:
-        request = context.request
-        match = request.resolver_match
-        if match is not None:
-            logged["route"] = f"/{match.route}"
-            for kwarg, field in _URL_KWARG_FIELDS.items():
-                if match.kwargs.get(kwarg) is not None:
-                    logged.setdefault(field, _clean(match.kwargs[kwarg]))
-        actor_id = _actor_id(request)
-        if actor_id is not None and actor_id != fields.get("user_id"):
-            logged["actor_id"] = actor_id
-        logged["ip"] = context.ip
-        logged["request_id"] = context.request_id
+        request_fields = _request_fields(context, about_user_id=fields.get("user_id"))
+        # A field the caller gave wins over the same one read from the URL.
+        logged.update({name: value for name, value in request_fields.items() if name not in logged})
         context.security_events += 1
 
     message = " ".join(["security_event", *(f"{name}={value}" for name, value in logged.items())])
     logger.log(level, message, extra={"security_event": logged})
+
+
+def _request_fields(context, about_user_id):
+    """What the request says about an event: its route, what the URL names, who is signed in and from where."""
+    request = context.request
+    found = {}
+    match = request.resolver_match
+    if match is not None:
+        found["route"] = f"/{match.route}"
+        found.update(_url_kwarg_fields(match.kwargs))
+    actor_id = _actor_id(request)
+    if actor_id is not None and actor_id != about_user_id:
+        found["actor_id"] = actor_id
+    found["ip"] = context.ip
+    found["request_id"] = context.request_id
+    return found
+
+
+def _url_kwarg_fields(url_kwargs):
+    named = {field: url_kwargs.get(kwarg) for kwarg, field in _URL_KWARG_FIELDS.items()}
+    return {field: _clean(value) for field, value in named.items() if value is not None}
 
 
 def log_denied_as_not_found():
