@@ -1537,21 +1537,27 @@ class AddBudgetExistingUsersForm(forms.Form):
             )
 
     def _get_completed_visits_map(self, claim_limits_list):
+        """Visits used of each claim limit, as (worker, payment unit) -> visits to the busiest required deliver unit.
+
+        The form receiver applies max_visits to each required deliver unit separately, and not to optional ones.
+        """
         access_ids = {cl.opportunity_claim.opportunity_access.id for cl in claim_limits_list}
         payment_unit_ids = {cl.payment_unit.id for cl in claim_limits_list}
         visits_qs = (
             UserVisit.objects.filter(
                 opportunity_access_id__in=access_ids,
                 deliver_unit__payment_unit_id__in=payment_unit_ids,
+                deliver_unit__optional=False,
             )
             .exclude(status__in=[VisitValidationStatus.over_limit, VisitValidationStatus.trial])
-            .values("opportunity_access_id", "deliver_unit__payment_unit_id")
+            .values("opportunity_access_id", "deliver_unit__payment_unit_id", "deliver_unit_id")
             .annotate(visit_count=Count("id"))
+            .order_by()
         )
-        visit_counts = {
-            (visit["opportunity_access_id"], visit["deliver_unit__payment_unit_id"]): visit["visit_count"]
-            for visit in visits_qs
-        }
+        visit_counts = {}
+        for visit in visits_qs:
+            key = (visit["opportunity_access_id"], visit["deliver_unit__payment_unit_id"])
+            visit_counts[key] = max(visit_counts.get(key, 0), visit["visit_count"])
         return visit_counts
 
     def _get_budget_change(self, number_of_visits):
@@ -1706,6 +1712,8 @@ class PaymentUnitForm(forms.ModelForm):
             "display_name": _("Optional. Shown to workers in the Connect app. If blank, workers see the name."),
             "start_date": "Optional. If not specified opportunity start date applies to form submissions.",
             "end_date": "Optional. If not specified opportunity end date applies to form submissions.",
+            "max_total": _("Required deliver units only."),
+            "max_daily": _("Required deliver units only."),
         }
         widgets = {
             "max_daily": forms.NumberInput(attrs={"min": 1}),

@@ -2,6 +2,7 @@ import datetime
 import importlib
 from copy import deepcopy
 from datetime import timedelta
+from functools import partial
 from http import HTTPStatus
 from unittest.mock import patch
 from uuid import uuid4
@@ -239,6 +240,7 @@ def _create_opp_and_form_json(
     max_visits_per_user=100,
     daily_max_per_user=10,
     end_date=datetime.date.today(),
+    optional=False,
 ):
     payment_unit = PaymentUnitFactory(
         opportunity=opportunity, max_daily=daily_max_per_user, max_total=max_visits_per_user
@@ -246,15 +248,14 @@ def _create_opp_and_form_json(
     access = OpportunityAccessFactory(user=user, opportunity=opportunity, accepted=True)
     claim = OpportunityClaimFactory(end_date=end_date, opportunity_access=access)
     OpportunityClaimLimit.create_claim_limits(opportunity, claim)
+    return get_form_json_for_payment_unit(payment_unit, optional=optional)
 
-    deliver_unit = DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=payment_unit)
-    stub = DeliverUnitStubFactory(id=deliver_unit.slug)
-    form_json = get_form_json(
-        form_block=stub.json,
-        domain=deliver_unit.app.cc_domain,
-        app_id=deliver_unit.app.cc_app_id,
-    )
-    return form_json
+
+def _submit_for_new_entity(api_client, form_json, user, oauth_application):
+    """Submit ``form_json`` for a new beneficiary."""
+    visit_json = deepcopy(form_json)
+    visit_json["form"]["deliver"]["entity_id"] = str(uuid4())
+    make_request(api_client, visit_json, user, oauth_application=oauth_application)
 
 
 @pytest.mark.django_db
@@ -275,17 +276,22 @@ def test_receiver_deliver_form_daily_visits_reached(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "max_visits_per_user, expected_over_limit",
+    "optional, max_visits_per_user, daily_max_per_user, expected_over_limit",
     [
-        pytest.param(100, [False, False, False], id="no_daily_cap"),
-        pytest.param(2, [False, False, True], id="total_limit_still_applies"),
+        pytest.param(False, 100, None, [False, False, False], id="no_daily_cap"),
+        pytest.param(False, 2, None, [False, False, True], id="total_limit_still_applies"),
+        pytest.param(False, 100, 2, [False, False, True], id="daily_limit"),
+        pytest.param(True, 1, None, [False, False, False], id="optional_skips_total_limit"),
+        pytest.param(True, 100, 1, [False, False, False], id="optional_skips_daily_limit"),
     ],
 )
-def test_receiver_deliver_form_without_daily_limit(
+def test_receiver_deliver_form_visit_limits(
     user_with_connectid_link: User,
     api_client: APIClient,
     opportunity: Opportunity,
+    optional,
     max_visits_per_user,
+    daily_max_per_user,
     expected_over_limit,
 ):
     # Budget large enough that the claim limit is the payment unit's max_total
@@ -293,15 +299,20 @@ def test_receiver_deliver_form_without_daily_limit(
     opportunity.save(update_fields=["total_budget"])
     oauth_application = opportunity.hq_server.oauth_application
     form_json = _create_opp_and_form_json(
-        opportunity, user=user_with_connectid_link, max_visits_per_user=max_visits_per_user, daily_max_per_user=None
+        opportunity,
+        user=user_with_connectid_link,
+        max_visits_per_user=max_visits_per_user,
+        daily_max_per_user=daily_max_per_user,
+        optional=optional,
     )
     for _ in range(3):
-        visit_json = deepcopy(form_json)
-        visit_json["form"]["deliver"]["entity_id"] = str(uuid4())
-        make_request(api_client, visit_json, user_with_connectid_link, oauth_application=oauth_application)
+        _submit_for_new_entity(api_client, form_json, user_with_connectid_link, oauth_application)
 
     visits = UserVisit.objects.filter(user=user_with_connectid_link).order_by("id")
     assert [visit.status == VisitValidationStatus.over_limit for visit in visits] == expected_over_limit
+    # Each visit is for a new beneficiary, so each has its own work
+    works = CompletedWork.objects.filter(opportunity_access__user=user_with_connectid_link).order_by("id")
+    assert [work.status == CompletedWorkStatus.over_limit for work in works] == expected_over_limit
 
 
 @pytest.mark.django_db
@@ -356,21 +367,22 @@ def test_receiver_deliver_form_max_visits_reached(
 ):
     oauth_application = opportunity.hq_server.oauth_application
 
-    def submit_form_for_random_entity(form_json):
-        duplicate_json = deepcopy(form_json)
-        duplicate_json["form"]["deliver"]["entity_id"] = str(uuid4())
-        make_request(api_client, duplicate_json, mobile_user_with_connect_link, oauth_application=oauth_application)
-
+    submit = partial(
+        _submit_for_new_entity,
+        api_client,
+        user=mobile_user_with_connect_link,
+        oauth_application=oauth_application,
+    )
     payment_units = opportunity.paymentunit_set.all()
     form_json1 = get_form_json_for_payment_unit(payment_units[0])
     form_json2 = get_form_json_for_payment_unit(payment_units[1])
     before_requests = now()
     for _ in range(2):
-        submit_form_for_random_entity(form_json1)
-        submit_form_for_random_entity(form_json2)
+        submit(form_json1)
+        submit(form_json2)
     assert UserVisit.objects.filter(user=mobile_user_with_connect_link).count() == 4
     # Limit reached
-    submit_form_for_random_entity(form_json2)
+    submit(form_json2)
     user_visits = UserVisit.objects.filter(user=mobile_user_with_connect_link).order_by("id")
     assert user_visits.count() == 5
     # First four are not over-limit
@@ -384,12 +396,17 @@ def test_receiver_deliver_form_max_visits_reached(
 
 
 @pytest.mark.django_db
+# The claim end date applies to optional deliver units too, though the visit counts don't
+@pytest.mark.parametrize("optional", [False, True], ids=["required", "optional"])
 def test_receiver_deliver_form_end_date_reached(
-    user_with_connectid_link: User, api_client: APIClient, opportunity: Opportunity
+    user_with_connectid_link: User, api_client: APIClient, opportunity: Opportunity, optional
 ):
     oauth_application = opportunity.hq_server.oauth_application
     form_json = _create_opp_and_form_json(
-        opportunity, user=user_with_connectid_link, end_date=datetime.date.today() - datetime.timedelta(days=100)
+        opportunity,
+        user=user_with_connectid_link,
+        end_date=datetime.date.today() - datetime.timedelta(days=100),
+        optional=optional,
     )
     assert UserVisit.objects.filter(user=user_with_connectid_link).count() == 0
     assert CompletedWork.objects.count() == 0
@@ -1077,8 +1094,10 @@ def test_receiver_visit_payment_unit_dates(
     assert visit.over_limit_reasons == ([OverLimitReasonChoices.claim_limit_ended] if is_over_limit else [])
 
 
-def get_form_json_for_payment_unit(payment_unit):
-    deliver_unit = DeliverUnitFactory(app=payment_unit.opportunity.deliver_app, payment_unit=payment_unit)
+def get_form_json_for_payment_unit(payment_unit, optional=False):
+    deliver_unit = DeliverUnitFactory(
+        app=payment_unit.opportunity.deliver_app, payment_unit=payment_unit, optional=optional
+    )
     stub = DeliverUnitStubFactory(id=deliver_unit.slug)
     form_json = get_form_json(
         form_block=stub.json,
