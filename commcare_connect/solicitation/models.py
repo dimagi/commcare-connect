@@ -32,10 +32,12 @@ class SolicitationQuerySet(models.QuerySet):
         posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
         return self.filter(Q(public=True) | Q(self._invited(user)) | Q(Exists(posted)))
 
-    def invited_to(self, user):
-        if not user.is_authenticated:
+    def invited_to(self, organization):
+        """Open solicitations ``organization`` was invited to, or none without an organization."""
+        if not organization:
             return self.none()
-        return self.filter(self._invited(user), status=Solicitation.Status.ACTIVE)
+        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization=organization)
+        return self.filter(Exists(invited), status=Solicitation.Status.ACTIVE)
 
     @staticmethod
     def _invited(user):
