@@ -13,7 +13,11 @@ from django.urls import reverse
 
 from commcare_connect.flags.tests.factories import FlagFactory, SwitchFactory
 from commcare_connect.opportunity.models import UserInviteStatus
-from commcare_connect.opportunity.tests.factories import OpportunityAccessFactory, UserInviteFactory
+from commcare_connect.opportunity.tests.factories import (
+    OpportunityAccessFactory,
+    OpportunityFactory,
+    UserInviteFactory,
+)
 from commcare_connect.organization.models import Organization
 from commcare_connect.users.forms import UserAdminChangeForm
 from commcare_connect.users.models import ConnectIDUserLink, User
@@ -252,6 +256,26 @@ class TestStartLearnAppView:
         )
         assert response.status_code == 200
         mock_create.assert_called_once()
+
+    @pytest.mark.parametrize("has_access", [True, False])
+    def test_start_learning_learn_less(self, has_access, user, api_client):
+        opportunity = OpportunityFactory(learn_app=None)
+        if has_access:
+            access = OpportunityAccessFactory(opportunity=opportunity, user=user, accepted=False)
+            invite = UserInviteFactory(
+                opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited
+            )
+
+        response, mock_create = self._post(api_client, user, data={"opportunity": opportunity.id})
+
+        assert (response.status_code, response.json()) == (400, {"error_code": ErrorCodes.NO_LEARN_APP})
+        mock_create.assert_not_called()
+        if has_access:
+            access.refresh_from_db()
+            invite.refresh_from_db()
+            assert access.accepted is False
+            assert access.date_learn_started is None
+            assert invite.status == UserInviteStatus.invited
 
 
 class TestUserToggleView:

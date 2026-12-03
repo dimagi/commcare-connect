@@ -138,8 +138,10 @@ def start_learn_app(request):
         pk_or_pk_list=opportunity_id,
         uuid_field="opportunity_id",
     )
-    app = opportunity.learn_app
-    domain = app.cc_domain
+    if opportunity.learn_app_id is None:
+        # Phone apps that support learn-less opportunities claim them instead; this guards older or buggy callers.
+        return Response({"error_code": ErrorCodes.NO_LEARN_APP}, status=400)
+    domain = opportunity.learn_app.cc_domain
     if error_response := hq_user_error_response(request.user, domain, opportunity):
         return error_response
     try:
