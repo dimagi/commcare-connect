@@ -23,6 +23,8 @@ from commcare_connect.opportunity.models import (
     OpportunityClaimLimit,
     Payment,
     PaymentUnit,
+    UserInvite,
+    UserInviteStatus,
     VisitReviewStatus,
     VisitValidationStatus,
 )
@@ -38,6 +40,7 @@ from commcare_connect.opportunity.tests.factories import (
     OpportunityClaimLimitFactory,
     OpportunityFactory,
     PaymentUnitFactory,
+    UserInviteFactory,
     UserVisitFactory,
 )
 from commcare_connect.opportunity.utils.completed_work import update_status
@@ -47,11 +50,10 @@ from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, Mob
 from commcare_connect.utils.error_codes import ErrorCodes
 
 
-def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0):
-    opportunity = OpportunityFactory(
-        total_budget=total_budget,
-        end_date=end_date,
-    )
+def _setup_opportunity_and_access(
+    mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0, **opportunity_kwargs
+):
+    opportunity = OpportunityFactory(total_budget=total_budget, end_date=end_date, **opportunity_kwargs)
     PaymentUnitFactory(opportunity=opportunity, amount=budget_per_visit, max_total=100, org_amount=org_amount)
     opportunity_access = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user)
     ConnectIdUserLinkFactory(
@@ -72,6 +74,49 @@ def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
     assert response.status_code == 201
     claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
     assert claim.exists()
+
+
+def _claim_with_invite(mobile_user, api_client, with_invite=True, **opportunity_kwargs):
+    opportunity, access = _setup_opportunity_and_access(
+        mobile_user,
+        total_budget=1000,
+        end_date=datetime.date.today() + datetime.timedelta(days=100),
+        **opportunity_kwargs,
+    )
+    if with_invite:
+        UserInviteFactory(opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited)
+    api_client.force_authenticate(mobile_user)
+    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    access.refresh_from_db()
+    return response, access
+
+
+@pytest.mark.django_db
+def test_claim_learn_less_accepts_invite(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client, learn_app=None)
+
+    assert response.status_code == 201
+    assert OpportunityClaim.objects.filter(opportunity_access=access).exists()
+    assert access.accepted is True
+    assert access.date_learn_started is None
+    assert UserInvite.objects.get(opportunity_access=access).status == UserInviteStatus.accepted
+
+
+@pytest.mark.django_db
+def test_claim_learn_less_without_invite_row(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client, with_invite=False, learn_app=None)
+
+    assert response.status_code == 201
+    assert access.accepted is True
+
+
+@pytest.mark.django_db
+def test_claim_with_learn_app_does_not_accept_invite(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client)
+
+    assert response.status_code == 201
+    assert access.accepted is False
+    assert UserInvite.objects.get(opportunity_access=access).status == UserInviteStatus.invited
 
 
 @pytest.mark.django_db

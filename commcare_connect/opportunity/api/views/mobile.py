@@ -116,6 +116,9 @@ class ClaimOpportunityView(APIView):
                 return Response(status=200, data="Opportunity is already claimed")
 
             OpportunityClaimLimit.create_claim_limits(opportunity, claim)
+            if opportunity.learn_app_id is None:
+                # Learn-less opportunities have no "Start learning" step, which is what accepts the invite.
+                opportunity_access.accept_invite()
 
         domain = opportunity.deliver_app.cc_domain
         if error_response := hq_user_error_response(self.request.user, domain, opportunity):
