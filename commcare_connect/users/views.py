@@ -155,11 +155,8 @@ def start_learn_app(request):
             if not access_object.last_active or access_object.last_active < access_object.date_learn_started:
                 access_object.last_active = access_object.date_learn_started
 
-        access_object.accepted = True
         access_object.save()
-        user_invite = UserInvite.objects.get(opportunity_access=access_object)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
+        access_object.accept_invite()
     return Response()
 
 
@@ -214,11 +211,7 @@ class AcceptInviteView(View):
                 )
             )
 
-        o.accepted = True
-        o.save()
-        user_invite = UserInvite.objects.get(opportunity_access=o)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
+        o.accept_invite()
         return HttpResponse(
             _(
                 "Thank you for accepting the invitation. Open your Connect App to "
