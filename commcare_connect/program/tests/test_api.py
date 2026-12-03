@@ -5,6 +5,8 @@ import httpx
 import pytest
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
+from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.opportunity.app_xml import DeliverUnit as DeliverUnitData
 from commcare_connect.opportunity.app_xml import Module
 from commcare_connect.opportunity.forms import API_KEY_CANNOT_CREATE_MOBILE_WORKERS
@@ -572,3 +574,100 @@ class TestManagedOpportunityCreateMobileWorkerCheck:
         assert response.status_code == 400
         assert response.json()[app]["cc_domain"] == ["Enter an HQ project space name."]
         assert hq_answers[1] == []
+
+
+@pytest.mark.django_db
+class TestLearnLessOpportunityCreate:
+    @pytest.fixture
+    def learn_less_flag(self, clear_flag_cache, program):
+        flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None)
+        flag.programs.add(program)
+        return flag
+
+    @pytest.fixture
+    def deliver_server(self, db):
+        return HQServerFactory()
+
+    @pytest.fixture
+    def post_without_learn_app(
+        self,
+        mock_hq_apps,
+        api_client,
+        program_manager_org_user_admin,
+        program,
+        organization,
+        accepted_application,
+        hq_server,
+        hq_api_key,
+        deliver_server,
+    ):
+        """Post the standard payload with its Learn app left out ("missing") or null, and a Deliver app on its own
+        HQ server and key."""
+
+        def post(learn_app="missing"):
+            payload = _opportunity_payload(organization, hq_server, hq_api_key)
+            payload["deliver_app"].update(hq_server_url=deliver_server.url, api_key="deliver-key")
+            if learn_app == "missing":
+                del payload["learn_app"]
+            else:
+                payload["learn_app"] = learn_app
+            api_client.force_authenticate(program_manager_org_user_admin)
+            return api_client.post(f"/api/programs/{program.program_id}/opportunities/", payload, format="json")
+
+        return post
+
+    @pytest.mark.parametrize(
+        "learn_app, error",
+        [("missing", "This field is required."), (None, "This field may not be null.")],
+    )
+    def test_refused_when_flag_is_off(self, post_without_learn_app, program, clear_flag_cache, learn_app, error):
+        response = post_without_learn_app(learn_app)
+
+        assert (response.status_code, response.json()) == (400, {"learn_app": [error]})
+        assert not Opportunity.objects.filter(program=program).exists()
+
+    @pytest.mark.parametrize("learn_app", ["missing", None])
+    @patch("commcare_connect.program.api.views.send_opportunity_created_email")
+    @patch("commcare_connect.opportunity.tasks.get_connect_blocks_for_app")
+    @patch("commcare_connect.opportunity.tasks.get_deliver_units_for_app")
+    def test_creates_learn_less_opportunity_when_flag_is_on(
+        self,
+        mock_deliver_units,
+        mock_learn_modules,
+        mock_send_email,
+        post_without_learn_app,
+        learn_less_flag,
+        deliver_server,
+        learn_app,
+    ):
+        mock_deliver_units.return_value = [DeliverUnitData(id="du-1", name="Deliver Unit 1")]
+
+        response = post_without_learn_app(learn_app)
+
+        assert response.status_code == 201
+        assert response.data["learn_app"] is None
+        assert len(response.data["deliver_app"]["deliver_units"]) == 1
+        mock_learn_modules.assert_not_called()
+        opp = Opportunity.objects.get(opportunity_id=response.data["opportunity_id"])
+        assert opp.learn_app is None
+        assert opp.deliver_app.name == "Test Deliver App"
+        # With no Learn app, the opportunity keeps the Deliver app's key and server.
+        assert opp.api_key.api_key == "deliver-key"
+        assert opp.hq_server == deliver_server
+
+    def test_checks_the_deliver_key_for_mobile_workers(self, post_without_learn_app, learn_less_flag, monkeypatch):
+        checked = []
+
+        def refuse(api_key, paths):
+            checked.extend((api_key.api_key, path) for path in paths)
+            return [CommCareHQAccessDenied("403") for _path in paths]
+
+        monkeypatch.setattr("commcare_connect.program.api.serializers.check_api_key_access", refuse)
+
+        response = post_without_learn_app()
+
+        assert response.status_code == 400
+        assert response.json() == {
+            "deliver_app": {"api_key": [API_KEY_CANNOT_CREATE_MOBILE_WORKERS.format(domain="test-domain")]}
+        }
+        assert checked == [("deliver-key", "/a/test-domain/api/v0.5/user/?limit=1")]

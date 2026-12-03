@@ -6,6 +6,7 @@ from django.apps import apps as django_apps
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
@@ -239,3 +240,10 @@ def hq_grants_app_access(monkeypatch):
     and the managed opportunity API that aren't about the key check."""
     for module in ("commcare_connect.opportunity.forms", "commcare_connect.program.api.serializers"):
         monkeypatch.setattr(f"{module}.check_api_key_access", lambda api_key, paths: [None for _path in paths])
+
+
+@pytest.fixture
+def clear_flag_cache():
+    # Waffle caches flags in Redis and invalidates on commit, which never happens in a test, so a flag from an
+    # earlier test can be served from the cache.
+    cache.clear()
