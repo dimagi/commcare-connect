@@ -46,6 +46,7 @@ class TestInvoicedLineItems:
         assert by_name[payment_unit.name].total_pay.local == Decimal("240")
         assert by_name[payment_unit.name].total_pay.usd == Decimal("240")
         assert by_name[payment_unit.name].month == JAN
+        assert by_name[payment_unit.name].payment_unit_id == payment_unit.payment_unit_id
         assert by_name[payment_unit.name].exchange_rate == Decimal("1")
         assert by_name[other_unit.name].flw_pay.local == Decimal("50")
         assert by_name[other_unit.name].org_pay.local == Decimal("0")
