@@ -1,0 +1,39 @@
+name: QA agent
+
+# Tells the QA repo (dimagi/dimagi-qa-ccc) about PR milestones so its agent can
+# write or update tests for the change. The QA side skips drafts, Dependabot,
+# `no-qa` and docs-only PRs, so this workflow doesn't filter on those.
+on:
+  pull_request:
+    types: [opened, ready_for_review, closed]
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  notify-qa-agent:
+    name: Notify QA agent
+    # Fork and Dependabot PRs get no Actions secrets, so the dispatch would only fail.
+    # Of the review events, only approvals count.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && (github.event_name == 'pull_request' || github.event.review.state == 'approved')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Dispatch qa_agent_from_pr.yaml
+        env:
+          GH_TOKEN: ${{ secrets.QA_SUITE_DISPATCH_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}.${{ github.event.action }}
+        run: |
+          gh workflow run qa_agent_from_pr.yaml \
+            --repo dimagi/dimagi-qa-ccc \
+            --ref main \
+            -f pr_number="$PR_NUMBER" \
+            -f head_sha="$HEAD_SHA" \
+            -f event="$EVENT"
