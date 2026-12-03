@@ -138,8 +138,10 @@ def start_learn_app(request):
         pk_or_pk_list=opportunity_id,
         uuid_field="opportunity_id",
     )
-    app = opportunity.learn_app
-    domain = app.cc_domain
+    if opportunity.learn_app_id is None:
+        # Phone apps that support learn-less opportunities claim them instead; this guards older or buggy callers.
+        return Response({"error_code": ErrorCodes.NO_LEARN_APP}, status=400)
+    domain = opportunity.learn_app.cc_domain
     if error_response := hq_user_error_response(request.user, domain, opportunity):
         return error_response
     try:
@@ -153,11 +155,8 @@ def start_learn_app(request):
             if not access_object.last_active or access_object.last_active < access_object.date_learn_started:
                 access_object.last_active = access_object.date_learn_started
 
-        access_object.accepted = True
         access_object.save()
-        user_invite = UserInvite.objects.get(opportunity_access=access_object)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
+        access_object.accept_invite()
     return Response()
 
 
@@ -212,11 +211,7 @@ class AcceptInviteView(View):
                 )
             )
 
-        o.accepted = True
-        o.save()
-        user_invite = UserInvite.objects.get(opportunity_access=o)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
+        o.accept_invite()
         return HttpResponse(
             _(
                 "Thank you for accepting the invitation. Open your Connect App to "

@@ -60,14 +60,17 @@ def build(sim, *, small):
 
 def _learn_less_opportunities(sim, program, nm_org):
     """Pilot the learn_less_opportunities flag on the program and set up two opportunities without a Learn app.
-    Workers invited to the second one lock its Learn app choice on the edit page."""
+    Workers invited to the second one lock its Learn app choice on the edit page; one of them has claimed it, which
+    accepted their invite without a learning step."""
     with sim.at(_common.days_ago(_common.OPPORTUNITY_DAYS_AGO)):
         create_page = reverse("program:opportunity_init", args=(program.organization.slug, program.program_id))
         sim.enable_flag(LEARN_LESS_OPPORTUNITIES, programs=[program], checked_on=create_page)
     learn_less = _common.opportunity(sim, program, nm_org, "Learn-less Opportunity", uses_learn_app=False)
     locked = _common.opportunity(sim, program, nm_org, "Learn-less Opportunity with Workers", uses_learn_app=False)
     with sim.at(_common.days_ago(_common.INVITE_DAYS_AGO)):
-        sim.invite(locked, 2)
+        workers = sim.invite(locked, 2)
+    with sim.at(_common.days_ago(_common.CLAIM_DAYS_AGO)):
+        sim.claim(locked, workers[:1])
     _common.link_page(sim, locked, "workers", "opportunity:worker_list")
     for opportunity in (learn_less, locked):
         sim.link(

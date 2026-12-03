@@ -1,4 +1,5 @@
 import datetime
+from unittest.mock import patch
 
 import pytest
 from rest_framework.test import APIClient
@@ -21,6 +22,8 @@ from commcare_connect.opportunity.models import (
     OpportunityClaimLimit,
     Payment,
     PaymentUnit,
+    UserInvite,
+    UserInviteStatus,
     VisitReviewStatus,
     VisitValidationStatus,
 )
@@ -36,6 +39,7 @@ from commcare_connect.opportunity.tests.factories import (
     OpportunityClaimLimitFactory,
     OpportunityFactory,
     PaymentUnitFactory,
+    UserInviteFactory,
     UserVisitFactory,
 )
 from commcare_connect.opportunity.utils.completed_work import update_status
@@ -45,11 +49,10 @@ from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, Mob
 from commcare_connect.utils.error_codes import ErrorCodes
 
 
-def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0):
-    opportunity = OpportunityFactory(
-        total_budget=total_budget,
-        end_date=end_date,
-    )
+def _setup_opportunity_and_access(
+    mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0, **opportunity_kwargs
+):
+    opportunity = OpportunityFactory(total_budget=total_budget, end_date=end_date, **opportunity_kwargs)
     PaymentUnitFactory(opportunity=opportunity, amount=budget_per_visit, max_total=100, org_amount=org_amount)
     opportunity_access = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user)
     ConnectIdUserLinkFactory(
@@ -61,15 +64,80 @@ def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, bud
     return opportunity, opportunity_access
 
 
-def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
+def _claimable_opportunity(mobile_user: User, **opportunity_kwargs):
+    """An opportunity with budget and time left for `mobile_user` to claim, and their access to it."""
+    return _setup_opportunity_and_access(
+        mobile_user,
+        total_budget=1000,
+        end_date=datetime.date.today() + datetime.timedelta(days=100),
+        **opportunity_kwargs,
     )
+
+
+def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
+    opportunity, opportunity_access = _claimable_opportunity(mobile_user)
     api_client.force_authenticate(mobile_user)
     response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
     assert response.status_code == 201
     claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
     assert claim.exists()
+
+
+def _claim_with_invite(mobile_user, api_client, with_invite=True, **opportunity_kwargs):
+    opportunity, access = _claimable_opportunity(mobile_user, **opportunity_kwargs)
+    if with_invite:
+        UserInviteFactory(opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited)
+    api_client.force_authenticate(mobile_user)
+    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    access.refresh_from_db()
+    return response, access
+
+
+@pytest.mark.django_db
+def test_claim_learn_less_accepts_invite(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client, learn_app=None)
+
+    assert response.status_code == 201
+    assert OpportunityClaim.objects.filter(opportunity_access=access).exists()
+    assert access.accepted is True
+    assert access.date_learn_started is None
+    assert UserInvite.objects.get(opportunity_access=access).status == UserInviteStatus.accepted
+
+
+@pytest.mark.django_db
+def test_claim_learn_less_without_invite_row(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client, with_invite=False, learn_app=None)
+
+    assert response.status_code == 201
+    assert access.accepted is True
+
+
+@pytest.mark.django_db
+def test_claim_with_learn_app_does_not_accept_invite(mobile_user: User, api_client: APIClient):
+    response, access = _claim_with_invite(mobile_user, api_client)
+
+    assert response.status_code == 201
+    assert access.accepted is False
+    assert UserInvite.objects.get(opportunity_access=access).status == UserInviteStatus.invited
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("learn_less, retries_hq_user", [(True, True), (False, False)])
+def test_claim_retry_after_hq_failure(learn_less, retries_hq_user, mobile_user: User, api_client: APIClient):
+    """A learn-less claim is the only place the worker's HQ user is made, so a retry after HQ failed must try
+    again rather than answer "already claimed". Learn opportunities keep today's behaviour."""
+    kwargs = {"learn_app": None} if learn_less else {}
+    opportunity, _ = _claimable_opportunity(mobile_user, **kwargs)
+    api_client.force_authenticate(mobile_user)
+    url = f"/api/opportunity/{opportunity.id}/claim"
+    with patch("commcare_connect.users.helpers.create_hq_user_and_link", return_value=False):
+        assert api_client.post(url).status_code == 400
+
+    with patch("commcare_connect.users.helpers.create_hq_user_and_link", return_value=True) as mock_create:
+        response = api_client.post(url)
+
+    assert response.status_code == 200
+    assert mock_create.called is retries_hq_user
 
 
 @pytest.mark.django_db
@@ -109,16 +177,11 @@ def test_claim_endpoint_budget_exhausted(opportunity: Opportunity, api_client: A
 
 
 def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    response, opportunity_access = _claim_with_invite(mobile_user, api_client, with_invite=False)
     assert response.status_code == 201
-    claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
-    assert claim.exists()
+    assert OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists()
 
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+    response = api_client.post(f"/api/opportunity/{opportunity_access.opportunity_id}/claim")
     assert response.status_code == 200
     assert response.data == "Opportunity is already claimed"
 
@@ -212,9 +275,7 @@ def _assert_full_claim_limits(opportunity: Opportunity, opportunity_access: Oppo
 
 @pytest.mark.django_db
 def test_learn_progress_endpoint(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
+    opportunity, opportunity_access = _claimable_opportunity(mobile_user)
     learn_module = LearnModuleFactory(slug="module_1", app=opportunity.learn_app)
     CompletedModuleFactory(
         module=learn_module, user=mobile_user, opportunity=opportunity, opportunity_access=opportunity_access
@@ -359,6 +420,34 @@ def test_opportunity_list_endpoint_excludes_archived(
     response = api_client.get("/api/opportunity/")
     assert response.status_code == 200
     assert len(response.data) == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({}, id="default_version"),
+        pytest.param({"HTTP_ACCEPT": "application/json; version=1.0"}, id="v1"),
+        pytest.param({"HTTP_ACCEPT": "application/json; version=2.0"}, id="v2"),
+    ],
+)
+def test_opportunity_list_includes_learn_less(headers, mobile_user, api_client, opportunity):
+    """Learn-less opportunities go to every app version whether or not learn_less_opportunities is on: the flag only
+    decides who can create them."""
+    learn_less = OpportunityFactory(learn_app=None)
+    for opp in (opportunity, learn_less):
+        OpportunityAccessFactory(opportunity=opp, user=mobile_user)
+    api_client.force_authenticate(mobile_user)
+
+    response = api_client.get("/api/opportunity/", **headers)
+
+    assert response.status_code == 200
+    data = {opp["id"]: opp for opp in response.data}
+    assert set(data) == {opportunity.id, learn_less.id}
+    assert data[learn_less.id]["learn_app"] is None
+    assert data[learn_less.id]["learn_progress"] is None
+    assert data[learn_less.id]["deliver_app"]["cc_app_id"] == learn_less.deliver_app.cc_app_id
+    assert data[opportunity.id]["learn_progress"].keys() == {"total_modules", "completed_modules"}
 
 
 def test_delivery_progress_endpoint(
