@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     these columns are indexed, but each ALTER still takes a brief ACCESS EXCLUSIVE lock on its table."""
 
     dependencies = [
-        ("opportunity", "0160_billed_entities"),
+        ("opportunity", "0159_learnmodule_time_estimate_minutes"),
     ]
 
     operations = [
