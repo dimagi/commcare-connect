@@ -850,9 +850,7 @@ class TestOpportunityInitUpdateForm:
         self._make_learn_less(opportunity)
         OpportunityAccessFactory(opportunity=opportunity)
         form_data = {
-            key: value
-            for key, value in self._learn_less_data(opportunity).items()
-            if key not in ("hq_server", "api_key", "deliver_app_domain", "deliver_app")
+            key: value for key, value in self._locked_fields_data(opportunity).items() if key not in LEARN_APP_FIELDS
         }
 
         form = self._get_form(opportunity=opportunity, data=form_data)
@@ -868,14 +866,15 @@ class TestOpportunityInitUpdateForm:
     def test_locked_hint_for_learn_less_skips_learn_fields(self, opportunity, learn_less_flag):
         self._make_learn_less(opportunity)
         OpportunityAccessFactory(opportunity=opportunity)
-        hint = self._get_form(opportunity=opportunity, data=None)._app_hint_text()
-        assert "whether the opportunity uses a Learn app" in hint
-        assert "passing score" not in hint
+        html = render_crispy_form(self._get_form(opportunity=opportunity, data=None))
+        assert OpportunityInitUpdateForm.locked_learn_toggle_hint_text in html
+        assert OpportunityInitUpdateForm.editable_learn_details_hint_text.strip() not in html
 
     def test_hint_mentions_learn_choice_when_locked(self, opportunity, learn_less_flag):
         OpportunityAccessFactory(opportunity=opportunity)
-        form = self._get_form(opportunity=opportunity, data=None)
-        assert "whether the opportunity uses a Learn app" in form._app_hint_text()
+        html = render_crispy_form(self._get_form(opportunity=opportunity, data=None))
+        assert OpportunityInitUpdateForm.locked_learn_toggle_hint_text in html
+        assert OpportunityInitUpdateForm.editable_learn_details_hint_text.strip() in html
 
 
 @pytest.mark.django_db
