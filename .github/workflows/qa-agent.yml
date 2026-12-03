@@ -1,13 +1,13 @@
 name: QA agent
 
 # Tells the QA repo (dimagi/dimagi-qa-ccc) about PR milestones so its agent can
-# write or update tests for the change. The QA side skips drafts, Dependabot,
-# `no-qa` and docs-only PRs, so this workflow doesn't filter on those.
+# write or update tests for the change. The QA side skips Dependabot, `no-qa` and
+# docs-only PRs, so this workflow doesn't filter on those.
 # GitHub has no `merged` event: a merge arrives as `closed` with `merged` set, so
 # the dispatch sends `pull_request.merged` for those and `pull_request.closed` otherwise.
 on:
   pull_request:
-    types: [opened, ready_for_review, closed]
+    types: [opened, reopened, ready_for_review, closed]
 
 permissions: {}
 
@@ -18,6 +18,7 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login != 'dependabot[bot]'
+      && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
