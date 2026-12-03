@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 from django import forms
@@ -49,6 +49,11 @@ from commcare_connect.microplanning.tests.factories import (
     WorkAreaFactory,
     WorkAreaGroupFactory,
     WorkAreaInaccessibilityRequestFactory,
+)
+from commcare_connect.microplanning.tests.utils import (
+    build_blocked_scenario,
+    build_reassignment_scenario,
+    patch_pushes,
 )
 from commcare_connect.microplanning.views import (
     MAX_EXCLUDE_WORK_AREAS,
@@ -1633,88 +1638,6 @@ class TestDownloadWorkAreas(BaseMicroplanningFlagTest):
 
 
 @pytest.mark.django_db
-class TestSaveAssignmentNotification(BaseMicroplanningFlagTest):
-    @pytest.fixture(autouse=True)
-    def setup_microplanning_flag(self, pm_opportunity, request):
-        flag, _ = Flag.objects.get_or_create(name=MICROPLANNING)
-        flag.opportunities.add(pm_opportunity)
-        flag.flush()
-
-    def _url(self, program_manager_org, pm_opportunity):
-        return reverse(
-            "microplanning:save_assignment",
-            kwargs={"org_slug": program_manager_org.slug, "opp_id": pm_opportunity.opportunity_id},
-        )
-
-    @patch("commcare_connect.microplanning.services.bulk_create_or_update_cases_by_work_areas")
-    def test_schedules_one_notification_per_assignee(
-        self,
-        mock_hq_sync,
-        client,
-        program_manager_org,
-        program_manager_org_user_admin,
-        pm_opportunity,
-        django_capture_on_commit_callbacks,
-    ):
-        access_a = OpportunityAccessFactory(opportunity=pm_opportunity)
-        access_b = OpportunityAccessFactory(opportunity=pm_opportunity)
-        wa1 = WorkAreaFactory(opportunity=pm_opportunity)
-        wa2 = WorkAreaFactory(opportunity=pm_opportunity)
-        wa3 = WorkAreaFactory(opportunity=pm_opportunity)
-        wa4 = WorkAreaFactory(opportunity=pm_opportunity)
-        client.force_login(program_manager_org_user_admin)
-
-        payload = {
-            "assignments": [
-                {"assignee_id": access_a.pk, "work_area_ids": [wa1.id, wa2.id]},
-                {"assignee_id": access_a.pk, "work_area_ids": [wa3.id]},
-                {"assignee_id": access_b.pk, "work_area_ids": [wa4.id]},
-            ]
-        }
-        with (
-            mock.patch(
-                "commcare_connect.microplanning.views.send_work_area_assignment_notification.delay"
-            ) as delay_patch,
-            django_capture_on_commit_callbacks(execute=True),
-        ):
-            response = client.post(
-                self._url(program_manager_org, pm_opportunity),
-                data=json.dumps(payload),
-                content_type="application/json",
-            )
-
-        assert response.status_code == 200
-        called_ids = sorted(call.args[0] for call in delay_patch.call_args_list)
-        assert called_ids == sorted([access_a.pk, access_b.pk])
-
-    def test_ignores_assignees_from_other_opportunity(
-        self,
-        client,
-        program_manager_org,
-        program_manager_org_user_admin,
-        pm_opportunity,
-        django_capture_on_commit_callbacks,
-    ):
-        other_access = OpportunityAccessFactory(opportunity=OpportunityFactory())
-        client.force_login(program_manager_org_user_admin)
-
-        with (
-            mock.patch(
-                "commcare_connect.microplanning.views.send_work_area_assignment_notification.delay"
-            ) as delay_patch,
-            django_capture_on_commit_callbacks(execute=True),
-        ):
-            response = client.post(
-                self._url(program_manager_org, pm_opportunity),
-                data=json.dumps({"assignments": [{"assignee_id": other_access.pk, "work_area_ids": [1]}]}),
-                content_type="application/json",
-            )
-
-        assert response.status_code == 400
-        delay_patch.assert_not_called()
-
-
-@pytest.mark.django_db
 class TestReviewInaccessibilityPanel(BaseMicroplanningFlagTest):
     def get_url(self, org_slug, opp_id, work_area_id):
         return reverse(
@@ -2321,6 +2244,91 @@ class TestSaveAssignment:
         client.force_login(program_manager_org_user_admin)
         response = self._post(client, program_manager_org.slug, pm_opportunity.opportunity_id, payload)
         assert response.status_code == expected_status
+
+    @pytest.fixture
+    def mock_hq_sync(self):
+        with patch("commcare_connect.microplanning.services.bulk_create_or_update_cases_by_work_areas") as mock_hq:
+            yield mock_hq
+
+    @pytest.fixture
+    def mock_push(self):
+        with patch_pushes() as push:
+            yield push
+
+    @pytest.fixture
+    def post_assignments(
+        self,
+        client,
+        program_manager_org,
+        program_manager_org_user_admin,
+        pm_opportunity,
+        django_capture_on_commit_callbacks,
+    ):
+        """POST a list of map assignment entries and run the after-commit callbacks."""
+        client.force_login(program_manager_org_user_admin)
+
+        def post(entries):
+            with django_capture_on_commit_callbacks(execute=True):
+                return self._post(client, program_manager_org.slug, pm_opportunity.opportunity_id, entries)
+
+        return post
+
+    def test_reassignment(self, post_assignments, pm_opportunity, mock_hq_sync, mock_push):
+        scenario = build_reassignment_scenario(pm_opportunity)
+
+        response = post_assignments(_map_entries(scenario.assignments))
+
+        assert response.json() == {"status": "ok"}
+        scenario.assert_saved(response, mock_hq_sync, mock_push)
+
+    def test_blocked_area_saves_nothing(self, post_assignments, pm_opportunity, mock_hq_sync, mock_push):
+        scenario = build_blocked_scenario(pm_opportunity)
+
+        response = post_assignments(_map_entries(scenario.assignments))
+
+        scenario.assert_rejected(response, mock_hq_sync, mock_push)
+
+    def test_one_notification_per_assignee(self, post_assignments, pm_opportunity, mock_hq_sync, mock_push):
+        access_a = OpportunityAccessFactory(opportunity=pm_opportunity)
+        access_b = OpportunityAccessFactory(opportunity=pm_opportunity)
+        wa1, wa2, wa3, wa4 = WorkAreaFactory.create_batch(4, opportunity=pm_opportunity)
+
+        response = post_assignments(
+            [
+                {"assignee_id": access_a.pk, "work_area_ids": [wa1.id, wa2.id]},
+                {"assignee_id": access_a.pk, "work_area_ids": [wa3.id]},
+                {"assignee_id": access_b.pk, "work_area_ids": [wa4.id]},
+            ]
+        )
+
+        assert response.status_code == 200
+        assert mock_push.mock_calls == [call.assigned(access_a.pk), call.assigned(access_b.pk)]
+
+    def test_assignee_from_other_opportunity_is_rejected(self, post_assignments, mock_hq_sync, mock_push):
+        other_access = OpportunityAccessFactory(opportunity=OpportunityFactory())
+
+        response = post_assignments([{"assignee_id": other_access.pk, "work_area_ids": [1]}])
+
+        assert response.status_code == 400
+        assert mock_push.mock_calls == []
+
+    def test_invalid_work_area_id_is_still_rejected(self, post_assignments, pm_opportunity, mock_hq_sync):
+        other_opp_area = WorkAreaFactory()
+        access = OpportunityAccessFactory(opportunity=pm_opportunity)
+
+        response = post_assignments([{"assignee_id": access.id, "work_area_ids": [other_opp_area.id]}])
+
+        assert response.status_code == 400
+        assert str(other_opp_area.id) in response.json()["error"]
+        mock_hq_sync.assert_not_called()
+
+
+def _map_entries(assignments):
+    """``{work area id: access}`` as the map's assignment entries, one per worker."""
+    by_worker = {}
+    for wa_id, access in assignments.items():
+        by_worker.setdefault(access.id, []).append(wa_id)
+    return [{"assignee_id": access_id, "work_area_ids": ids} for access_id, ids in by_worker.items()]
 
 
 @pytest.mark.django_db

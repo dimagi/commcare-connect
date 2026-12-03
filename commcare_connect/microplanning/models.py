@@ -142,6 +142,11 @@ class WorkArea(geo_models.Model):
         WorkAreaStatus.VISITED,
         WorkAreaStatus.EXPECTED_VISIT_REACHED,
     }
+    # Can't be given a different worker. An area waiting on an inaccessibility review can.
+    NOT_REASSIGNABLE_STATUSES = {
+        WorkAreaStatus.EXCLUDED,
+        WorkAreaStatus.INACCESSIBLE,
+    }
 
     def update_status(self):
         if self.status not in self.VISIT_TRACKABLE_STATUSES or self.opportunity_access is None:
