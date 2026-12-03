@@ -73,6 +73,9 @@ The access decorators are the exception: they refuse a signed-in user the same w
 program or opportunity in the URL is one they may not see or one that does not exist, so both are logged as
 `permission_denied status=404`. A run of these from one `actor_id` over many ids is someone guessing ids.
 
+`status=404` records how the check refused, not always what the browser received: the contact export status
+page catches the refusal and answers 200 with a notice, because htmx would not swap in an error response.
+
 `data_exported` is logged when the data leaves, not when an export is requested: on the download of a
 generated file (`utils.celery.download_export_file`) and on each successful GET of an `/export/` API view
 (`data_export.views.BaseDataExportView`), so a paged API export logs one event per page.
