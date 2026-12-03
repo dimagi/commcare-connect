@@ -91,6 +91,7 @@ from commcare_connect.utils.itertools import batched
 from commcare_connect.utils.oauth_tokens import TokenRefreshError
 from commcare_connect.utils.ocs_api import OcsApiError
 from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, LLO_ENTITY_INTERNAL_ACCESS
+from commcare_connect.utils.security_log import log_data_export, log_denied_as_not_found
 
 STREAM_CHUNK_SIZE = 2000
 BULK_MAX_ITEMS = 100  # JSON bulk-update: per-item FK validation + possible HQ sync/notification
@@ -101,6 +102,12 @@ logger = logging.getLogger(__name__)
 class BaseDataExportView(APIView):
     permission_classes = [IsAuthenticated, TokenHasScope]
     required_scopes = ["export"]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        if request.method == "GET" and response.status_code < 400:
+            log_data_export(type(self).__name__)
+        return response
 
 
 class BaseDataWriteView(APIView):
@@ -152,6 +159,7 @@ class OpportunityAdminView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_admin(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 
@@ -159,6 +167,7 @@ class OpportunityPMView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_pm(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 

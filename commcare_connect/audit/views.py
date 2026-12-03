@@ -21,6 +21,7 @@ from commcare_connect.opportunity.models import AssignedTask, TaskType
 from commcare_connect.organization.decorators import opp_standard_access_required, opportunity_required
 from commcare_connect.utils.commcarehq_api import CommCareHQAPIException
 from commcare_connect.utils.ocs_api import OcsApiError
+from commcare_connect.utils.security_log import log_data_export
 
 DEFAULT_PAGE_SIZE = 25
 DEFAULT_TASK_DUE_DAYS = 7
@@ -294,4 +295,5 @@ def export_audit_report(request, org_slug, opp_id, audit_report_id):
         content_type="text/csv",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    log_data_export("audit_report", opportunity_id=opportunity.pk)
     return response

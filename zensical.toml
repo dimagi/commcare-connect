@@ -50,6 +50,7 @@ nav = [
   ] },
   { "Topics" = [
     { "Audit history" = "audit-history.md" },
+    { "Security logging" = "security-logging.md" },
     { "Feature flags" = "feature-flags.md" },
   ] },
   { "Frontend" = [

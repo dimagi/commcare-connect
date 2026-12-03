@@ -73,6 +73,7 @@ uv run --group docs zensical build  # strict build into ./site, as CI does
 - **Background tasks**: Celery with Redis broker; beat scheduler uses DB
 - **Feature flags**: django-waffle with a custom `Flag` model. Flag names in `flags/flag_names.py`, switch names in `flags/switch_names.py` — see Terminology below
 - **Audit trail**: django-pghistory stores `username` + `user_email` in context (survives user deletion). Read `docs/audit-history.md` before tracking a model or reading its events
+- **Security logging**: logins, refused requests, credential changes and exports of worker data are logged as `security_event event=...` lines by the `connect.security` logger. Log one with `log_security_event(EVENT, ...)` from `utils/security_log.py`; it finds the request itself. A view that answers 404 to hide something from a signed-in user calls `log_denied_as_not_found()` first, and a new export of worker data calls `log_data_export(...)`. Never pass a secret, an email or a phone number. See `docs/security-logging.md`
 - **Database**: PostgreSQL + PostGIS. `ATOMIC_REQUESTS = True` (all requests are transactions)
 - **Deployment**: Kamal (Docker-based) + Ansible on EC2. See `deploy/README.md`
 
@@ -233,4 +234,5 @@ The developer docs site (`zensical.toml`) publishes these and the app READMEs. M
 - `deploy/README.md` — Kamal + Ansible deployment
 - `commcare_connect/<app>/README.md` — per-app behaviour docs (opportunity, opportunity/PAYMENTS.md, form_receiver, flags, health, templates)
 - `docs/audit-history.md` — django-pghistory change tracking
+- `docs/security-logging.md` — security events (logins, refusals, exports): fields, the event list, and how to add one
 - `docs/design/` — design docs for larger changes
