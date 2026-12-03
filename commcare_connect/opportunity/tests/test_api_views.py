@@ -1,4 +1,5 @@
 import datetime
+from unittest.mock import patch
 
 import pytest
 from rest_framework.test import APIClient
@@ -117,6 +118,27 @@ def test_claim_with_learn_app_does_not_accept_invite(mobile_user: User, api_clie
     assert response.status_code == 201
     assert access.accepted is False
     assert UserInvite.objects.get(opportunity_access=access).status == UserInviteStatus.invited
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("learn_less, retries_hq_user", [(True, True), (False, False)])
+def test_claim_retry_after_hq_failure(learn_less, retries_hq_user, mobile_user: User, api_client: APIClient):
+    """A learn-less claim is the only place the worker's HQ user is made, so a retry after HQ failed must try
+    again rather than answer "already claimed". Learn opportunities keep today's behaviour."""
+    kwargs = {"learn_app": None} if learn_less else {}
+    opportunity, _ = _setup_opportunity_and_access(
+        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100), **kwargs
+    )
+    api_client.force_authenticate(mobile_user)
+    url = f"/api/opportunity/{opportunity.id}/claim"
+    with patch("commcare_connect.users.helpers.create_hq_user_and_link", return_value=False):
+        assert api_client.post(url).status_code == 400
+
+    with patch("commcare_connect.users.helpers.create_hq_user_and_link", return_value=True) as mock_create:
+        response = api_client.post(url)
+
+    assert response.status_code == 200
+    assert mock_create.called is retries_hq_user
 
 
 @pytest.mark.django_db
