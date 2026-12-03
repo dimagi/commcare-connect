@@ -18,6 +18,7 @@ from commcare_connect.opportunity.api.serializers.mobile import (
     OpportunitySerializer,
     UserLearnProgressSerializer,
 )
+from commcare_connect.opportunity.learn_less import phone_visible
 from commcare_connect.opportunity.models import (
     CompletedWork,
     Opportunity,
@@ -37,7 +38,7 @@ class OpportunityViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False)
+        return phone_visible(Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False))
 
 
 class UserLearnProgressView(RetrieveAPIView):
