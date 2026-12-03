@@ -20,7 +20,7 @@ from django_tables2 import SingleTableMixin, SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
+from commcare_connect.organization.decorators import org_pm_required, org_view_access_required
 from commcare_connect.solicitation.filters import MarketplaceFilterSet, ReceivedApplicationFilterSet
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
@@ -610,7 +610,8 @@ class ApplicationRejectView(ApplicationBulkActionView):
     done_message = _("Rejected %(count)d application(s).")
 
 
-class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, SingleTableView):
+@method_decorator(org_view_access_required, name="dispatch")
+class MyReviewsView(WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
     table_class = SolicitationReviewsTable
     template_name = "solicitation/my_reviews.html"
