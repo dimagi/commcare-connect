@@ -1,8 +1,10 @@
 """Security events for signing in and out and for changes to an account's credentials (utils.security_log)."""
 
 import logging
+import re
 
 from allauth.account import signals as account_signals
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
 from django.dispatch import receiver
@@ -23,10 +25,13 @@ from commcare_connect.utils.security_log import (
 @receiver(user_login_failed)
 def log_login_failed(sender, credentials, **kwargs):
     """A username or email and password were refused: the login page, the admin login or the OAuth password
-    grant. An email address is never logged: the event names the account it belongs to, if there is one."""
+    grant. An email address or phone number is never logged: for an email the event names the account it
+    belongs to, if there is one."""
     login = credentials.get("email") or credentials.get("username") or ""
     if "@" in login:
         log_security_event(LOGIN_FAILED, user_id=_user_id_for_email(login), method="email")
+    elif _PHONE_NUMBER.fullmatch(login):
+        log_security_event(LOGIN_FAILED, method="phone")
     else:
         log_security_event(LOGIN_FAILED, username=login, method="username")
 
@@ -77,5 +82,14 @@ _EMAIL_CHANGES = {
 }
 
 
+# What someone types when they take the login field for a phone number field. No username looks like this.
+_PHONE_NUMBER = re.compile(r"\+?[\d\s().\-]{7,}")
+
+
 def _user_id_for_email(email):
+    """The account that signs in with `email`, the way allauth finds it: any address on the account, not
+    only the primary one that `User.email` holds."""
+    user_id = EmailAddress.objects.filter(email__iexact=email).values_list("user_id", flat=True).first()
+    if user_id is not None:
+        return user_id
     return get_user_model().objects.filter(email__iexact=email).values_list("pk", flat=True).first()

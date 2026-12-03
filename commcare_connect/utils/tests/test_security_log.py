@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import pytest
 from allauth.account import signals as account_signals
 from allauth.account.models import EmailAddress
+from django.contrib import admin
+from django.contrib.auth.signals import user_login_failed
 from django.core.files.storage import FileSystemStorage
 from django.urls import reverse
 from oauth2_provider.signals import app_authorized
@@ -32,6 +34,16 @@ def password_user(db):
 def events(caplog, name=None):
     logged = [r.security_event for r in caplog.records if r.name == LOGGER]
     return [e for e in logged if name is None or e["event"] == name]
+
+
+def denied_as_not_found(response, caplog, user):
+    """Checks that `user` got a 404 that was logged as a refusal, and returns the one event it logged."""
+    assert response.status_code == 404
+    [event] = events(caplog)
+    assert event["event"] == "permission_denied"
+    assert event["status"] == 404
+    assert event["actor_id"] == user.pk
+    return event
 
 
 class TestLogSecurityEvent:
@@ -114,6 +126,20 @@ class TestLogins:
         assert "username" not in event
         assert password_user.email not in caplog.text
 
+    def test_wrong_password_for_a_secondary_email_logs_the_account(self, client, password_user, caplog):
+        EmailAddress.objects.create(user=password_user, email="alias@example.com", verified=True)
+
+        self.login(client, "alias@example.com", "wrong")
+
+        [event] = events(caplog)
+        assert event["user_id"] == password_user.pk
+
+    @pytest.mark.parametrize("login", ["+12025550123", "202 555 0123", "(202) 555-0123"])
+    def test_a_phone_number_typed_as_the_username_is_not_logged(self, caplog, login):
+        user_login_failed.send(sender=None, credentials={"username": login, "password": "wrong"})
+
+        assert events(caplog) == [{"event": "login_failed", "method": "phone"}]
+
     def test_a_forged_username_is_masked(self, client, caplog):
         self.login(client, "x\nWARNING forged line", "wrong")
 
@@ -158,11 +184,7 @@ class TestRefusedRequests:
 
         response = client.get(url, HTTP_X_FORWARDED_FOR="203.0.113.7")
 
-        assert response.status_code == 404
-        [event] = events(caplog)
-        assert event["event"] == "permission_denied"
-        assert event["status"] == 404
-        assert event["actor_id"] == user.pk
+        event = denied_as_not_found(response, caplog, user)
         assert event["org"] == opportunity.organization.slug
         assert event["opp_id"] == str(opportunity.opportunity_id)
         assert "route" in event
@@ -238,13 +260,21 @@ class TestDataExports:
         assert event["opp_id"] == opportunity.pk
         assert event["actor_id"] == org_user_member.pk
 
-    def test_a_refused_export_is_not_logged_as_exported(self, api_client, user, opportunity, caplog):
+    def test_an_export_of_someone_elses_opportunity_is_a_refusal(self, api_client, user, opportunity, caplog):
         add_export_credentials(api_client, user)
 
         response = api_client.get(export_url("opportunity_user_data", opportunity.pk))
 
+        event = denied_as_not_found(response, caplog, user)
+        assert event["opp_id"] == opportunity.pk
+
+    def test_an_export_of_an_opportunity_that_does_not_exist_logs_nothing(self, api_client, user, caplog):
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(export_url("opportunity_user_data", 987654))
+
         assert response.status_code == 404
-        assert events(caplog, "data_exported") == []
+        assert events(caplog) == []
 
     def test_downloading_a_generated_file_names_the_task_that_built_it(self, monkeypatch, tmp_path, caplog):
         (tmp_path / "export.csv").write_text("a,b\n")
@@ -290,3 +320,45 @@ class TestAccountSignals:
 
         [event] = events(caplog)
         assert event == {"event": expected["event"], "user_id": user.pk, **expected}
+
+
+@pytest.mark.django_db
+class TestAdminCredentialChanges:
+    """The Django admin changes credentials without allauth, so without its signals."""
+
+    def test_password_change(self, admin_client, admin_user, user, caplog):
+        caplog.clear()
+        new_password = "another-correct-horse-9"
+
+        response = admin_client.post(
+            reverse("admin:auth_user_password_change", args=(user.pk,)),
+            {"password1": new_password, "password2": new_password, "usable_password": "true"},
+        )
+
+        assert response.status_code == 302
+        [event] = events(caplog)
+        assert event["event"] == "password_changed"
+        assert event["user_id"] == user.pk
+        assert event["actor_id"] == admin_user.pk
+        assert new_password not in caplog.text
+
+    def test_a_rejected_password_change_logs_nothing(self, admin_client, user, caplog):
+        caplog.clear()
+
+        admin_client.post(
+            reverse("admin:auth_user_password_change", args=(user.pk,)),
+            {"password1": "one-password-1", "password2": "a-different-one-2", "usable_password": "true"},
+        )
+
+        assert events(caplog) == []
+
+    @pytest.mark.parametrize("changed_fields,expected", [(["email"], ["email_changed"]), (["name"], [])])
+    def test_email_change(self, rf, admin_user, user, caplog, changed_fields, expected):
+        request = rf.post("/")
+        request.user = admin_user
+        form = SimpleNamespace(changed_data=changed_fields)
+
+        admin.site._registry[type(user)].save_model(request, user, form, change=True)
+
+        assert [e["event"] for e in events(caplog)] == expected
+        assert user.email not in caplog.text

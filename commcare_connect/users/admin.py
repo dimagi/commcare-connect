@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib import admin
 from django.contrib.auth import admin as auth_admin
 from django.contrib.auth import get_user_model
@@ -6,6 +8,7 @@ from django.utils.translation import gettext_lazy as _
 from commcare_connect.organization.models import PrimarySector
 from commcare_connect.users.forms import UserAdminChangeForm, UserAdminCreationForm
 from commcare_connect.users.models import ConnectIDUserLink
+from commcare_connect.utils.security_log import EMAIL_CHANGED, PASSWORD_CHANGED, log_security_event
 
 User = get_user_model()
 
@@ -62,6 +65,20 @@ class UserAdmin(auth_admin.UserAdmin):
             },
         ),
     )
+
+    # The admin changes credentials without allauth, so its signals (users/signals.py) do not fire here.
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and "email" in form.changed_data:
+            log_security_event(EMAIL_CHANGED, logging.INFO, user_id=obj.pk, change="changed")
+
+    def user_change_password(self, request, id, form_url=""):
+        response = super().user_change_password(request, id, form_url)
+        # It redirects once the new password is saved, and shows the form again otherwise.
+        if request.method == "POST" and response.status_code == 302:
+            log_security_event(PASSWORD_CHANGED, logging.INFO, user_id=int(id))
+        return response
 
 
 @admin.register(PrimarySector)

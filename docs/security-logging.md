@@ -36,6 +36,9 @@ record access: attempts, refusals and exports.
 `route`, `org`, `opp_id`, `actor_id`, `ip` and `request_id` are only there for events logged while handling a
 request, so not for a management command or a Celery task.
 
+`actor_id` is missing from `health_check_denied`: `/status/` is an async view, where the signed-in user
+cannot be loaded. Its callers are monitors with a token, not signed-in users.
+
 `ip` is read the way allauth's rate limits read it: `ALLAUTH_TRUSTED_PROXY_COUNT` entries from the right of
 X-Forwarded-For, so entries the client sent itself are ignored. It is only right while that setting matches the
 number of proxies in front of the app; with fewer entries than the setting counts it is the nearest proxy's
@@ -47,7 +50,7 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 
 | Event | Level | When |
 |---|---|---|
-| `login_failed` | WARNING | A username or email and password were refused: the login page, the admin login or the OAuth password grant. Has `username`, or for an email the `user_id` it belongs to, if any |
+| `login_failed` | WARNING | A username or email and password were refused: the login page, the admin login or the OAuth password grant. Has `username` (`method=username`), or for an email the `user_id` it belongs to, if any (`method=email`). A phone number typed as the username is not logged (`method=phone`) |
 | `login_succeeded` | INFO | A session was started, by password or through CommCare HQ. API calls authenticate on every request, so they do not log this |
 | `logout` | INFO | A session was ended by its user |
 | `oauth_token_issued` | INFO | An OAuth access token was issued, with the application's `client_id` |
@@ -56,14 +59,15 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 | `throttled` | WARNING | A DRF throttle refused the request (429) |
 | `request_denied` | WARNING | Any other 401, 403 or 429 response, with its `status`: a CSRF failure, a view that raised `PermissionDenied`, an allauth rate limit |
 | `health_check_denied` | WARNING | `/status/` was asked for with a missing or wrong token. The response is a 404 |
-| `password_changed` | INFO | The user changed or set their password |
+| `password_changed` | INFO | The user changed or set their password, or an admin changed it in the Django admin (`actor_id` is the admin) |
 | `password_reset` | INFO | The password was replaced through the emailed reset link |
-| `email_changed` | INFO | An email address on the account was `change=added`, `removed` or `changed` |
+| `email_changed` | INFO | An email address on the account was `change=added`, `removed` or `changed`, by the user or in the Django admin |
 | `data_exported` | INFO | Data about workers or their work was handed to the caller. `export` says what: the task that built a downloaded file, the `/export/` API view, or a name for a direct download |
 
 Every 401, 403 and 429 response has at least one event. A 404 has one only when it stands for a refusal: the
 organization, program and opportunity access decorators (`organization/decorators.py`), the export and import
-ownership checks, and a bad health check token. A 404 for something that does not exist has none.
+ownership checks, an `/export/` API request for an opportunity, program or organization the caller is not a
+member of, and a bad health check token. A 404 for something that does not exist has none.
 
 `data_exported` is logged when the data leaves, not when an export is requested: on the download of a
 generated file (`utils.celery.download_export_file`) and on each successful GET of an `/export/` API view

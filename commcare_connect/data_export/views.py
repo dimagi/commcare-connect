@@ -273,9 +273,17 @@ def _accessible_opportunities(user):
 
 
 def _get_opportunity_or_404(user, opp_id):
+    return _get_accessible_or_404(_accessible_opportunities(user), opp_id)
+
+
+def _get_accessible_or_404(accessible, object_id):
+    """The object with this ID among those the caller may see, or NotFound. If it exists they were refused,
+    which is logged; if it does not, nothing was. The caller cannot tell the two apart."""
     try:
-        return _accessible_opportunities(user).get(id=opp_id)
-    except Opportunity.DoesNotExist:
+        return accessible.get(id=object_id)
+    except accessible.model.DoesNotExist:
+        if accessible.model.objects.filter(id=object_id).exists():
+            log_denied_as_not_found()
         raise NotFound()
 
 
@@ -311,31 +319,11 @@ def _get_scoped_attachment(request, opportunity):
 
 
 def _get_program_or_404(user, program_id):
-    try:
-        return (
-            Program.objects.filter(
-                organization__memberships__user=user,
-                id=program_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Program.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Program.objects.filter(organization__memberships__user=user).distinct(), program_id)
 
 
 def _get_org_or_404(user, org_id):
-    try:
-        return (
-            Organization.objects.filter(
-                memberships__user=user,
-                id=org_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Organization.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Organization.objects.filter(memberships__user=user).distinct(), org_id)
 
 
 class ProgramOpportunityOrganizationDataView(BaseDataExportView):
