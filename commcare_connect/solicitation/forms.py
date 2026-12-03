@@ -424,3 +424,7 @@ class SelectedParticipantsForm(forms.Form):
     """The participants a PM selected to remove. The view sets which ones can be picked."""
 
     ids = forms.ModelMultipleChoiceField(queryset=None)
+
+
+class SelectedApplicationsForm(forms.Form):
+    ids = forms.ModelMultipleChoiceField(queryset=None)
