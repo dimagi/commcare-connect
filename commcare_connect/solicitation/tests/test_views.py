@@ -1,6 +1,7 @@
 import re
 from datetime import timedelta
 from http import HTTPStatus
+from urllib.parse import urlencode
 
 import pytest
 from allauth.utils import build_absolute_uri
@@ -102,6 +103,39 @@ class TestSolicitationListAccess:
             response = client.get(reverse("solicitation:list", args=(membership.organization.slug,)))
 
         assert response.status_code == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "url_name, per_solicitation",
+    [
+        ("solicitation:list", False),
+        ("solicitation:create", False),
+        ("solicitation:details", True),
+        ("solicitation:criteria", True),
+        ("solicitation:questions", True),
+        ("solicitation:publish", True),
+        ("solicitation:invitations", True),
+        ("solicitation:reviewers", True),
+        ("received_applications:list", False),
+    ],
+)
+@pytest.mark.parametrize("program_manager, expected", [(True, HTTPStatus.OK), (False, HTTPStatus.NOT_FOUND)])
+def test_llo_directory_staff_manage_program_manager_orgs_solicitations(
+    client, user_with_directory_access, url_name, per_solicitation, program_manager, expected
+):
+    solicitation = SolicitationFactory(
+        organization__program_manager=program_manager, status=Solicitation.Status.ACTIVE
+    )
+    args = [solicitation.organization.slug]
+    if per_solicitation:
+        args.append(solicitation.solicitation_id)
+    client.force_login(user_with_directory_access)
+
+    with override_switch(SOLICITATIONS, active=True):
+        response = client.get(reverse(url_name, args=args))
+
+    assert response.status_code == expected
 
 
 @pytest.mark.django_db
@@ -430,6 +464,20 @@ class TestSolicitationClosure:
         else:
             assert response.status_code == HTTPStatus.NOT_FOUND
             assert (solicitation.status, solicitation.closure_reason) == (status, "")
+
+    @pytest.mark.parametrize("on_this_host", [True, False])
+    def test_returns_to_the_next_url_only_on_this_host(self, pm_client, solicitation, action, on_this_host):
+        directory_url = f"{reverse('organization_directory:solicitations')}?status=active"
+        next_url = directory_url if on_this_host else "https://example.com/"
+
+        response = pm_client.post(
+            f"{step_url(action, solicitation)}?{urlencode({'next': next_url})}",
+            {"closure_reason": "Funding withdrawn"},
+            HTTP_HX_REQUEST="true",
+        )
+
+        list_url = reverse("solicitation:list", args=(solicitation.organization.slug,))
+        assert response.headers["HX-Redirect"] == (directory_url if on_this_host else list_url)
 
     def test_form_only_renders_in_the_modal(self, pm_client, solicitation, action):
         url = step_url(action, solicitation)
