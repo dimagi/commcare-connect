@@ -19,15 +19,16 @@
       </p>
     </div>
     <div class="flex items-center justify-between w-full px-4 bg-slate-50 rounded-lg shadow-sm h-14 better-tabs">
-      <nav class="tabs" aria-label="{% translate "Solicitations" %}">
-        <a href="{% url 'marketplace:list' %}"
-           class="tab {% if not view.invited_tab %}tab-active{% endif %}"
-           {% if not view.invited_tab %}aria-current="page"{% endif %}>
-          <i class="fa-solid fa-store" aria-hidden="true"></i>
-          {% translate "Open to all" %}
-          <span class="text-xs text-gray-400">{{ tab_counts.public }}</span>
-        </a>
-        {% if user.is_authenticated %}
+      {# Logged-out visitors only see open solicitations, so a single tab would say nothing. #}
+      {% if user.is_authenticated %}
+        <nav class="tabs" aria-label="{% translate "Solicitations" %}">
+          <a href="{% url 'marketplace:list' %}"
+             class="tab {% if not view.invited_tab %}tab-active{% endif %}"
+             {% if not view.invited_tab %}aria-current="page"{% endif %}>
+            <i class="fa-solid fa-store" aria-hidden="true"></i>
+            {% translate "Open to all" %}
+            <span class="text-xs text-gray-400">{{ tab_counts.public }}</span>
+          </a>
           <a href="{% url 'marketplace:invited' %}"
              class="tab {% if view.invited_tab %}tab-active{% endif %}"
              {% if view.invited_tab %}aria-current="page"{% endif %}>
@@ -35,9 +36,9 @@
             {% translate "Invitations" %}
             <span class="text-xs text-gray-400">{{ tab_counts.invited }}</span>
           </a>
-        {% endif %}
-      </nav>
-      <div class="flex items-center gap-3">
+        </nav>
+      {% endif %}
+      <div class="ml-auto flex items-center gap-3">
         {% if filters_applied %}
           <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
         {% endif %}

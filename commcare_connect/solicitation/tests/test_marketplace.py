@@ -1,5 +1,6 @@
 import datetime
 import re
+from urllib.parse import urlencode
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -15,13 +16,15 @@ from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.opportunity.models import Country
 from commcare_connect.opportunity.tests.factories import DeliveryTypeFactory
 from commcare_connect.solicitation.filters import MarketplaceFilterSet
-from commcare_connect.solicitation.models import Solicitation, SolicitationAttachment
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationAttachment
 from commcare_connect.solicitation.tests.factories import (
+    SolicitationApplicationFactory,
     SolicitationEvaluationCriterionFactory,
     SolicitationFactory,
     SolicitationInvitationFactory,
     SolicitationQuestionFactory,
 )
+from commcare_connect.users.helpers import CURRENT_ORG_SESSION_KEY
 from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory
 
 pytestmark = pytest.mark.django_db
@@ -109,6 +112,77 @@ def test_queries_do_not_grow_with_the_number_of_cards(client):
     one_card = queries_for_page()
     for _ in range(4):
         card()
+
+    assert queries_for_page() == one_card
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_cards_link_to_the_current_organizations_applications(client, org_user_admin, organization):
+    applied, not_applied = listed(), listed()
+    application = SolicitationApplicationFactory(
+        solicitation=applied, organization=organization, status=SolicitationApplication.Status.SUBMITTED
+    )
+    SolicitationApplicationFactory(solicitation=not_applied, status=SolicitationApplication.Status.SUBMITTED)
+    client.force_login(org_user_admin)
+
+    content = client.get(MARKETPLACE_URL).content.decode()
+
+    assert content.count("View application") == 1
+    assert f'href="{application.applicant_url}"' in content
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "status, label",
+    [
+        (SolicitationApplication.Status.DRAFT, "Continue application"),
+        (SolicitationApplication.Status.SUBMITTED, "View application"),
+    ],
+)
+def test_application_link_says_continue_for_a_draft(client, org_user_admin, organization, status, label):
+    solicitation = listed()
+    application = SolicitationApplicationFactory(solicitation=solicitation, organization=organization, status=status)
+    client.force_login(org_user_admin)
+
+    for url in (MARKETPLACE_URL, detail_url(solicitation)):
+        content = client.get(url).content.decode()
+        link = re.search(rf'href="{re.escape(application.applicant_url)}">(.*?)</a>', content, re.DOTALL)
+        assert link.group(1).strip() == label
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_only_admins_see_their_organizations_application(client, org_user_member, organization):
+    # Only admins can open the application, so a link would lead members nowhere.
+    solicitation = listed()
+    SolicitationApplicationFactory(
+        solicitation=solicitation, organization=organization, status=SolicitationApplication.Status.SUBMITTED
+    )
+    client.force_login(org_user_member)
+
+    card = client.get(MARKETPLACE_URL).content.decode()
+    detail = client.get(detail_url(solicitation)).content.decode()
+
+    assert "View application" not in card
+    assert "View application" not in detail
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_queries_do_not_grow_with_the_number_of_applications(client, org_user_admin, organization):
+    client.force_login(org_user_admin)
+
+    def queries_for_page():
+        with CaptureQueriesContext(connection) as queries:
+            client.get(MARKETPLACE_URL)
+        return len(queries)
+
+    def applied_card():
+        SolicitationApplicationFactory(solicitation=listed(), organization=organization)
+
+    applied_card()
+    queries_for_page()
+    one_card = queries_for_page()
+    for _ in range(4):
+        applied_card()
 
     assert queries_for_page() == one_card
 
@@ -303,6 +377,120 @@ def test_detail_shows_scope_but_not_questions_or_criteria(client):
     assert "Past performance" not in content
 
 
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "status, shows_apply",
+    [
+        (None, True),
+        (SolicitationApplication.Status.DRAFT, False),
+        (SolicitationApplication.Status.SUBMITTED, False),
+        (SolicitationApplication.Status.WITHDRAWN, False),
+    ],
+)
+def test_detail_offers_apply_until_the_organization_has_applied(
+    client, org_user_admin, organization, status, shows_apply
+):
+    solicitation = listed(type=Solicitation.Type.RFP)
+    application = None
+    if status is not None:
+        application = SolicitationApplicationFactory(
+            solicitation=solicitation, organization=organization, status=status
+        )
+    client.force_login(org_user_admin)
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert (">Submit proposal</a>" in content) == shows_apply
+    assert (application is not None and application.applicant_url in content) == (not shows_apply)
+
+
+@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.parametrize(
+    "status, label",
+    [
+        (SolicitationApplication.Status.DRAFT, "Draft"),
+        (SolicitationApplication.Status.SUBMITTED, "Submitted"),
+        (SolicitationApplication.Status.WITHDRAWN, "Withdrawn"),
+    ],
+)
+def test_detail_shows_the_application_status(client, org_user_admin, organization, status, label):
+    solicitation = listed()
+    SolicitationApplicationFactory(solicitation=solicitation, organization=organization, status=status)
+    client.force_login(org_user_admin)
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert re.search(rf'<span class="badge[^"]*">{label}</span>', content)
+
+
+def apply_href(solicitation, **params):
+    url = reverse("marketplace:apply", args=[solicitation.solicitation_id])
+    return f'href="{url}?{urlencode(params)}"' if params else f'href="{url}"'
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_apply_uses_the_organization_the_user_is_in(client, org_user_admin, organization):
+    solicitation = listed()
+    MembershipFactory(user=org_user_admin, role="admin")
+    client.force_login(org_user_admin)
+    remember(client, organization)
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert apply_href(solicitation, organization=organization.slug) in content
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_apply_is_hidden_until_the_user_switches_to_an_organization_that_has_not_applied(
+    client, org_user_admin, organization
+):
+    solicitation = listed()
+    SolicitationApplicationFactory(
+        solicitation=solicitation, organization=organization, status=SolicitationApplication.Status.SUBMITTED
+    )
+    other = MembershipFactory(user=org_user_admin, role="admin").organization
+    client.force_login(org_user_admin)
+    remember(client, organization)
+
+    assert ">Submit proposal</a>" not in client.get(detail_url(solicitation)).content.decode()
+
+    remember(client, other)
+
+    assert apply_href(solicitation, organization=other.slug) in client.get(detail_url(solicitation)).content.decode()
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_detail_ignores_applications_from_the_users_other_organizations(client, org_user_admin, organization):
+    # Like the cards, the detail page is about the organization the user is working in.
+    solicitation = listed()
+    other = MembershipFactory(user=org_user_admin, role="admin").organization
+    draft = SolicitationApplicationFactory(solicitation=solicitation, organization=other)
+    client.force_login(org_user_admin)
+    remember(client, organization)
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert draft.applicant_url not in content
+    assert ">Draft</span>" not in content
+    assert apply_href(solicitation, organization=organization.slug) in content
+
+
+def remember(client, organization):
+    """Makes `organization` the one the user is working in, as opening one of its pages does."""
+    session = client.session
+    session[CURRENT_ORG_SESSION_KEY] = organization.slug
+    session.save()
+
+
+@pytest.mark.usefixtures("solicitations_on")
+def test_apply_asks_logged_out_visitors_to_log_in_then_pick(client):
+    solicitation = listed()
+
+    content = client.get(detail_url(solicitation)).content.decode()
+
+    assert apply_href(solicitation) in content
+
+
 @pytest.mark.parametrize(
     "solicitation_type, label",
     [(Solicitation.Type.RFP, "Submit proposal"), (Solicitation.Type.EOI, "Express interest")],
@@ -482,14 +670,17 @@ def test_invited_tab_lists_only_open_solicitations_the_organization_was_invited_
 
 
 @pytest.mark.usefixtures("solicitations_on")
-def test_invited_tab_covers_every_organization_the_user_belongs_to(client, org_user_member, organization):
-    other_organization = OrganizationFactory()
-    MembershipFactory(user=org_user_member, organization=other_organization, role="member")
-    for days, org in [(10, organization), (20, other_organization)]:
-        invite(private(title=f"For {org.name}", application_deadline=in_days(days)), org, invited=True)
+def test_invited_tab_shows_only_the_current_organizations_invitations(client, org_user_member, organization):
+    other = MembershipFactory(user=org_user_member, role="member").organization
+    for org in [organization, other]:
+        invite(private(title=f"For {org.name}"), org, invited=True)
     client.force_login(org_user_member)
 
-    assert invited_titles(client) == [f"For {organization.name}", f"For {other_organization.name}"]
+    for current in [organization, other]:
+        remember(client, current)
+        response = client.get(INVITED_URL)
+        assert [solicitation.title for solicitation in response.context["solicitations"]] == [f"For {current.name}"]
+        assert response.context["tab_counts"]["invited"] == 1
 
 
 @pytest.mark.usefixtures("solicitations_on")
@@ -504,13 +695,13 @@ def test_tabs_count_open_and_invited_solicitations(client, org_user_member, orga
 
 
 @pytest.mark.usefixtures("solicitations_on")
-def test_logged_out_visitor_gets_only_the_open_tab(client):
+def test_logged_out_visitor_gets_no_tabs(client):
     listed()
 
-    response = client.get(MARKETPLACE_URL)
+    content = client.get(MARKETPLACE_URL).content.decode()
 
-    assert response.context["tab_counts"] == {"public": 1}
-    assert INVITED_URL not in response.content.decode()
+    assert "Open to all" not in content
+    assert INVITED_URL not in content
 
 
 @pytest.mark.usefixtures("solicitations_on")
@@ -540,12 +731,13 @@ def test_filter_button_counts_the_filters_applied(client, data, count):
     assert client.get(MARKETPLACE_URL, data).context["filters_applied_count"] == count
 
 
-def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_user_member, organization):
+def test_choices_include_private_solicitations_the_organization_was_invited_to(rf, org_user_member, organization):
     invited, other = DeliveryTypeFactory.create_batch(2)
     invite(private(delivery_type=invited), organization, invited=True)
     invite(private(delivery_type=other), organization, invited=False)
     request = rf.get(MARKETPLACE_URL)
     request.user = org_user_member
+    request.org = organization
 
     form = MarketplaceFilterSet(data={}, queryset=Solicitation.objects.public(), request=request).form
 

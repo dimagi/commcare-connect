@@ -1,3 +1,5 @@
+import os
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.conf import settings
@@ -5,11 +7,12 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
+from django.urls import reverse
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from commcare_connect.opportunity.models import Country, Currency, DeliveryType
-from commcare_connect.organization.models import Organization
+from commcare_connect.organization.models import Organization, UserOrganizationMembership
 from commcare_connect.program.models import Program, ProgramApplication
 from commcare_connect.utils.db import BaseModel
 
@@ -29,10 +32,12 @@ class SolicitationQuerySet(models.QuerySet):
         posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
         return self.filter(Q(public=True) | Q(self._invited(user)) | Q(Exists(posted)))
 
-    def invited_to(self, user):
-        if not user.is_authenticated:
+    def invited_to(self, organization):
+        """Open solicitations ``organization`` was invited to, or none without an organization."""
+        if not organization:
             return self.none()
-        return self.filter(self._invited(user), status=Solicitation.Status.ACTIVE)
+        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization=organization)
+        return self.filter(Exists(invited), status=Solicitation.Status.ACTIVE)
 
     @staticmethod
     def _invited(user):
@@ -145,6 +150,21 @@ class Solicitation(BaseModel):
     def structure_locked(self):
         """Questions and criteria are fixed once the solicitation leaves draft, so applicants answer the same form."""
         return self.status != self.Status.DRAFT
+
+    def apply_url(self, organization=None):
+        """The Apply page, applying as ``organization`` when given, or else asking which organization to use."""
+        url = reverse("marketplace:apply", args=[self.solicitation_id])
+        return f"{url}?{urlencode({'organization': organization.slug})}" if organization else url
+
+    def applicant_organizations(self, user):
+        """The organizations ``user`` can apply as: those they administer, other than the poster. A private
+        solicitation only takes applications from the organizations it invited."""
+        organizations = Organization.objects.filter(
+            memberships__user=user, memberships__role=UserOrganizationMembership.Role.ADMIN
+        ).exclude(pk=self.organization_id)
+        if not self.public:
+            organizations = organizations.filter(solicitation_invitations__solicitation=self)
+        return organizations
 
 
 class SolicitationEvaluationCriterion(BaseModel):
@@ -283,6 +303,17 @@ class SolicitationApplication(BaseModel):
             models.UniqueConstraint(fields=["solicitation", "organization"], name="one_application_per_org")
         ]
 
+    @property
+    def applicant_url(self):
+        """Where the applying organization follows this application: its Apply page, which shows it once sent."""
+        return self.solicitation.apply_url(self.organization)
+
+    def question_answers(self):
+        """Each of the solicitation's questions in order, paired with this application's answer or None."""
+        answers = {answer.question_id: answer for answer in self.answers.all()}
+        questions = self.solicitation.questions.order_by("display_order", "pk")
+        return [(question, answers.get(question.pk)) for question in questions]
+
 
 class SolicitationApplicationAnswer(BaseModel):
     """An applicant's response to a single question."""
@@ -294,6 +325,10 @@ class SolicitationApplicationAnswer(BaseModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "question"], name="one_answer_per_question")]
+
+    @property
+    def file_name(self):
+        return os.path.basename(self.file.name) if self.file else ""
 
 
 class SolicitationReviewer(BaseModel):
