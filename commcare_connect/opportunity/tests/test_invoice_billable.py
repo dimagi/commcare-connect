@@ -6,7 +6,6 @@ from dateutil.relativedelta import relativedelta
 
 from commcare_connect.opportunity.models import CompletedWorkStatus
 from commcare_connect.opportunity.tests.factories import (
-    CompletedWorkFactory,
     ExchangeRateFactory,
     OpportunityAccessFactory,
     PaymentUnitFactory,
@@ -34,33 +33,44 @@ from commcare_connect.utils.datetime import get_month_start_date
 
 @pytest.mark.django_db
 class TestBillableSelection:
-    APPROVED = CompletedWorkStatus.approved
-
     @pytest.mark.parametrize(
-        "approved, invoiced, status, approved_on, window, billable",
+        "work, window",
         [
-            pytest.param(1, 0, APPROVED, JAN_APPROVAL, (JAN, JAN_END), True, id="first-billing-in-window"),
-            pytest.param(1, 0, APPROVED, JAN_APPROVAL, (FEB, FEB_END), False, id="first-billing-out-of-window"),
+            pytest.param({}, (JAN, JAN_END), id="first-billing-in-window"),
             # A late duplicate keeps status_modified_date at the original (January) approval, so the
             # window's start can't sensibly apply -- it must bill on the next invoice regardless.
-            pytest.param(2, 1, APPROVED, JAN_APPROVAL, (FEB, FEB_END), True, id="late-delta-bypasses-window-start"),
-            # The window's end does apply: a back-dated invoice must not bill an approval that only
-            # landed in April. It bills on the next window that ends after it.
-            pytest.param(2, 1, APPROVED, APR_APPROVAL, (FEB, FEB_END), False, id="late-delta-after-window-end"),
-            pytest.param(2, 1, APPROVED, APR_APPROVAL, (FEB, APR_END), True, id="late-delta-inside-window-end"),
-            pytest.param(2, 2, APPROVED, JAN_APPROVAL, (JAN, FEB_END), False, id="fully-billed"),
-            pytest.param(1, 0, CompletedWorkStatus.pending, JAN_APPROVAL, (JAN, FEB_END), False, id="not-approved"),
+            pytest.param({"approved": 2, "invoiced": 1}, (FEB, FEB_END), id="late-delta-bypasses-window-start"),
+            pytest.param(
+                {"approved": 2, "invoiced": 1, "approved_on": APR_APPROVAL},
+                (FEB, APR_END),
+                id="late-delta-inside-window-end",
+            ),
         ],
     )
-    def test_billability(self, billing_setup, approved, invoiced, status, approved_on, window, billable):
-        access, payment_unit = billing_setup
-        work = completed_work(
-            access, payment_unit, approved=approved, invoiced=invoiced, status=status, approved_on=approved_on
-        )
+    def test_billable(self, billing_setup, work, window):
+        work = completed_work(*billing_setup, **work)
 
-        qs = get_billable_completed_works_qs(access.opportunity, *window)
+        assert list(get_billable_completed_works_qs(work.opportunity_access.opportunity, *window)) == [work]
 
-        assert list(qs) == ([work] if billable else [])
+    @pytest.mark.parametrize(
+        "work, window",
+        [
+            pytest.param({}, (FEB, FEB_END), id="first-billing-out-of-window"),
+            # The window's end does apply: a back-dated invoice must not bill an approval that only
+            # landed in April. It bills on the next window that ends after it.
+            pytest.param(
+                {"approved": 2, "invoiced": 1, "approved_on": APR_APPROVAL},
+                (FEB, FEB_END),
+                id="late-delta-after-window-end",
+            ),
+            pytest.param({"approved": 2, "invoiced": 2}, (JAN, FEB_END), id="fully-billed"),
+            pytest.param({"status": CompletedWorkStatus.pending}, (JAN, FEB_END), id="not-approved"),
+        ],
+    )
+    def test_not_billable(self, billing_setup, work, window):
+        work = completed_work(*billing_setup, **work)
+
+        assert not get_billable_completed_works_qs(work.opportunity_access.opportunity, *window).exists()
 
 
 @pytest.mark.django_db
@@ -79,20 +89,25 @@ class TestBillableRows:
         assert row.total_pay.usd == Decimal("240")
 
     @pytest.mark.parametrize(
-        "approved, invoiced, end_date, expected_month",
+        "work, end_date_to_month",
         [
-            pytest.param(1, 0, FEB_END, JAN, id="first-billing-takes-its-approval-month"),
+            pytest.param({}, (FEB_END, JAN), id="first-billing-takes-its-approval-month"),
             # A late delta's status_modified_date is frozen at the January approval, so it can only
             # be billed under the month the invoice covers.
-            pytest.param(2, 1, FEB_END, FEB, id="late-delta-takes-the-billing-month"),
+            pytest.param({"approved": 2, "invoiced": 1}, (FEB_END, FEB), id="late-delta-takes-the-billing-month"),
             # An NM types the window by hand, so the end date need not be a month end. The delta
             # takes the month it falls in, truncated to the 1st.
-            pytest.param(2, 1, date(2026, 3, 15), MAR, id="late-delta-takes-a-mid-month-end-date"),
+            pytest.param(
+                {"approved": 2, "invoiced": 1},
+                (date(2026, 3, 15), MAR),
+                id="late-delta-takes-a-mid-month-end-date",
+            ),
         ],
     )
-    def test_attributes_the_delta_to_a_month(self, billing_setup, approved, invoiced, end_date, expected_month):
+    def test_attributes_the_delta_to_a_month(self, billing_setup, work, end_date_to_month):
         access, payment_unit = billing_setup
-        completed_work(access, payment_unit, approved=approved, invoiced=invoiced, approved_on=JAN_APPROVAL)
+        end_date, expected_month = end_date_to_month
+        completed_work(access, payment_unit, approved_on=JAN_APPROVAL, **work)
 
         (row,) = billable_rows(access.opportunity, JAN, end_date)
 
@@ -175,7 +190,7 @@ class TestBillableLineItemsAcrossMonths:
         ]
         for approved_on, payment_unit, approvals in groups:
             for approved in approvals:
-                self._create_approved_completed_work(access, approved_on, payment_unit, approved=approved)
+                completed_work(access, payment_unit, approved=approved, approved_on=approved_on)
 
         items = self._billable_items(access.opportunity)
 
@@ -189,7 +204,7 @@ class TestBillableLineItemsAcrossMonths:
         payment_unit = PaymentUnitFactory(opportunity=access.opportunity, amount=10, org_amount=4)
         now = datetime.now(tz=UTC)
         self._pin_monthly_rates(access.opportunity, [(now, "2")])
-        self._create_approved_completed_work(access, now, payment_unit, approved=2)
+        completed_work(access, payment_unit, approved=2, approved_on=now)
 
         (item,) = self._billable_items(access.opportunity)
         # Raw FLW/Org breakdowns are surfaced separately.
@@ -206,16 +221,6 @@ class TestBillableLineItemsAcrossMonths:
         start_date = (datetime.now(tz=UTC) - relativedelta(months=4)).date()
         return get_billable_line_items(opportunity, start_date, datetime.now(tz=UTC).date())
 
-    def _create_approved_completed_work(self, opp_access, status_modified_date, payment_unit, approved=1):
-        return CompletedWorkFactory(
-            status=CompletedWorkStatus.approved,
-            opportunity_access=opp_access,
-            payment_unit=payment_unit,
-            saved_approved_count=approved,
-            invoiced_approved_count=0,
-            status_modified_date=status_modified_date,
-        )
-
     def _recent_months(self):
         now = datetime.now(tz=UTC)
         return now - relativedelta(months=2), now - relativedelta(months=1), now
@@ -230,7 +235,8 @@ class TestBillableLineItemsAcrossMonths:
             for approved_on, rate in rates
         }
 
-    def _assert_priced(self, item, expected_count, payment_unit, expected_rate):
+    @staticmethod
+    def _assert_priced(item, expected_count, payment_unit, expected_rate):
         total_local = expected_count * payment_unit.amount
 
         assert item.number_approved == expected_count

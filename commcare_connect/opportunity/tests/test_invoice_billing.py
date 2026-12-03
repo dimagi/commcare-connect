@@ -34,17 +34,17 @@ from commcare_connect.utils.datetime import get_end_date_previous_month, get_mon
 @pytest.mark.django_db
 class TestCreateInvoiceLineItems:
     @pytest.mark.parametrize(
-        "approved, invoiced, expected_month, expected_delta",
+        "work, expected",
         [
-            pytest.param(2, 0, JAN, False, id="first-billing"),
-            pytest.param(3, 1, FEB, True, id="late-delta"),
+            pytest.param({"approved": 2, "invoiced": 0}, (JAN, False), id="first-billing"),
+            pytest.param({"approved": 3, "invoiced": 1}, (FEB, True), id="late-delta"),
         ],
     )
-    def test_snapshots_the_delta_and_advances_the_invoiced_count(
-        self, billing_setup, approved, invoiced, expected_month, expected_delta
-    ):
+    def test_snapshots_the_delta_and_advances_the_invoiced_count(self, billing_setup, work, expected):
         access, payment_unit = billing_setup
-        work = completed_work(access, payment_unit, approved=approved, invoiced=invoiced)
+        approved = work["approved"]
+        expected_month, expected_delta = expected
+        work = completed_work(access, payment_unit, **work)
         invoice = billed_invoice(access.opportunity)
 
         row = CompletedWorkInvoice.objects.get(invoice=invoice, completed_work=work)
@@ -60,20 +60,20 @@ class TestCreateInvoiceLineItems:
         assert work.invoiced_approved_count == approved
 
     @pytest.mark.parametrize(
-        "currency_code, rate, work_count, expected_local, expected_usd",
+        "exchange_rate, expected_usd",
         [
-            pytest.param("USD", Decimal("1"), 2, Decimal("240"), Decimal("240"), id="usd"),
+            pytest.param(("USD", Decimal("1")), Decimal("360"), id="usd"),
             # Each work is 100/3.6725 -> 27.23 plus 20/3.6725 -> 5.45, so 32.68 x 3. Without
             # per-work rounding this invoice would total 98.03 and stop matching its line items.
-            pytest.param("KES", Decimal("3.6725"), 3, Decimal("360"), Decimal("98.04"), id="kes-rounds-per-work"),
+            pytest.param(("KES", Decimal("3.6725")), Decimal("98.04"), id="kes-rounds-per-work"),
         ],
     )
-    def test_invoice_totals_equal_the_sum_of_the_frozen_rows(
-        self, billing_setup, currency_code, rate, work_count, expected_local, expected_usd
-    ):
+    def test_invoice_totals_equal_the_sum_of_the_frozen_rows(self, billing_setup, exchange_rate, expected_usd):
         """USD amounts are rounded per work before summing, so an invoice total can never drift from
         the line items stored against it."""
         access, payment_unit = billing_setup
+        currency_code, rate = exchange_rate
+        work_count = 3
         if currency_code != "USD":
             access.opportunity.currency = Currency.objects.get(code=currency_code)
             access.opportunity.save(update_fields=["currency"])
@@ -83,7 +83,7 @@ class TestCreateInvoiceLineItems:
         invoice = billed_invoice(access.opportunity)
 
         invoice.refresh_from_db()
-        assert invoice.amount == expected_local  # local amounts never round
+        assert invoice.amount == Decimal("360")  # 3 x (100 + 20); local amounts never round
         assert invoice.amount_usd == expected_usd
         assert invoice.work_items.count() == work_count
         stored = invoice.work_items.aggregate(
@@ -262,14 +262,16 @@ class TestCancelledFirstBilling:
         assert get_start_date_for_invoice(access.opportunity) == JAN
 
 
+OPPORTUNITY_START = date(2025, 9, 14)
+
+
 @pytest.mark.django_db
 class TestStartDateForInvoice:
     @pytest.mark.parametrize(
-        "works, opportunity_start, expected",
+        "works, expected",
         [
             pytest.param(
                 [(1, 0, FEB_APPROVAL), (1, 0, APR_APPROVAL)],
-                None,
                 FEB,
                 id="earliest-first-billing-approval-month",
             ),
@@ -277,24 +279,22 @@ class TestStartDateForInvoice:
             # approval, so it must not drag the start date back to January.
             pytest.param(
                 [(2, 1, JAN_APPROVAL), (1, 0, APR_APPROVAL)],
-                None,
                 date(2026, 4, 1),
                 id="late-delta-does-not-drag-it-back",
             ),
-            # No invoice can come of this window at all, so today's behaviour is kept.
+            # No invoice can come of this window at all, so it falls back to the opportunity's start
+            # date (OPPORTUNITY_START), as it always did.
             pytest.param(
                 [(1, 1, JAN_APPROVAL)],
-                date(2025, 9, 14),
                 date(2025, 9, 1),
                 id="nothing-billable-falls-back-to-the-opportunity-start",
             ),
         ],
     )
-    def test_start_date(self, billing_setup, works, opportunity_start, expected):
+    def test_start_date(self, billing_setup, works, expected):
         access, payment_unit = billing_setup
-        if opportunity_start:
-            access.opportunity.start_date = opportunity_start
-            access.opportunity.save(update_fields=["start_date"])
+        access.opportunity.start_date = OPPORTUNITY_START
+        access.opportunity.save(update_fields=["start_date"])
         for approved, invoiced, approved_on in works:
             completed_work(access, payment_unit, approved=approved, invoiced=invoiced, approved_on=approved_on)
 

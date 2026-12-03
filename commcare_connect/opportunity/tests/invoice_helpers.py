@@ -27,20 +27,25 @@ APR_APPROVAL = datetime(2026, 4, 2, tzinfo=UTC)
 APR_END = date(2026, 4, 30)
 
 
-def completed_work(
-    access,
-    payment_unit,
-    *,
-    approved=1,
-    invoiced=0,
-    approved_on=JAN_APPROVAL,
-    status=CompletedWorkStatus.approved,
-):
+DEFAULT_WORK = {
+    "approved": 1,
+    "invoiced": 0,
+    "approved_on": JAN_APPROVAL,
+    "status": CompletedWorkStatus.approved,
+}
+
+
+def completed_work(access, payment_unit, **overrides):
+    """A completed work. `overrides` may set any key of DEFAULT_WORK."""
+    if unknown := overrides.keys() - DEFAULT_WORK.keys():
+        raise TypeError(f"Unknown completed work fields: {sorted(unknown)}")
+    fields = DEFAULT_WORK | overrides
+    approved_on, invoiced = fields["approved_on"], fields["invoiced"]
     work = CompletedWorkFactory(
         opportunity_access=access,
         payment_unit=payment_unit,
-        status=status,
-        saved_approved_count=approved,
+        status=fields["status"],
+        saved_approved_count=fields["approved"],
         invoiced_approved_count=invoiced,
         status_modified_date=approved_on,
     )
