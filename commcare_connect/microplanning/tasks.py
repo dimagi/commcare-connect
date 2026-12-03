@@ -639,16 +639,43 @@ class WorkAreaCSVExporter:
 
 @celery_app.task()
 def send_work_area_assignment_notification(opportunity_access_id: int):
+    _push_to_worker(
+        opportunity_access_id,
+        key="work_area_assignment",
+        title="New Work Areas Assigned",
+        body="You have been assigned new work areas. Click here to begin.",
+    )
+
+
+@celery_app.task()
+def send_work_area_reassignment_notification(opportunity_access_id: int):
+    """Ask a worker whose work areas went to someone else to sync, so unsent forms reach us."""
+    _push_to_worker(
+        opportunity_access_id,
+        key="work_area_reassignment",
+        title="Work areas reassigned",
+        body=(
+            "Some of your work areas have been reassigned to another worker. "
+            "Please sync your app to send any unsent forms."
+        ),
+    )
+
+
+def _push_to_worker(opportunity_access_id: int, key: str, title: str, body: str):
+    """Send a worker a push about their delivery. Tapping it opens the app home screen, which syncs.
+
+    The app routes on "action" only; "key" is the label it reports to analytics.
+    """
     access = OpportunityAccess.objects.select_related("user", "opportunity").get(pk=opportunity_access_id)
     message = Message(
         usernames=[access.user.username],
         data={
             "action": "ccc_generic_opportunity",
-            "title": "New Work Areas Assigned",
-            "body": "You have been assigned new work areas. Click here to begin.",
+            "title": title,
+            "body": body,
             "opportunity_uuid": str(access.opportunity.opportunity_id),
             "opportunity_status": "delivery",
-            "key": "work_area_assignment",
+            "key": key,
             "session_endpoint_id": "cc_app_home",
         },
     )
