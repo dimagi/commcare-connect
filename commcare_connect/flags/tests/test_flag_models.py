@@ -137,6 +137,18 @@ class TestFlagIsActiveRequest:
 
         assert flag_is_active(request, flag.name) is True
 
+    def test_flag_active_for_request_program_without_opportunity(self, organization):
+        program = ProgramFactory(organization=organization)
+        flag = FlagFactory()
+        flag.programs.add(program)
+
+        request = RequestFactory().get("/")
+        request.user = UserFactory()
+        request.org = OrganizationFactory()
+        request.program = program
+
+        assert flag_is_active(request, flag.name) is True
+
     def test_flag_not_scoped_to_request_context_is_inactive(self, organization, opportunity):
         flag = FlagFactory()
         flag.organizations.add(OrganizationFactory())

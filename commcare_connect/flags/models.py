@@ -126,6 +126,10 @@ class Flag(AbstractUserFlag):
             return True
         if opportunity and self.is_active_for(opportunity.program):
             return True
+        # Program pages with no opportunity yet, such as creating one, only have `request.program`.
+        program = getattr(request, "program", None)
+        if program and self.is_active_for(program):
+            return True
         org = getattr(request, "org", None)
         if org and self.is_active_for(org):
             return True
