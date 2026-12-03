@@ -9,7 +9,7 @@ from commcare_connect.users.helpers import (
     get_organization_for_request,
 )
 from commcare_connect.users.models import ConnectIDUserLink
-from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, MembershipFactory, OrganizationFactory
+from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, MembershipFactory
 from commcare_connect.utils.commcarehq_api import CommCareHQAPIException
 
 
@@ -225,9 +225,13 @@ class TestCurrentOrganizationInSession:
 
         assert get_organization_for_request(self.request(rf, org_user_member, session), {}) == second
 
-    def test_remembered_organization_the_user_left_falls_back_to_the_first(
+    def test_remembered_organization_the_user_left_falls_back_to_the_oldest_membership(
         self, rf: RequestFactory, org_user_member, organization
     ):
-        session = {CURRENT_ORG_SESSION_KEY: OrganizationFactory().slug}
+        MembershipFactory(user=org_user_member)
+        left = MembershipFactory(user=org_user_member)
+        left.delete()
+        session = {CURRENT_ORG_SESSION_KEY: left.organization.slug}
 
-        assert get_organization_for_request(self.request(rf, org_user_member, session), {}) == organization
+        request = self.request(rf=rf, user=org_user_member, session=session)
+        assert get_organization_for_request(request, {}) == organization
