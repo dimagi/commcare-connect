@@ -45,20 +45,20 @@
         {% endif %}
       </ul>
     {% endif %}
-    <dl class="facts-row card-facts">
-      {% include "solicitation/partials/budget.html" %}
-      <dt>{% translate "Deadline" %}</dt>
-      <dd>
-        <time datetime="{{ solicitation.application_deadline|date:'c' }}"
-              title="{{ solicitation.application_deadline|date:'j M Y, H:i T' }}">{{ solicitation.application_deadline|date:"j M Y" }}</time>
-      </dd>
-    </dl>
-    {% if application %}
-      {# Raised above the link that covers the card, so it can be clicked on its own. #}
-      <div>
-        <a class="relative z-10 button button-sm primary-dark"
+    <div class="card-facts flex items-center gap-4">
+      <dl class="facts-row grow">
+        {% include "solicitation/partials/budget.html" %}
+        <dt>{% translate "Deadline" %}</dt>
+        <dd>
+          <time datetime="{{ solicitation.application_deadline|date:'c' }}"
+                title="{{ solicitation.application_deadline|date:'j M Y, H:i T' }}">{{ solicitation.application_deadline|date:"j M Y" }}</time>
+        </dd>
+      </dl>
+      {% if application %}
+        {# Raised above the link that covers the card, so it can be clicked on its own. #}
+        <a class="relative z-10 button button-sm primary-dark shrink-0"
            href="{{ application.applicant_url }}">{% translate "View application" %}</a>
-      </div>
-    {% endif %}
+      {% endif %}
+    </div>
   </article>
 {% endwith %}
