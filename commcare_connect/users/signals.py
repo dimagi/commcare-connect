@@ -45,8 +45,10 @@ def log_logout(sender, user, **kwargs):
 
 @receiver(app_authorized)
 def log_oauth_token_issued(sender, token, **kwargs):
-    """An OAuth access token was issued. `user_id` is missing for one issued to the application itself."""
-    log_security_event(OAUTH_TOKEN_ISSUED, logging.INFO, user_id=token.user_id, client_id=token.application.client_id)
+    """An OAuth access token was issued. `user_id` is missing for one issued to the application itself, and
+    `client_id` for a token with no application (the model allows it)."""
+    client_id = token.application.client_id if token.application is not None else None
+    log_security_event(OAUTH_TOKEN_ISSUED, logging.INFO, user_id=token.user_id, client_id=client_id)
 
 
 @receiver(account_signals.password_changed)

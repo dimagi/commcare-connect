@@ -270,6 +270,11 @@ class TestAccountSignals:
 
         assert events(caplog) == [{"event": "oauth_token_issued", "user_id": user.pk, "client_id": "abc123"}]
 
+    def test_oauth_token_without_an_application(self, user, caplog):
+        app_authorized.send(sender=None, request=None, token=SimpleNamespace(user_id=user.pk, application=None))
+
+        assert events(caplog) == [{"event": "oauth_token_issued", "user_id": user.pk}]
+
     @pytest.mark.parametrize(
         "signal,expected",
         [
