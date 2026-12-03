@@ -97,16 +97,21 @@ class UserRedirectView(LoginRequiredMixin, RedirectView):
     permanent = False
 
     def get_redirect_url(self):
-        memberships = self.request.user.memberships.count()
-        if not memberships:
+        memberships = self.request.user.memberships
+        count = memberships.count()
+        if not count:
             return reverse("no_organization")
-        # Right after logging in no organization is remembered yet, so someone in several picks one.
-        if memberships > 1 and not self.request.session.get(CURRENT_ORG_SESSION_KEY):
+        # Someone in several picks one when none is remembered: right after logging in, or after leaving it.
+        if count > 1 and not self._remembers_one_of(memberships):
             return reverse("users:select_organization")
         organization = self.request.org
         if organization:
             return reverse("opportunity:list", kwargs={"org_slug": organization.slug})
         return reverse("account_email")
+
+    def _remembers_one_of(self, memberships):
+        remembered_slug = self.request.session.get(CURRENT_ORG_SESSION_KEY)
+        return bool(remembered_slug) and memberships.filter(organization__slug=remembered_slug).exists()
 
 
 user_redirect_view = UserRedirectView.as_view()

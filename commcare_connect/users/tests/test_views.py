@@ -122,6 +122,16 @@ class TestChoosingAnOrganizationAfterLogin:
         response = client.get(reverse("users:redirect"))
         assert response.url == reverse("opportunity:list", kwargs={"org_slug": second_organization.slug})
 
+    def test_someone_who_left_the_remembered_organization_is_asked_to_pick_one(
+        self, second_organization, org_user_member, client
+    ):
+        client.force_login(org_user_member)
+        session = client.session
+        session[CURRENT_ORG_SESSION_KEY] = MembershipFactory().organization.slug
+        session.save()
+        response = client.get(reverse("users:redirect"))
+        assert response.url == reverse("users:select_organization")
+
     def test_picking_an_organization_opens_it(self, second_organization, org_user_member, client):
         client.force_login(org_user_member)
         response = client.get(reverse("users:select_organization"), {"organization": second_organization.slug})
