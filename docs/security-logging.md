@@ -67,7 +67,11 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 Every 401, 403 and 429 response has at least one event. A 404 has one only when it stands for a refusal: the
 organization, program and opportunity access decorators (`organization/decorators.py`), the export and import
 ownership checks, an `/export/` API request for an opportunity, program or organization the caller is not a
-member of, and a bad health check token. A 404 for something that does not exist has none.
+member of, and a bad health check token. Any other 404 for something that does not exist has none.
+
+The access decorators are the exception: they refuse a signed-in user the same way whether the organization,
+program or opportunity in the URL is one they may not see or one that does not exist, so both are logged as
+`permission_denied status=404`. A run of these from one `actor_id` over many ids is someone guessing ids.
 
 `data_exported` is logged when the data leaves, not when an export is requested: on the download of a
 generated file (`utils.celery.download_export_file`) and on each successful GET of an `/export/` API view
