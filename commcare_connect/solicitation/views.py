@@ -43,10 +43,10 @@ from commcare_connect.solicitation.models import (
     SolicitationReviewer,
 )
 from commcare_connect.solicitation.tables import (
-    MyReviewsTable,
     SolicitationApplicationTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
+    SolicitationReviewsTable,
     SolicitationTable,
 )
 from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
@@ -546,7 +546,7 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
 
 class MyReviewsView(LoginRequiredMixin, WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
-    table_class = MyReviewsTable
+    table_class = SolicitationReviewsTable
     template_name = "solicitation/my_reviews.html"
 
     def get_queryset(self):

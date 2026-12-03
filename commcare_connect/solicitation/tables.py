@@ -86,7 +86,7 @@ class SolicitationTable(tables.Table):
         return render_to_string("solicitation/row_actions.html", {"actions": actions}) if actions else ""
 
 
-class MyReviewsTable(tables.Table):
+class SolicitationReviewsTable(tables.Table):
     title = columns.Column(verbose_name=_("Title"))
     type = columns.Column(verbose_name=_("Type"))
     review_role = columns.Column(verbose_name=_("Your role"))
