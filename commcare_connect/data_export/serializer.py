@@ -313,6 +313,26 @@ class InvoiceDataSerializer(serializers.ModelSerializer):
         ]
 
 
+class InvoiceDataV2Serializer(InvoiceDataSerializer):
+    """v2 adds the invoice's id, status and period, and the rate itself. The v1 CSV stays as it was."""
+
+    # The invoice's UUID, as in the review page's URL.
+    invoice_id = serializers.UUIDField(source="payment_invoice_id", read_only=True)
+    # `exchange_rate` is the ExchangeRate's id, kept as in v1; this is the rate itself.
+    exchange_rate_value = serializers.DecimalField(
+        source="exchange_rate.rate", max_digits=10, decimal_places=6, read_only=True, allow_null=True
+    )
+
+    class Meta(InvoiceDataSerializer.Meta):
+        fields = InvoiceDataSerializer.Meta.fields + [
+            "invoice_id",
+            "status",
+            "start_date",
+            "end_date",
+            "exchange_rate_value",
+        ]
+
+
 class AssessmentDataSerializer(serializers.ModelSerializer):
     username = serializers.SerializerMethodField()
 

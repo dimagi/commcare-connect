@@ -45,6 +45,7 @@ from commcare_connect.data_export.serializer import (
     CompletedWorkDataSerializer,
     ImplementationAreaDataSerializer,
     InvoiceDataSerializer,
+    InvoiceDataV2Serializer,
     LabsRecordDataSerializer,
     LLOEntityDataSerializer,
     OpportunityAccessCheckSerializer,
@@ -500,11 +501,23 @@ class PaymentDataView(OpportunityScopedDataView):
 
 
 class InvoiceDataView(OpportunityScopedDataView):
-    serializer_class = InvoiceDataSerializer
+    def get_serializer_class(self, *args, **kwargs):
+        if self.request.version == "2.0":
+            return InvoiceDataV2Serializer
+        return InvoiceDataSerializer
+
+    @extend_schema(
+        description=(
+            "v1.0: Returns CSV text StreamingHttpResponse, one row per invoice. v2.0: Returns paginated JSON "
+            "with 'next' and 'results', with the invoice's id, status, period and exchange rate."
+        ),
+        responses=InvoiceDataV2Serializer,
+    )
+    def get(self, *args, **kwargs):
+        return super().get(*args, **kwargs)
 
     def get_queryset(self, request, opp_id):
-        opportunity = _get_opportunity_or_404(request.user, opp_id)
-        return PaymentInvoice.objects.filter(opportunity=opportunity)
+        return PaymentInvoice.objects.filter(opportunity=self.opportunity).select_related("exchange_rate")
 
 
 class CompletedModuleDataView(OpportunityScopedDataView):
