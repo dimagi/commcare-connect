@@ -3,6 +3,7 @@ import zipfile
 from collections.abc import Callable
 
 import weasyprint
+from django.conf import settings
 from django.core.exceptions import SuspiciousFileOperation
 from django.template.loader import render_to_string
 from django.utils.text import get_valid_filename
@@ -23,10 +24,6 @@ EXPORT_EXCLUDED_STATUSES = (
     InvoiceStatus.REJECTED_BY_PM,
     InvoiceStatus.ARCHIVED,
 )
-
-# The URL fetcher serves anything under STATIC_URL straight from disk, so the base URL only has to
-# turn `/static/...` into a `file:` URL. Rendering never touches the network.
-PDF_BASE_URL = "file://"
 
 
 def get_exportable_invoices(opportunity, month_start=None):
@@ -77,7 +74,9 @@ def _unique_pdf_filename(invoice, taken: set) -> str:
 
 def render_invoice_pdf(invoice) -> bytes:
     html = render_to_string("opportunity/invoice_download.html", get_invoice_pdf_context(invoice))
-    return weasyprint.HTML(string=html, base_url=PDF_BASE_URL, url_fetcher=DjangoURLFetcher()).write_pdf()
+    return weasyprint.HTML(
+        string=html, base_url=settings.WEASYPRINT_BASEURL, url_fetcher=DjangoURLFetcher()
+    ).write_pdf()
 
 
 def get_invoice_pdf_context(invoice):

@@ -8,7 +8,9 @@ from urllib.parse import urlparse
 
 import pytest
 from django.core.files.storage import default_storage
+from django.test import RequestFactory
 from django_weasyprint.utils import DjangoURLFetcher
+from django_weasyprint.views import WeasyTemplateResponse
 
 from commcare_connect.opportunity.models import InvoiceStatus
 from commcare_connect.opportunity.tasks import generate_invoice_summary_export
@@ -85,16 +87,35 @@ class TestInvoicePdfMainContact:
         assert get_invoice_pdf_context(invoice)["main_contact"] is None
 
 
+def _render_export(invoice, user):
+    return render_invoice_pdf(invoice)
+
+
+def _render_download_response(invoice, user):
+    """Render the PDF the way the single-invoice download view does."""
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = {}
+    response = WeasyTemplateResponse(
+        request=request,
+        template="opportunity/invoice_download.html",
+        context=get_invoice_pdf_context(invoice),
+        content_type="application/pdf",
+    )
+    return response.render().content
+
+
 @pytest.mark.django_db
 class TestPdfExport:
     def test_render_invoice_pdf(self, opportunity):
         invoice = PaymentInvoiceFactory(opportunity=opportunity, service_delivery=False, description="Fuel")
         assert render_invoice_pdf(invoice).startswith(b"%PDF")
 
-    def test_render_loads_static_assets_from_disk(self, opportunity):
-        """Rendering runs outside a request, so the `file://` base URL is what lets the URL fetcher
-        resolve `{% static %}` assets. A base URL the fetcher does not recognise would either drop
-        the assets or send WeasyPrint back over HTTP to fetch them."""
+    @pytest.mark.parametrize("render", [_render_export, _render_download_response], ids=["export", "download"])
+    def test_render_loads_static_assets_from_disk(self, opportunity, user, render):
+        """The `file://` base URL is what lets the URL fetcher resolve `{% static %}` assets. A base
+        URL the fetcher does not recognise, such as the request's own host, would either drop the
+        assets or send WeasyPrint back over HTTP to fetch them."""
         invoice = PaymentInvoiceFactory(opportunity=opportunity, service_delivery=False)
         resolved = {}
         failed = []
@@ -110,7 +131,7 @@ class TestPdfExport:
             return response
 
         with mock.patch.object(DjangoURLFetcher, "fetch", spy):
-            render_invoice_pdf(invoice)
+            render(invoice, user)
 
         assert not failed
         assert resolved, "the template no longer references any assets, so this guards nothing"

@@ -184,6 +184,10 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 WHITENOISE_MANIFEST_STRICT = False  # don't 500 on missing staticfiles
+# django-weasyprint's URL fetcher serves anything under STATIC_URL/MEDIA_URL straight from disk, but
+# only for `file:` URLs. Without this the PDF views fall back to the request's host, so WeasyPrint
+# fetches `{% static %}` assets over HTTP from the server that is rendering it.
+WEASYPRINT_BASEURL = "file://"
 
 # MEDIA
 # ------------------------------------------------------------------------------
@@ -281,16 +285,19 @@ LOGGING = {
         },
     },
     "root": {"level": "INFO", "handlers": ["console"]},
-    "django.template": {
-        "handlers": ["console"],
-        "level": env("DJANGO_TEMPLATE_LOG_LEVEL", default="WARN"),
-        "propagate": False,
-    },
     "loggers": {
+        "django.template": {
+            "handlers": ["console"],
+            "level": env("DJANGO_TEMPLATE_LOG_LEVEL", default="WARN"),
+            "propagate": False,
+        },
         "django.security.DisallowedHost": {
             "handlers": ["null"],
             "propagate": False,
         },
+        # WeasyPrint logs each rendering step at INFO, several lines per PDF. Its real problems
+        # (unloadable assets, bad CSS) go to the `weasyprint` logger and still show.
+        "weasyprint.progress": {"level": "WARNING"},
     },
 }
 
