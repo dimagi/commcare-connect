@@ -317,6 +317,24 @@ class TestCreateInvoiceLineItems:
         assert invoice.amount == stored["local"]
         assert invoice.amount_usd == stored["usd"]
 
+    def test_invoice_total_above_ten_to_the_eighth_in_local_currency_saves(self, billing_setup):
+        """Low-value currencies (UGX) easily reach nine-digit invoice totals for an ordinary month."""
+        access, _ = billing_setup
+        currency, _ = Currency.objects.get_or_create(code="UGX", defaults={"name": "Ugandan Shilling"})
+        access.opportunity.currency = currency
+        access.opportunity.save(update_fields=["currency"])
+        ExchangeRateFactory(currency_code="UGX", rate=Decimal("3780"), rate_date=date(2020, 1, 1))
+        payment_unit = PaymentUnitFactory(opportunity=access.opportunity, amount=66690, org_amount=74100)
+        work = completed_work(access, payment_unit, approved=1000)
+        invoice = billed_invoice(access.opportunity)
+
+        invoice.refresh_from_db()
+        assert invoice.amount == Decimal("140790000")
+        row = CompletedWorkInvoice.objects.get(invoice=invoice, completed_work=work)
+        assert row.flw_amount_local == Decimal("66690000")
+        assert row.org_amount_local == Decimal("74100000")
+        assert invoice.amount_usd == row.flw_amount_usd + row.org_amount_usd
+
     def test_leaves_the_billing_window_alone(self, billing_setup):
         """The window is the caller's input — an NM types it — so nothing here may narrow it to the
         months that happened to be billable."""
