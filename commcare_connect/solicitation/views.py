@@ -6,7 +6,7 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -20,8 +20,13 @@ from django_tables2 import SingleTableMixin, SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
-from commcare_connect.solicitation.filters import MarketplaceFilterSet, ReceivedApplicationFilterSet
+from commcare_connect.organization.decorators import org_pm_or_llo_directory_required
+from commcare_connect.organization.views import LLODirectoryFormMixin, LLODirectoryListView
+from commcare_connect.solicitation.filters import (
+    MarketplaceFilterSet,
+    ReceivedApplicationFilterSet,
+    SolicitationDirectoryFilterSet,
+)
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
@@ -29,6 +34,7 @@ from commcare_connect.solicitation.forms import (
     SolicitationClosureForm,
     SolicitationForm,
     SolicitationInvitationForm,
+    SolicitationOrganizationForm,
     SolicitationPublishForm,
     SolicitationReviewerForm,
     publish_errors,
@@ -44,12 +50,14 @@ from commcare_connect.solicitation.models import (
 )
 from commcare_connect.solicitation.tables import (
     SolicitationApplicationTable,
+    SolicitationDirectoryTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
     SolicitationTable,
 )
 from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
 from commcare_connect.utils.file import stored_file_response
+from commcare_connect.utils.middleware import is_safe_redirect_url
 from commcare_connect.utils.tables import get_validated_page_size
 from commcare_connect.utils.views import HtmxModalFormMixin
 
@@ -61,7 +69,7 @@ STEP_LABELS = {
 }
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class SolicitationListView(WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
     table_class = SolicitationTable
@@ -85,6 +93,33 @@ class SolicitationListView(WaffleSwitchMixin, SingleTableView):
             )
             .order_by("-date_created")
         )
+
+
+class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
+    """Every program manager organization's solicitations, as an LLO Directory tab."""
+
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationDirectoryTable
+    filterset_class = SolicitationDirectoryFilterSet
+    template_name = "organization/directory/solicitation_list.html"
+    tab_title = _("Solicitations")
+    tab_url_name = "organization_directory:solicitations"
+
+    def get_queryset(self):
+        return Solicitation.objects.select_related("organization", "program").order_by("-date_created")
+
+
+class SolicitationDirectoryCreateView(WaffleSwitchMixin, LLODirectoryFormMixin, FormView):
+    """Asks which organization posts a new solicitation, then sends staff to that organization's solicitation form."""
+
+    waffle_switch = SOLICITATIONS
+    form_class = SolicitationOrganizationForm
+    template_name = "organization/directory/solicitation_form.html"
+    list_url_name = "organization_directory:solicitations"
+
+    def form_valid(self, form):
+        url = reverse("solicitation:create", args=[form.cleaned_data["organization"].slug])
+        return HttpResponse(headers={"HX-Redirect": url})
 
 
 class FiltersAppliedMixin:
@@ -121,7 +156,7 @@ class SolicitationPageMixin:
         return super().get_context_data(solicitation=self.solicitation, path=path, **kwargs)
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class EditableSolicitationMixin(WaffleSwitchMixin):
     """Looks up one of the org's solicitations that can still change; closed and cancelled ones are not found."""
 
@@ -312,7 +347,8 @@ class BaseSolicitationClosureView(
 ):
     """Ends a solicitation with a reason, after which it can't be edited or applied to.
 
-    The form is the modal on the list page.
+    The form is the modal on the page it was opened from: the `next` URL when it is on this host, otherwise the
+    organization's solicitation list.
     """
 
     form_class = SolicitationClosureForm
@@ -321,6 +357,9 @@ class BaseSolicitationClosureView(
     hint = None
 
     def get_success_url(self):
+        next_url = self.request.GET.get("next")
+        if is_safe_redirect_url(self.request, next_url):
+            return next_url
         return reverse("solicitation:list", args=[self.request.org.slug])
 
 
@@ -342,7 +381,7 @@ class SolicitationCancelView(BaseSolicitationClosureView):
     success_message = _("Solicitation cancelled.")
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class SolicitationParticipantsMixin(WaffleSwitchMixin):
     """Who takes part in one of the org's solicitations, as a PM manages them: invited orgs or reviewers."""
 
@@ -520,7 +559,7 @@ class SolicitationReviewerDeleteView(ReviewersMixin, SolicitationParticipantsDel
     removed_message = _("Removed %(count)d team member(s).")
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
     """Lists the applications to all of the organization's solicitations, newest first, with their average
     score, recommendations and review progress."""

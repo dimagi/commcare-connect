@@ -1,6 +1,6 @@
 {% load i18n %}
 {% load crispy_forms_tags %}
-{# Loaded into the list page's modal to close or cancel; posting back swaps it for itself with any errors. #}
+{# Loaded into the hosting page's modal to close or cancel; posting back swaps it for itself with any errors. #}
 <div class="header">
   {# The id is the one organization/directory/form_modal.html labels its dialog by. #}
   <h2 id="directory-form-title" class="title">{{ view.title }}</h2>
@@ -11,7 +11,7 @@
     <i class="fa-solid fa-xmark text-xl" aria-hidden="true"></i>
   </button>
 </div>
-<form hx-post="{{ request.path }}"
+<form hx-post="{{ request.get_full_path }}"
       hx-target="#directory-form"
       hx-disabled-elt="find button[type='submit']">
   <div class="content">
