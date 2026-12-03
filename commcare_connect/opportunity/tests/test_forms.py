@@ -72,6 +72,7 @@ from commcare_connect.opportunity.tests.factories import (
 from commcare_connect.opportunity.tests.form_helpers import (
     OpportunityInitFormTestBase,
     change_form,
+    learn_less_enabled_on_page,
     mock_hq_app,
     mock_hq_mobile_workers,
     request_for,
@@ -553,12 +554,14 @@ class TestOpportunityInitUpdateForm:
         )
 
     def _get_form(self, *, opportunity, data, user=None):
+        user = user or opportunity.api_key.user
         return OpportunityInitUpdateForm(
             data=data,
             instance=opportunity,
-            user=user or opportunity.api_key.user,
+            user=user,
             org_slug=opportunity.organization.slug,
             program=opportunity.program,
+            learn_less_enabled=learn_less_enabled_on_page(user, opportunity.program, opportunity),
         )
 
     def test_keeping_the_key_and_apps_makes_no_hq_calls(self, opportunity, httpx_mock):
@@ -768,8 +771,17 @@ class TestOpportunityInitUpdateForm:
     def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
         assert "uses_learn_app" not in self._get_form(opportunity=opportunity, data=None).fields
 
-    def test_opportunity_level_flag_shows_toggle(self, opportunity, clear_flag_cache):
-        FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None).opportunities.add(opportunity)
+    @pytest.mark.parametrize("level", ["user", "organization", "program", "opportunity"])
+    def test_flag_level_shows_toggle(self, opportunity, clear_flag_cache, level):
+        flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None)
+        targets = {
+            "user": (flag.users, opportunity.api_key.user),
+            "organization": (flag.organizations, opportunity.program.organization),
+            "program": (flag.programs, opportunity.program),
+            "opportunity": (flag.opportunities, opportunity),
+        }
+        relation, target = targets[level]
+        relation.add(target)
         assert "uses_learn_app" in self._get_form(opportunity=opportunity, data=None).fields
 
     def test_toggle_shown_for_learn_less_opportunity_with_flag_off(self, opportunity, clear_flag_cache):
