@@ -24,7 +24,6 @@ from commcare_connect.flags.switch_names import (
     OPPORTUNITY_CREDENTIALS,
     OPTIONAL_DAILY_LIMIT,
 )
-from commcare_connect.opportunity.learn_less import learn_less_enabled
 from commcare_connect.opportunity.models import (
     AudioAttachment,
     CommCareApp,
@@ -518,6 +517,8 @@ class OpportunityInitForm(forms.ModelForm):
         self.user = kwargs.pop("user", {})
         self.org_slug = kwargs.pop("org_slug", "")
         self.program = kwargs.pop("program", None)
+        # Whether the learn_less_opportunities flag is on for the page's request (user, org, program or opportunity)
+        self.learn_less_enabled = kwargs.pop("learn_less_enabled", False)
         super().__init__(*args, **kwargs)
         if self._shows_learn_toggle():
             self._add_uses_learn_app_field()
@@ -673,7 +674,7 @@ class OpportunityInitForm(forms.ModelForm):
         return bool(self["uses_learn_app"].value())
 
     def _shows_learn_toggle(self):
-        return self.program is not None and learn_less_enabled(self.user, self.program)
+        return self.learn_less_enabled
 
     def _uses_learn_app_initial(self):
         return True
@@ -941,9 +942,8 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
     def _shows_learn_toggle(self):
         # An opportunity that is already learn-less keeps the toggle after the flag is turned off, so it stays
         # editable and can be given a Learn app.
-        if self.instance.pk and self.instance.learn_app_id is None:
-            return True
-        return self.program is not None and learn_less_enabled(self.user, self.program, self.instance)
+        is_learn_less = self.instance.pk is not None and self.instance.learn_app_id is None
+        return is_learn_less or super()._shows_learn_toggle()
 
     def _uses_learn_app_initial(self):
         return self.instance.learn_app_id is not None

@@ -1,7 +1,15 @@
 import pytest
+from django.core.cache import cache
 
 from commcare_connect.simulation.fakes import local_fakes
 from commcare_connect.simulation.steps import Sim
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    """Scenarios create waffle flags, which waffle caches in Redis. The test's rollback doesn't clear that cache,
+    so a later test would get a flag whose row is gone and waffle would not create it again."""
+    cache.clear()
 
 
 @pytest.fixture
