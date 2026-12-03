@@ -17,7 +17,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from oauth2_provider.contrib.rest_framework.permissions import TokenHasScope
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
-from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView, get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.versioning import AcceptHeaderVersioning
@@ -46,6 +46,7 @@ from commcare_connect.data_export.serializer import (
     ImplementationAreaDataSerializer,
     InvoiceDataSerializer,
     InvoiceDataV2Serializer,
+    InvoiceDetailSerializer,
     LabsRecordDataSerializer,
     LLOEntityDataSerializer,
     OpportunityAccessCheckSerializer,
@@ -82,6 +83,7 @@ from commcare_connect.opportunity.models import (
     TaskType,
     UserVisit,
 )
+from commcare_connect.opportunity.utils.invoice_line_items import get_invoice_line_items
 from commcare_connect.organization.models import Organization, UserOrganizationMembership
 from commcare_connect.program.models import Program
 from commcare_connect.program.utils import orgs_ids_with_admin_access_to_opportunity
@@ -518,6 +520,26 @@ class InvoiceDataView(OpportunityScopedDataView):
 
     def get_queryset(self, request, opp_id):
         return PaymentInvoice.objects.filter(opportunity=self.opportunity).select_related("exchange_rate")
+
+
+class InvoiceDetailDataView(OpportunityDataExportView, RetrieveAPIView):
+    """One invoice with its line items, the rows the invoice review page shows."""
+
+    serializer_class = InvoiceDetailSerializer
+
+    # The invoice list view also resolves to "..._invoice_retrieve", so name this one.
+    @extend_schema(operation_id="export_opportunity_invoice_detail")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_object(self):
+        invoice = get_object_or_404(
+            PaymentInvoice.objects.select_related("exchange_rate"),
+            opportunity=self.opportunity,
+            payment_invoice_id=self.kwargs["invoice_id"],
+        )
+        invoice.line_items = get_invoice_line_items(invoice)
+        return invoice
 
 
 class CompletedModuleDataView(OpportunityScopedDataView):
