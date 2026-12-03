@@ -12,7 +12,7 @@ from commcare_connect.commcarehq.views import (
     application_options,
     domain_options,
     get_users_api_key,
-    renders_options,
+    render_options,
 )
 from commcare_connect.opportunity.tests.factories import HQApiKeyFactory, OpportunityFactory
 from commcare_connect.utils.commcarehq_api import CommCareHQAccessDenied, CommCareHQAPIException
@@ -122,25 +122,10 @@ def test_get_users_api_key_returns_the_users_key(api_key):
     assert get_users_api_key(request, api_key.hq_server_id, api_key.pk) == api_key
 
 
-@pytest.mark.parametrize(
-    "view_result, expected",
-    [
-        ([("", "Pick one"), ("a", "A")], '<option value="">Pick one</option><option value="a">A</option>'),
-        (OptionsUnavailable("Nothing here"), '<option value="">Nothing here</option>'),
-    ],
-)
-def test_renders_options(view_result, expected):
-    """htmx doesn't swap in an error response, so the reason options are unavailable comes back as a 200."""
-
-    @renders_options
-    def view(request):
-        if isinstance(view_result, Exception):
-            raise view_result
-        return view_result
-
-    response = view(RequestFactory().get("/"))
+def test_render_options():
+    response = render_options([("", "Pick one"), ("a", "A")])
     assert response.status_code == 200
-    assert response.content.decode().strip() == expected
+    assert response.content.decode().strip() == '<option value="">Pick one</option><option value="a">A</option>'
 
 
 @pytest.mark.django_db

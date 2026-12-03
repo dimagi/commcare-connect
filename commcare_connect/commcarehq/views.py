@@ -1,5 +1,4 @@
 import datetime
-import functools
 import json
 import logging
 
@@ -35,46 +34,43 @@ class OptionsUnavailable(Exception):
         self.message = message
 
 
-def renders_options(view):
-    """Render the `(value, label)` pairs the view returns as `<option>` tags, or, when the view raises
-    OptionsUnavailable, its message as the only option.
-
-    Always answers 200, because htmx doesn't swap in an error response and the select would keep its old text."""
-
-    @functools.wraps(view)
-    def wrapper(request, *args, **kwargs):
-        try:
-            options = view(request, *args, **kwargs)
-        except OptionsUnavailable as e:
-            options = [("", e.message)]
-        return HttpResponse(render_to_string("commcarehq/select_options.html", {"options": options}))
-
-    return wrapper
-
-
 # used for loading domain dropdown
 @require_GET
 @login_required
-@renders_options
 def get_domains(request):
     hq_server = request.GET.get("hq_server")
     api_key_id = request.GET.get("api_key")
     if not hq_server or not api_key_id:
-        return [DOMAIN_PLACEHOLDER_CHOICE]
-    return domain_options(get_users_api_key(request, hq_server, api_key_id))
+        return render_options([DOMAIN_PLACEHOLDER_CHOICE])
+    try:
+        options = domain_options(get_users_api_key(request, hq_server, api_key_id))
+    except OptionsUnavailable as e:
+        options = [("", e.message)]
+    return render_options(options)
 
 
 # used for loading learn_app and deliver_app dropdowns
 @require_GET
 @login_required
-@renders_options
 def get_application(request):
     hq_server = request.GET.get("hq_server")
     api_key_id = request.GET.get("api_key")
     domain = request.GET.get("learn_app_domain") or request.GET.get("deliver_app_domain")
     if not hq_server or not api_key_id or not domain:
-        return [APP_DOMAIN_PLACEHOLDER_CHOICE]
-    return application_options(get_users_api_key(request, hq_server, api_key_id), domain)
+        return render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
+    try:
+        options = application_options(get_users_api_key(request, hq_server, api_key_id), domain)
+    except OptionsUnavailable as e:
+        options = [("", e.message)]
+    return render_options(options)
+
+
+def render_options(options):
+    """Render `(value, label)` pairs as `<option>` tags.
+
+    Always answers 200, even with a message about why there are no options, because htmx doesn't swap in an error
+    response and the select would keep its old text."""
+    return HttpResponse(render_to_string("commcarehq/select_options.html", {"options": options}))
 
 
 def get_users_api_key(request, hq_server, api_key_id):
