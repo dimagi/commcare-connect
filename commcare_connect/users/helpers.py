@@ -28,7 +28,8 @@ def get_organization_for_request(request, view_kwargs):
             organization = Organization.objects.get(slug=org_slug)
         except Organization.DoesNotExist:
             return None
-        remember_organization(request, organization)
+        if _is_user_navigation(request):
+            remember_organization(request=request, organization=organization)
         return organization
 
     memberships = request.user.memberships.select_related("organization")
@@ -50,6 +51,13 @@ def remember_organization(request, organization):
         return
     if request.user.memberships.filter(organization=organization).exists():
         session[CURRENT_ORG_SESSION_KEY] = organization.slug
+
+
+def _is_user_navigation(request):
+    """False for htmx requests other than boosted links. Polls from a tab left open on another organization
+    would otherwise switch the remembered one back, and save the session over other requests' changes."""
+    htmx = getattr(request, "htmx", None)
+    return not htmx or htmx.boosted
 
 
 def hq_user_error_response(user, domain, opportunity) -> Response | None:

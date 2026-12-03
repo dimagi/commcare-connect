@@ -1,5 +1,6 @@
 import pytest
 from django.test import RequestFactory
+from django_htmx.middleware import HtmxDetails
 
 from commcare_connect.users.helpers import (
     CURRENT_ORG_SESSION_KEY,
@@ -198,6 +199,9 @@ class TestGetOrganizationForRequest:
         assert get_organization_for_request(request, {}) is None
 
 
+BOOSTED_HEADERS = {"HX-Request": "true", "HX-Boosted": "true"}
+
+
 @pytest.mark.django_db
 class TestCurrentOrganizationInSession:
     def request(self, rf, user, session):
@@ -235,3 +239,17 @@ class TestCurrentOrganizationInSession:
 
         request = self.request(rf=rf, user=org_user_member, session=session)
         assert get_organization_for_request(request, {}) == organization
+
+    @pytest.mark.parametrize("headers, remembered", [({"HX-Request": "true"}, False), (BOOSTED_HEADERS, True)])
+    def test_htmx_requests_only_remember_boosted_links(
+        self, rf: RequestFactory, org_user_member, organization, headers, remembered
+    ):
+        # Polls from a tab left open on another organization mustn't switch the remembered one.
+        request = rf.get("/fake-url/", headers=headers)
+        request.user = org_user_member
+        request.session = {}
+        request.htmx = HtmxDetails(request)
+
+        get_organization_for_request(request, {"org_slug": organization.slug})
+
+        assert request.session == ({CURRENT_ORG_SESSION_KEY: organization.slug} if remembered else {})
