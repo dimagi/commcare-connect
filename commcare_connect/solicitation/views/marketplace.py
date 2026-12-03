@@ -11,7 +11,6 @@ from django_filters.views import FilterView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.solicitation.filters import MarketplaceFilterSet
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationAttachment
 from commcare_connect.solicitation.views.management import FiltersAppliedMixin
@@ -105,40 +104,26 @@ class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
         return super().get_context_data(path=path, **self._applicant_context(), **kwargs)
 
     def _applicant_context(self):
-        """The applications the user's organizations have started or sent, and where Apply leads, or None to hide it.
+        """The current organization's application, for its admins, and where Apply leads, or None to hide it.
 
-        Logged-out visitors and users who can't apply see Apply; the apply page explains what to do. A logged-in
-        user applies as the organization they are in when it has no application yet. Once it has one, Apply is
-        hidden; switching to another organization that can still apply brings it back. An organization with a
-        draft reaches it through its application page.
+        Like the marketplace cards, only the organization the user is working in counts. Apply shows until that
+        organization has an application, draft or sent; its admins then get a link to the application instead.
+        Logged-out visitors, and users whose organization can't apply, get Apply without an organization picked,
+        and the apply page explains what to do.
         """
-        user = self.request.user
-        if not user.is_authenticated:
-            return {"applications": [], "apply_url": self.object.apply_url()}
-        applications = list(
+        org_pk = getattr(self.request.org, "pk", None) if self.request.user.is_authenticated else None
+        if org_pk is None:
+            return {"application": None, "apply_url": self.object.apply_url()}
+        application = self.object.applications.filter(organization_id=org_pk).select_related("organization").first()
+        if application is not None:
             # Only admins can open an organization's application.
-            self.object.applications.filter(
-                organization__memberships__user=user,
-                organization__memberships__role=UserOrganizationMembership.Role.ADMIN,
-            )
-            .select_related("organization")
-            .order_by("organization__name")
-        )
-        still_open = list(
-            self.object.applicant_organizations(user).exclude(
-                pk__in=[application.organization_id for application in applications]
-            )
-        )
-        current_org_applied = any(
-            application.organization_id == getattr(self.request.org, "pk", None) for application in applications
-        )
-        if self.request.org in still_open:
-            apply_url = self.object.apply_url(self.request.org)
-        elif current_org_applied or (applications and not still_open):
-            apply_url = None
-        else:
-            apply_url = self.object.apply_url()
-        return {"applications": applications, "apply_url": apply_url}
+            membership = self.request.org_membership
+            return {"application": application if membership and membership.is_admin else None, "apply_url": None}
+        can_apply_as_org = self.object.applicant_organizations(self.request.user).filter(pk=org_pk).exists()
+        return {
+            "application": None,
+            "apply_url": self.object.apply_url(self.request.org if can_apply_as_org else None),
+        }
 
 
 class MarketplaceAttachmentView(WaffleSwitchMixin, View):
