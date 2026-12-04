@@ -17,6 +17,7 @@ from commcare_connect.program.utils import (
 from commcare_connect.users.models import User
 from commcare_connect.utils.db import get_object_by_uuid_or_int
 from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, ORG_MANAGEMENT_SETTINGS_ACCESS
+from commcare_connect.utils.security_log import log_denied_as_not_found
 
 from .models import Organization, UserOrganizationMembership
 
@@ -165,6 +166,7 @@ def _get_decorated_function(view_func, permission_check_function):
             return HttpResponseRedirect("{}?next={}".format(reverse("account_login"), request.path))
 
         if not permission_check_function(request, *args, **kwargs):
+            log_denied_as_not_found()
             raise Http404()
 
         return view_func(request, *args, **kwargs)

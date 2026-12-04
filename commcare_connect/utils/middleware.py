@@ -8,8 +8,10 @@ from django.utils.translation import gettext_lazy as _
 from pghistory.middleware import HistoryMiddleware
 from rest_framework.settings import api_settings
 
+from commcare_connect.utils import request_context
 from commcare_connect.utils.commcarehq_api import CommCareTokenException
 from commcare_connect.utils.oauth_tokens import TokenRefreshError
+from commcare_connect.utils.security_log import REQUEST_DENIED, log_security_event
 
 API_KEY_ERROR = """
     Unable to retrieve applications from CommCare HQ.<br>
@@ -20,6 +22,30 @@ TOKEN_REFRESH_ERROR = _(
     "We couldn't verify your (connected) account (it may have been disconnected "
     "or its session expired). Please log in again and then try again."
 )
+
+
+class SecurityLogMiddleware:
+    """Holds the request context open while a request is handled, so security events (utils.security_log)
+    logged anywhere in it carry the same `ip` and `request_id`.
+
+    A 401, 403 or 429 that nothing logged a security event for gets a `request_denied` one here, so every
+    refusal has one: CSRF failures, PermissionDenied from a view, allauth's rate limits.
+    """
+
+    DENIED_STATUSES = frozenset({401, 403, 429})
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        context, token = request_context.begin(request)
+        try:
+            response = self.get_response(request)
+            if response.status_code in self.DENIED_STATUSES and not context.security_events:
+                log_security_event(REQUEST_DENIED, status=response.status_code)
+        finally:
+            request_context.end(token)
+        return response
 
 
 class CustomErrorHandlingMiddleware:

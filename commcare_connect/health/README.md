@@ -21,7 +21,7 @@ tier is not reported down because workers are.
 
 When `HEALTH_CHECK_TOKENS` (comma-separated) is set, `/status/` URLs need one of those tokens, either in an
 `Authorization: Bearer <token>` header (preferred: it keeps the token out of URLs and access logs) or as
-`?token=<token>`. A missing or wrong token gets a 404. `/up` and `/export/up` are never protected. When the
+`?token=<token>`. A missing or wrong token gets a 404 and is logged as a `health_check_denied` security event. `/up` and `/export/up` are never protected. When the
 setting is unset, as in local development, `/status/` is open.
 
 None of these paths are traced in Sentry (`commcare_connect/utils/sentry.py`). A failing `/status/` check is
