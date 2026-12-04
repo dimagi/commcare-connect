@@ -64,6 +64,7 @@ from commcare_connect.microplanning.coverage_progress import (
     annotate_approved_visit_counts,
     missing_deliver_units,
 )
+from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.filters import (
     CoverageProgressFilterSet,
     UserVisitMapFilterSet,
@@ -72,7 +73,6 @@ from commcare_connect.microplanning.filters import (
 from commcare_connect.microplanning.forms import AssignmentModeForm, ClusterWorkAreasForm, WorkAreaModelForm
 from commcare_connect.microplanning.helpers import (
     MAP_WORK_AREA_FIELDS,
-    assign_work_areas_and_sync_to_hq,
     denied_inaccessibility_work_area_ids,
     exclude_work_areas_for_opportunity,
     map_work_areas,
@@ -90,6 +90,7 @@ from commcare_connect.microplanning.models import (
     WorkAreaInaccessibilityRequest,
     WorkAreaStatus,
 )
+from commcare_connect.microplanning.services import prepare_work_area_assignments, save_work_area_assignments
 from commcare_connect.microplanning.tables import CoverageWAGTable, CoverageWardTable
 from commcare_connect.opportunity.models import BlobMeta, OpportunityAccess, UserVisit, VisitValidationStatus
 from commcare_connect.opportunity.tasks import send_push_notification_task
@@ -111,7 +112,6 @@ from .tasks import (
     get_import_area_cache_key,
     import_implementation_areas_task,
     import_work_areas_task,
-    send_work_area_assignment_notification,
 )
 
 logger = logging.getLogger(__name__)
@@ -1249,31 +1249,18 @@ def save_assignment(request, org_slug, opp_id):
         for wa_id in entry.get("work_area_ids", [])
     }
 
-    all_work_areas = list(
-        WorkArea.objects.filter(
-            id__in=requested_wa_ids,
-            opportunity=request.opportunity,
-        ).select_for_update()
-    )
+    try:
+        plan = prepare_work_area_assignments(request.opportunity, work_area_to_access)
+    except WorkAreasNotReassignable as e:
+        return JsonResponse(e.response_data(), status=400)
 
-    found_ids = {wa.id for wa in all_work_areas}
-    invalid_wa_ids = requested_wa_ids - found_ids
+    invalid_wa_ids = requested_wa_ids - plan.work_areas.keys()
     if invalid_wa_ids:
         return JsonResponse(
             {"error": _("Invalid work area IDs: %(ids)s") % {"ids": sorted(invalid_wa_ids)}}, status=400
         )
 
-    for work_area in all_work_areas:
-        work_area.opportunity_access = work_area_to_access[work_area.id]
-        if work_area.status == WorkAreaStatus.UNASSIGNED:
-            work_area.status = WorkAreaStatus.NOT_VISITED
-
-    result = assign_work_areas_and_sync_to_hq(request.opportunity, all_work_areas, request.user)
-    assigned_ids = set(result["assigned_ids"])
-    notified_access_ids = {work_area_to_access[wa.id].id for wa in all_work_areas if wa.id in assigned_ids}
-    for access_id in notified_access_ids:
-        transaction.on_commit(lambda aid=access_id: send_work_area_assignment_notification.delay(aid))
-
+    result = save_work_area_assignments(request.opportunity, plan, request.user)
     if result["failed_ids"]:
         return JsonResponse(
             {
