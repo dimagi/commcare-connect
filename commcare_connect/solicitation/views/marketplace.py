@@ -41,18 +41,7 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         tab_counts = {"public": Solicitation.objects.public().count()}
         if self.request.user.is_authenticated:
             tab_counts["invited"] = Solicitation.objects.invited_to(self.request.user).count()
-        return super().get_context_data(
-            tab_counts=tab_counts,
-            filter_form=self.filterset.form,
-            filters_applied_count=self._filters_applied_count(),
-            **kwargs,
-        )
-
-    def _filters_applied_count(self):
-        form = self.filterset.form
-        if not form.is_valid():
-            return 0
-        return sum(1 for value in form.cleaned_data.values() if value)
+        return super().get_context_data(tab_counts=tab_counts, **kwargs)
 
 
 class InvitedMarketplaceView(LoginRequiredMixin, MarketplaceListView):

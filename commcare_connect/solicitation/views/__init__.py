@@ -1,4 +1,9 @@
-from commcare_connect.solicitation.views.applications import ReceivedApplicationsView
+from commcare_connect.solicitation.views.applications import (
+    ApplicationRejectView,
+    ApplicationShortlistView,
+    ApplicationUnshortlistView,
+    ReceivedApplicationsView,
+)
 from commcare_connect.solicitation.views.management import (
     SolicitationCancelView,
     SolicitationCloseView,
@@ -23,6 +28,9 @@ from commcare_connect.solicitation.views.participants import (
 )
 
 __all__ = [
+    "ApplicationRejectView",
+    "ApplicationShortlistView",
+    "ApplicationUnshortlistView",
     "InvitedMarketplaceView",
     "MarketplaceAttachmentView",
     "MarketplaceDetailView",

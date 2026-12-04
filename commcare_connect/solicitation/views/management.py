@@ -74,10 +74,19 @@ class SolicitationListView(WaffleSwitchMixin, SingleTableView):
 
 
 class FiltersAppliedMixin:
-    """Adds `filters_applied` to a FilterView's context, so the page can offer to clear them."""
-
     def get_context_data(self, **kwargs):
-        return super().get_context_data(filters_applied=self._filters_applied(), **kwargs)
+        return super().get_context_data(
+            filter_form=self.filterset.form,
+            filters_applied=self._filters_applied(),
+            filters_applied_count=self._filters_applied_count(),
+            **kwargs,
+        )
+
+    def _filters_applied_count(self):
+        form = self.filterset.form
+        if not (form.is_bound and form.is_valid()):
+            return 0
+        return sum(bool(value) for value in form.cleaned_data.values())
 
     def _filters_applied(self):
         """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to

@@ -14,6 +14,11 @@ urlpatterns = [
     ),
     path("opportunity/<int:opp_id>/payment/", views.PaymentDataView.as_view(), name="payment_data"),
     path("opportunity/<int:opp_id>/invoice/", views.InvoiceDataView.as_view(), name="invoice_data"),
+    path(
+        "opportunity/<int:opp_id>/invoice/<uuid:invoice_id>/",
+        views.InvoiceDetailDataView.as_view(),
+        name="invoice_detail_data",
+    ),
     path("opportunity/<int:opp_id>/assessment/", views.AssessmentDataView.as_view(), name="assessment_data"),
     path(
         "opportunity/<int:opp_id>/completed_module/",
