@@ -56,9 +56,14 @@ def get_domains_for_user(api_key, *, timeout=HQ_REQUEST_TIMEOUT):
 
 
 def get_applications_for_user_by_domain(api_key: HQApiKey, domain, *, timeout=HQ_REQUEST_TIMEOUT):
+    """Return `{"id", "name", "is_released"}` for each app in the domain.
+
+    Asks for HQ's light list, which leaves out each app's modules, forms and builds, so it stays fast for domains
+    with many large apps. An HQ server that doesn't have light mode yet ignores the parameter and sends the full
+    list, which parses to the same result."""
     return _fetch_hq_list(
         api_key,
-        f"/a/{domain}/api/v0.5/application/",
+        f"/a/{domain}/api/v0.5/application/?light_mode=true",
         action="Failed to fetch applications",
         parse_item=_application_option,
         timeout=timeout,
@@ -191,15 +196,20 @@ def _hq_errors(action, timeout):
 
 def _application_option(application):
     app_id = application["id"]
-    # HQ can list an app with no name; its id is the next best thing to show.
-    app_name = application.get("name") or app_id
-    # The top-level app object is always a draft (is_released=False).
-    # Released builds are nested inside 'versions', so we check there.
-    versions = application.get("versions", [])
-    is_released = any(v.get("is_released") for v in versions)
-    if not is_released:
-        app_name = f"Unreleased - {app_name}"
-    return {"id": app_id, "name": app_name}
+    return {
+        "id": app_id,
+        # HQ can list an app with no name; its id is the next best thing to show.
+        "name": application.get("name") or app_id,
+        "is_released": _has_released_build(application),
+    }
+
+
+def _has_released_build(application):
+    if "has_released_build" in application:
+        return bool(application["has_released_build"])
+    # HQ's full list, from a server without light mode: the top-level app object is always a draft, and its
+    # released builds are listed under "versions".
+    return any(version.get("is_released") for version in application.get("versions", []))
 
 
 def _response_error(response, action, denied_status_codes) -> CommCareHQAPIException:
