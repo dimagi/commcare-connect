@@ -26,7 +26,8 @@ class CompletedWorkUpdater:
         self.opportunity_access = opportunity_access
         self.opportunity = opportunity_access.opportunity
         self.compute_payment = compute_payment
-        self.completed_works = completed_works
+        # _update_payment reads each work's pay from its payment unit's Active Pay Rate
+        self.completed_works = completed_works.prefetch_related("payment_unit__pay_rates")
 
         self.completed_works_unit_approvals = {}
         self.counts = defaultdict(lambda: {"completed": 0, "approved": 0})
@@ -188,10 +189,11 @@ class CompletedWorkUpdater:
             if approved_count > 0 and completed_work.status == CompletedWorkStatus.approved:
                 from commcare_connect.opportunity.visit_import import get_exchange_rate
 
-                amount_accrued = approved_count * completed_work.payment_unit.amount
+                pay_rate = completed_work.payment_unit.active_pay_rate()
+                amount_accrued = approved_count * pay_rate.flw_amount
                 exchange_rate = get_exchange_rate(self.opportunity.currency_code, completed_work.status_modified_date)
                 amount_accrued_usd = amount_accrued / exchange_rate
-                org_amount_accrued = approved_count * completed_work.payment_unit.org_amount
+                org_amount_accrued = approved_count * pay_rate.org_amount
                 org_amount_accrued_usd = org_amount_accrued / exchange_rate
 
             completed_work.saved_completed_count = completed_count
@@ -259,7 +261,12 @@ def update_status(completed_works, opportunity_access, compute_payment=True):
 
 def update_work_payment_date(access: OpportunityAccess):
     payments = Payment.objects.filter(opportunity_access=access).order_by("date_paid")
-    completed_works = CompletedWork.objects.filter(opportunity_access=access).order_by("status_modified_date")
+    completed_works = (
+        CompletedWork.objects.filter(opportunity_access=access)
+        .select_related("payment_unit")
+        .prefetch_related("payment_unit__pay_rates")
+        .order_by("status_modified_date")
+    )
 
     if not payments or not completed_works:
         return

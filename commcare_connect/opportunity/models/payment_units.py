@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import logging
+from operator import attrgetter
 from uuid import uuid4
 
 from django.core.validators import MinValueValidator
@@ -13,6 +15,8 @@ from django.utils.timezone import now
 from commcare_connect.opportunity.models.commcare_app import CommCareApp
 from commcare_connect.opportunity.models.opportunity import Opportunity
 from commcare_connect.utils.db import BaseModel
+
+logger = logging.getLogger(__name__)
 
 # Recorded as the author of pay rate rows the system writes
 SYSTEM_USER = "system"
@@ -70,16 +74,48 @@ class PaymentUnit(models.Model):
 
     def pay_rate_on(self, day: datetime.date) -> PaymentUnitRate | None:
         """The pay rate in effect on `day`: the latest live rate effective on or before it."""
-        return (
-            self.pay_rates.filter(cancelled_on__isnull=True, effective_from__lte=day)
-            .order_by("-effective_from")
-            .first()
-        )
+        rates = [rate for rate in self.pay_rates.all() if rate.cancelled_on is None and rate.effective_from <= day]
+        return max(rates, key=attrgetter("effective_from"), default=None)
 
     @property
     def current_pay_rate(self):
         """The Active Pay Rate: what workers are paid today."""
         return self.pay_rate_on(now().date())
+
+    @property
+    def current_flw_amount(self):
+        """Worker pay per delivery today, from the Active Pay Rate."""
+        return self.active_pay_rate().flw_amount
+
+    @property
+    def current_org_amount(self):
+        """Org pay per delivery today, from the Active Pay Rate."""
+        return self.active_pay_rate().org_amount
+
+    @property
+    def budget_cost_per_delivery(self):
+        """What one delivery costs the opportunity's budget: worker pay plus org pay, at the Active Pay Rate."""
+        rate = self.active_pay_rate()
+        return rate.flw_amount + rate.org_amount
+
+    def active_pay_rate(self):
+        """The Active Pay Rate, or a stand-in from the unit's own fields when it has none.
+
+        Read it once where both worker and org pay are needed, so they come from the same rate.
+        """
+        if self.pk is None:
+            # Not saved yet: save() will give it an Initial Pay Rate from these same fields
+            return self._pay_rate_from_fields()
+        return self.current_pay_rate or self._missing_pay_rate()
+
+    def _missing_pay_rate(self):
+        # Only a unit created during the deploy, until backfill_pay_rates gives it a row
+        logger.error("Payment unit %s has no Active Pay Rate; using its own pay fields", self.pk)
+        return self._pay_rate_from_fields()
+
+    def _pay_rate_from_fields(self):
+        # Never saved: stands in for a pay rate row with the fields, which are kept in step until CCCT-3022
+        return PaymentUnitRate(payment_unit=self, flw_amount=self.amount, org_amount=self.org_amount)
 
     def has_payable_visits(self):
         from commcare_connect.opportunity.models.visits import VisitValidationStatus

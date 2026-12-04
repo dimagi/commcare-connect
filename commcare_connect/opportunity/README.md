@@ -84,7 +84,7 @@ Organization
   │     └── DeliverUnit → PaymentUnit
   └── Opportunity (refs learn_app, deliver_app)
         ├── DeliverUnit (its own units of deliver_app)
-        ├── PaymentUnit (amount, limits)
+        ├── PaymentUnit (limits; pay from PaymentUnitRate)
         │     └── PaymentUnit (child, optional)
         ├── OpportunityVerificationFlags (1:1)
         ├── DeliverUnitFlagRules (per DeliverUnit)

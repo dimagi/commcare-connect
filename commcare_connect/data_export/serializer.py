@@ -412,6 +412,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
     payment_units = PaymentUnitSerializer(source="paymentunit_set", many=True)
     verification_flags = OpportunityVerificationFlagsSerializer(source="opportunityverificationflags", read_only=True)
     budget_per_user = serializers.SerializerMethodField()
+    budget_per_visit = serializers.IntegerField(source="flw_budget_per_visit", read_only=True)
 
     class Meta:
         model = Opportunity

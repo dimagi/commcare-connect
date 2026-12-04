@@ -132,8 +132,8 @@ class CompletedWork(models.Model):
 
     @property
     def payment_accrued(self):
-        """Returns the total payment accrued for this completed work. Includes duplicates"""
-        return self.approved_count * self.payment_unit.amount
+        """Returns the total FLW payment accrued for the completed work, at the Active Pay Rate. Includes duplicates"""
+        return self.approved_count * self.payment_unit.current_flw_amount
 
     @property
     def flags(self):

@@ -1792,6 +1792,40 @@ class TestPaymentUnitFormBudgetValidation:
         if not expect_valid:
             assert any("budget cannot give the full limit" in e for e in form.non_field_errors())
 
+    @pytest.mark.parametrize(
+        "edit_existing, total_budget, expect_valid",
+        [
+            # The unit's row says 20 per delivery, but the check prices the entered 5: 100 × 5 × 3 = 1500
+            pytest.param(True, 1500, True, id="entered-pay-wins-over-the-row"),
+            # The existing unit's row says 10, not its field's 5: 100 × (5 + 10) × 3 = 4500 needed
+            pytest.param(False, 3000, False, id="existing-units-priced-from-their-row"),
+        ],
+    )
+    def test_budget_validation_reads_the_pay_rate_history(
+        self, opportunity, edit_existing, total_budget, expect_valid
+    ):
+        unit = PaymentUnitFactory(opportunity=opportunity, max_total=100, amount=5, org_amount=0)
+        unit.pay_rates.update(flw_amount=20 if edit_existing else 10)
+        opportunity.total_budget = total_budget
+        opportunity.save()
+        OpportunityClaimFactory.create_batch(
+            3, opportunity_access__opportunity=opportunity, opportunity_access__accepted=True
+        )
+
+        form = _payment_unit_form(opportunity, {"max_total": 100}, instance=unit if edit_existing else None)
+
+        assert form.is_valid() == expect_valid
+
+
+@pytest.mark.django_db
+def test_payment_unit_form_starts_from_the_active_pay_rate(opportunity):
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=4, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=3)
+
+    form = _payment_unit_form(opportunity, instance=unit)
+
+    assert (form.initial["amount"], form.initial["org_amount"]) == (7, 3)
+
 
 def _payment_unit_form(opportunity, data=None, instance=None, deliver_units=None):
     deliver_units = deliver_units or [DeliverUnitFactory(app=opportunity.deliver_app, payment_unit=None)]
