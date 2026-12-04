@@ -92,7 +92,9 @@ if SENTRY_DSN:
     integrations = [
         sentry_logging,
         DjangoIntegration(),
-        CeleryIntegration(),
+        # monitor_beat_tasks reports each periodic task run to Sentry Crons, so a run that
+        # fails, times out or never starts raises an alert instead of failing silently.
+        CeleryIntegration(monitor_beat_tasks=True),
         RedisIntegration(),
     ]
     sentry_sdk.init(
