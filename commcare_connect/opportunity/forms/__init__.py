@@ -18,6 +18,11 @@ from django.utils.translation import gettext_lazy as _
 from jsonpath_ng.exceptions import JSONPathError
 from waffle import switch_is_active
 
+from commcare_connect.commcarehq.const import (
+    APP_DOMAIN_PLACEHOLDER_CHOICE,
+    APP_PLACEHOLDER_CHOICE,
+    DOMAIN_PLACEHOLDER_CHOICE,
+)
 from commcare_connect.flags.switch_names import (
     AUTOMATIC_VISIT_VERIFICATION,
     ENABLE_PROGRAM_ACCESS_REDESIGN,
@@ -67,8 +72,6 @@ FILTER_COUNTRIES = [("+276", "Malawi"), ("+234", "Nigeria"), ("+27", "South Afri
 
 CHECKBOX_CLASS = "simple-toggle"
 
-DOMAIN_PLACEHOLDER_CHOICE = ("", "Select an API key to load domains.")
-APP_PLACEHOLDER_CHOICE = ("", "Select an Application")
 API_KEY_PLACEHOLDER_CHOICE = ("", "Select a HQ Server to load API Keys.")
 API_KEY_FIELD_TEMPLATE = "opportunity/partials/api_key_field.html"
 
@@ -95,6 +98,16 @@ class HQApiKeyCreateForm(forms.ModelForm):
     class Meta:
         model = HQApiKey
         fields = ("hq_server", "api_key")
+
+    def clean_api_key(self):
+        # The key is sent in an HTTP header, which can only carry ASCII. A paste can bring along an invisible
+        # character, such as a zero-width space, that would make every request with the key fail.
+        api_key = self.cleaned_data["api_key"]
+        if not api_key.isascii():
+            raise forms.ValidationError(
+                _("The API key has a character that isn't in CommCare HQ API keys. Copy it from HQ again.")
+            )
+        return api_key
 
 
 class OpportunityUserInviteForm(forms.Form):
@@ -611,7 +624,7 @@ class OpportunityInitForm(forms.ModelForm):
             ),
         )
         self.fields["learn_app"] = forms.Field(
-            widget=forms.Select(choices=[(None, "Loading...")], attrs=get_app_select_attrs("learn"))
+            widget=forms.Select(choices=[APP_DOMAIN_PLACEHOLDER_CHOICE], attrs=get_app_select_attrs("learn"))
         )
         self.fields["learn_app_description"] = forms.CharField(widget=forms.Textarea(attrs={"rows": 3}))
         self.fields["learn_app_passing_score"] = forms.IntegerField(max_value=100, min_value=0)
@@ -623,7 +636,7 @@ class OpportunityInitForm(forms.ModelForm):
             ),
         )
         self.fields["deliver_app"] = forms.Field(
-            widget=forms.Select(choices=[(None, "Loading...")], attrs=get_app_select_attrs("deliver"))
+            widget=forms.Select(choices=[APP_DOMAIN_PLACEHOLDER_CHOICE], attrs=get_app_select_attrs("deliver"))
         )
 
         self.fields["api_key"] = forms.Field(
