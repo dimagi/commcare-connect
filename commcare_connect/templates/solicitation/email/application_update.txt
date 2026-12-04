@@ -1,0 +1,6 @@
+{% extends "email/base.txt" %}
+{% block content %}Hi {{ application.submitter_name }},
+
+{% if kind == "shortlisted" %}{{ solicitation.organization.name }} has shortlisted your application to "{{ solicitation.title }}". It is still under review, and they will be in touch about next steps.{% elif kind == "unshortlisted" %}{{ solicitation.organization.name }} has taken your application to "{{ solicitation.title }}" off its shortlist. It is still under review.{% else %}{{ solicitation.organization.name }} has decided not to take your application to "{{ solicitation.title }}" forward. Thank you for applying.{% endif %}
+
+For questions, contact {{ solicitation.contact_email }}.{% endblock %}

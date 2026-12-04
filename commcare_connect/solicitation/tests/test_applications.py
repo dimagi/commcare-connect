@@ -24,6 +24,13 @@ def solicitation(program_manager_org):
     return SolicitationFactory(organization=program_manager_org)
 
 
+@pytest.fixture(params=["program_manager_org_user_member", "org_user_admin"])
+def non_pm_admin_organization(request, client):
+    user = request.getfixturevalue(request.param)
+    client.force_login(user)
+    return user.memberships.get().organization
+
+
 @pytest.mark.django_db
 class TestApplicationQuerySet:
     def test_with_review_summary(self, solicitation):
@@ -125,14 +132,9 @@ class TestReceivedApplicationsView:
         expected = f'href="{received_url(solicitation.organization)}?solicitation={solicitation.solicitation_id}"'
         assert expected in response.content.decode()
 
-    @pytest.mark.parametrize("user_fixture", ["program_manager_org_user_member", "org_user_admin"])
-    def test_not_found_for_non_pm_admins(self, client, request, user_fixture):
-        user = request.getfixturevalue(user_fixture)
-        client.force_login(user)
-        organization = user.memberships.get().organization
-
+    def test_not_found_for_non_pm_admins(self, client, non_pm_admin_organization):
         with override_switch(SOLICITATIONS, active=True):
-            assert client.get(received_url(organization)).status_code == HTTPStatus.NOT_FOUND
+            assert client.get(received_url(non_pm_admin_organization)).status_code == HTTPStatus.NOT_FOUND
 
     @pytest.mark.parametrize(
         "query, expected_shortlisted",
@@ -167,13 +169,15 @@ class TestReceivedApplicationsView:
         choices = {value for value, _ in response.context["filter"].form.fields["status"].choices if value}
         assert choices == {Status.SUBMITTED, Status.UNDER_REVIEW, Status.AWARDED, Status.REJECTED}
 
-    @pytest.mark.parametrize("query, applied", [("", False), ("?shortlisted=on", True), ("?status=awarded", True)])
-    def test_clear_filters_is_enabled_only_when_filters_apply(self, pm_client, solicitation, query, applied):
+    @pytest.mark.parametrize(
+        "query, applied_count",
+        [("", 0), ("?shortlisted=on", 1), ("?status=awarded", 1), ("?status=awarded&shortlisted=on", 2)],
+    )
+    def test_clear_filters_shows_only_when_filters_apply(self, pm_client, solicitation, query, applied_count):
         response = pm_client.get(received_url(solicitation.organization) + query)
 
-        assert response.context["filters_applied"] is applied
-        button = response.content.decode().split("Clear filters")[0].rsplit("<button", 1)[1]
-        assert ("disabled" not in button) is applied
+        assert response.context["filters_applied_count"] == applied_count
+        assert ("Clear filters" in response.content.decode()) is bool(applied_count)
 
 
 @pytest.mark.django_db
@@ -223,3 +227,107 @@ class TestSolicitationApplicationTable:
         )
 
         assert table.data.data.query.order_by[-1] == f"{prefix}pk"
+
+    def test_only_applications_under_review_can_be_selected(self):
+        under_review = SolicitationApplicationFactory(status=Status.UNDER_REVIEW)
+        submitted = SolicitationApplicationFactory(status=Status.SUBMITTED)
+        table = SolicitationApplicationTable(SolicitationApplication.objects.with_review_summary().order_by("pk"))
+
+        checkboxes = {row.record: row.get_cell("select") for row in table.rows}
+
+        assert "disabled" not in checkboxes[under_review]
+        assert "disabled" in checkboxes[submitted]
+
+
+SHORTLISTED = "Your application to Malaria outreach has been shortlisted"
+UPDATE = "Update on your application to Malaria outreach"
+
+
+def bulk_action(client, organization, action, applications, current_url=None):
+    headers = {"HX-Request": "true", "HX-Current-URL": f"http://testserver{current_url}"} if current_url else {}
+    return client.post(
+        reverse(f"received_applications:{action}", args=(organization.slug,)),
+        {"ids": [application.pk for application in applications]},
+        headers=headers,
+    )
+
+
+@pytest.mark.django_db
+class TestApplicationBulkActions:
+    @pytest.mark.parametrize(
+        "action, shortlisted, expected_shortlisted, expected_status, subject",
+        [
+            ("shortlist", False, True, Status.UNDER_REVIEW, SHORTLISTED),
+            ("shortlist", True, True, Status.UNDER_REVIEW, None),
+            ("unshortlist", True, False, Status.UNDER_REVIEW, UPDATE),
+            ("unshortlist", False, False, Status.UNDER_REVIEW, None),
+            ("reject", False, False, Status.REJECTED, UPDATE),
+        ],
+    )
+    def test_action_changes_and_emails_only_applications_it_changes(
+        self,
+        pm_client,
+        solicitation,
+        mock_send_mail,
+        django_capture_on_commit_callbacks,
+        action,
+        shortlisted,
+        expected_shortlisted,
+        expected_status,
+        subject,
+    ):
+        solicitation.title = "Malaria outreach"
+        solicitation.save()
+        application = SolicitationApplicationFactory(
+            solicitation=solicitation, status=Status.UNDER_REVIEW, shortlisted=shortlisted
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            bulk_action(pm_client, solicitation.organization, action, [application])
+
+        application.refresh_from_db()
+        assert (application.shortlisted, application.status) == (expected_shortlisted, expected_status)
+        sent = [
+            (call.kwargs["subject"], call.kwargs["recipient_list"]) for call in mock_send_mail.delay.call_args_list
+        ]
+        assert sent == ([(subject, [application.submitter_email])] if subject else [])
+
+    @pytest.mark.parametrize("action", ["shortlist", "unshortlist", "reject"])
+    def test_refuses_applications_not_under_review_or_from_another_organization(
+        self, pm_client, solicitation, mock_send_mail, action
+    ):
+        under_review = SolicitationApplicationFactory(solicitation=solicitation, status=Status.UNDER_REVIEW)
+        for refused in (
+            SolicitationApplicationFactory(solicitation=solicitation, status=Status.SUBMITTED),
+            SolicitationApplicationFactory(status=Status.UNDER_REVIEW),
+        ):
+            response = bulk_action(pm_client, solicitation.organization, action, [under_review, refused])
+
+            assert response.status_code == HTTPStatus.BAD_REQUEST
+        under_review.refresh_from_db()
+        assert (under_review.shortlisted, under_review.status) == (False, Status.UNDER_REVIEW)
+        mock_send_mail.delay.assert_not_called()
+
+    @pytest.mark.parametrize("query", ["?status=under_review&page=2", None])
+    def test_returns_to_the_page_as_the_pm_left_it(self, pm_client, solicitation, query):
+        application = SolicitationApplicationFactory(solicitation=solicitation, status=Status.UNDER_REVIEW)
+        list_url = received_url(solicitation.organization)
+
+        response = bulk_action(
+            pm_client, solicitation.organization, "shortlist", [application], query and list_url + query
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == list_url + (query or "")
+
+    def test_not_found_for_non_pm_admins(self, client, non_pm_admin_organization):
+        application = SolicitationApplicationFactory(
+            solicitation=SolicitationFactory(organization=non_pm_admin_organization), status=Status.UNDER_REVIEW
+        )
+
+        with override_switch(SOLICITATIONS, active=True):
+            response = bulk_action(client, non_pm_admin_organization, "shortlist", [application])
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        application.refresh_from_db()
+        assert application.shortlisted is False
