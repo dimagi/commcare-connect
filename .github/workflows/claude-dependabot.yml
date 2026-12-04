@@ -158,7 +158,7 @@ jobs:
           # Makes a bare `gh pr view <N>` resolve to this repo even if an
           # explicit --repo is ever missed.
           GH_REPO: ${{ github.repository }}
-        uses: anthropics/claude-code-action@cc98b3ae241b0fcfb6a42a2690751afffecb4452 # v1.0.278
+        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.286
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
