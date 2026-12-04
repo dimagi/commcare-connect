@@ -365,6 +365,16 @@ jobs:
             -f environment=prod \
             -f source=post-deploy
 
+      # Releases the QA agent's updated tests into the normal suite once their
+      # change is on prod. It reads the deployed commit from GitHub deployments.
+      - name: Dispatch qa_pending_cleanup.yaml
+        env:
+          GH_TOKEN: ${{ secrets.QA_SUITE_DISPATCH_TOKEN }}
+        run: |
+          gh workflow run qa_pending_cleanup.yaml \
+            --repo dimagi/dimagi-qa-ccc \
+            --ref main
+
       - name: Notify QA trigger failure
         if: ${{ failure() }}
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
