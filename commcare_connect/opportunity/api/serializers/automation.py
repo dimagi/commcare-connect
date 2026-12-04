@@ -21,7 +21,8 @@ class PaymentUnitItemSerializer(serializers.Serializer):
     max_total = serializers.IntegerField(min_value=1)
     # Required, but null opts the payment unit out of a daily limit when OPTIONAL_DAILY_LIMIT is on
     max_daily = serializers.IntegerField(min_value=1, allow_null=True)
-    required_deliver_units = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
+    # Without a required unit the payment unit never completes, and its visits have no limits
+    required_deliver_units = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
     optional_deliver_units = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     start_date = serializers.DateField(required=False, allow_null=True, default=None)
     end_date = serializers.DateField(required=False, allow_null=True, default=None)
