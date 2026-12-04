@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('opportunity', '0159_learnmodule_time_estimate_minutes'),
+        ('opportunity', '0161_billed_entities'),
     ]
 
     operations = [

@@ -16,7 +16,7 @@ def _days_from_today(days):
     return now().date() + timedelta(days=days)
 
 
-migration = importlib.import_module("commcare_connect.opportunity.migrations.0161_backfill_payment_unit_rates")
+migration = importlib.import_module("commcare_connect.opportunity.migrations.0163_backfill_payment_unit_rates")
 
 
 @pytest.fixture(params=[migration, command], ids=["migration", "command"])

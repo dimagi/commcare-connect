@@ -9,7 +9,7 @@ BATCH_SIZE = 1000
 
 
 # TODO: delete this command once it has been run after the pay rate history deploy (CCCT-3013) and no unit is
-# left without a pay rate row. Migration 0161 keeps its own copy of the backfill, so nothing else depends on it.
+# left without a pay rate row. Migration 0163 keeps its own copy of the backfill, so nothing else depends on it.
 class Command(BaseCommand):
     help = (
         "Adds a pay rate row for payment units that have none. The data migration does this on deploy; "
@@ -34,7 +34,7 @@ def _backfill_pay_rates(apps, dry_run=False):
     """Give each payment unit without a pay rate row one row from its current pay.
 
     Safe to run again: units that already have a row are skipped. Returns the number of rows created, or that would
-    be created with dry_run. Migration 0161 has its own copy; keep the two in step while both exist.
+    be created with dry_run. Migration 0163 has its own copy; keep the two in step while both exist.
     """
     PaymentUnit = apps.get_model("opportunity", "PaymentUnit")
     PaymentUnitRate = apps.get_model("opportunity", "PaymentUnitRate")
@@ -53,7 +53,7 @@ def _pay_rate_for(PaymentUnitRate, unit, today):
         payment_unit=unit,
         flw_amount=unit.amount,
         org_amount=unit.org_amount,
-        # See migration 0161 for why the opportunity's start date stands in for the unit's creation date
+        # See migration 0163 for why the opportunity's start date stands in for the unit's creation date
         effective_from=min(unit.opportunity.start_date, today),
         # Hardcoded rather than const SYSTEM_USER, to match the rows the data migration writes
         created_by="system",

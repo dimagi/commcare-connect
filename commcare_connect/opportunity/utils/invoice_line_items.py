@@ -2,6 +2,7 @@ import datetime
 import logging
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Exists, F, Max, OuterRef, Q, Sum
@@ -137,6 +138,7 @@ def _build_billable_rows(works, currency_code, end_date):
 @dataclass(frozen=True)
 class LineItem:
     month: datetime.date
+    payment_unit_id: UUID
     payment_unit_name: str
     number_approved: int
     late_delta_units: int
@@ -158,6 +160,7 @@ def group_line_items(rows):
         group = groups.setdefault(
             (row.month, payment_unit.id),
             {
+                "payment_unit_id": payment_unit.payment_unit_id,
                 "payment_unit_name": payment_unit.name,
                 "number_approved": 0,
                 "late_delta_units": 0,
@@ -195,6 +198,7 @@ def get_invoice_line_items(invoice):
     records = (
         invoice.work_items.values("completed_work__payment_unit", "month")
         .annotate(
+            payment_unit_uuid=F("completed_work__payment_unit__payment_unit_id"),
             payment_unit_name=F("completed_work__payment_unit__name"),
             number_approved=Sum("billed_count"),
             late_delta_units=Coalesce(Sum("billed_count", filter=Q(is_delta=True)), 0),
@@ -213,6 +217,7 @@ def get_invoice_line_items(invoice):
     return [
         LineItem(
             month=record["month"],
+            payment_unit_id=record["payment_unit_uuid"],
             payment_unit_name=record["payment_unit_name"],
             number_approved=record["number_approved"],
             late_delta_units=record["late_delta_units"],

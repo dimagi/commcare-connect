@@ -43,7 +43,7 @@ def _pay_rate_for(PaymentUnitRate, unit, today):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("opportunity", "0160_paymentunitrate"),
+        ("opportunity", "0162_paymentunitrate"),
     ]
 
     operations = [

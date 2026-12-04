@@ -100,6 +100,13 @@ When a worker claims an opportunity, `OpportunityClaimLimit.create_claim_limits(
 
 The opportunity budget counts both worker and organization pay: `claimed_budget = Σ max_visits × budget_cost_per_delivery`. The payment unit form and the automation API check a new or edited unit's budget at the pay entered, since it has no pay rate yet.
 
+- A claim is refused unless the remaining budget covers the worker's full allocation across all payment units.
+- `PaymentUnit.max_total` is the default for new claims only. Changing it, or the unit's `end_date`, leaves existing claim limits alone.
+- `max_daily` is read live from the payment unit, not copied to the claim limit.
+- A program manager can add or remove N visits, and move the claim and claim-limit `end_date`, for selected workers. An increase is allowed while the opportunity has remaining budget, so `max_visits` can exceed `max_total`. A decrease can't go below the visits the worker has already made.
+- Adding a payment unit to an opportunity with claims is refused unless `total_budget` covers every claimant's full `max_total` across all payment units. Each claimant then gets a claim limit for the new unit, funded as above.
+- Reports and the mobile app read the worker's `OpportunityClaimLimit`, not `PaymentUnit.max_total`.
+
 ## 2. UserVisits and CompletedWork
 
 ### UserVisit
@@ -149,6 +156,12 @@ flowchart TD
 The claim limit row is locked with `select_for_update()` while this runs, so concurrent submissions for the same worker and payment unit cannot both pass the limit checks.
 
 Limits are counted **per deliver unit** and exclude `over_limit` and `trial` visits. Only auto-approved visits get `review_status=agree` here. Every other visit needs a PM to agree before it can be paid.
+
+- **Duplicates**: a visit is a `duplicate` when the same worker already has a visit to the same deliver unit with the same `entity_id`. If the opportunity's `duplicate` verification flag is on, it keeps that status and is flagged. If the flag is off, it goes back to `pending` and is checked like any other visit. Under automatic verification the flag is always off and can't be turned on, so a duplicate with no other flags is approved and paid.
+- **Automatic verification**: every new opportunity gets `automatic_visit_verification` while the `automatic_visit_verification` switch is on, and there is no setting to turn it off. Approving or rejecting visits by hand is then disabled.
+- **Manual verification** remains on opportunities created without automatic verification. A flagged visit stays `pending` until the delivering organization approves it, with a justification, or rejects it. The PM then reviews the visits the organization approved, through `review_status`.
+- A visit with `review_status=agree` can't be rejected afterwards. Invoicing relies on this.
+- Limit and duplicate outcomes are fixed on arrival. Later limit changes don't re-evaluate them. Claim-end checks use the server's date on arrival, and the daily limit uses the form's `timeStart` date.
 
 ### CompletedWork
 

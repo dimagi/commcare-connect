@@ -117,6 +117,22 @@ class PaymentUnit(models.Model):
         # Never saved: stands in for a pay rate row with the fields, which are kept in step until CCCT-3022
         return PaymentUnitRate(payment_unit=self, flw_amount=self.amount, org_amount=self.org_amount)
 
+    def has_payable_visits(self):
+        from commcare_connect.opportunity.models.visits import VisitValidationStatus
+
+        # Trial visits get no completed work, so they are never paid. Over-limit ones can still be approved.
+        return self._visits().exclude(status=VisitValidationStatus.trial).exists()
+
+    def _visits(self):
+        from commcare_connect.opportunity.models.visits import UserVisit
+
+        # Completed work keeps paid visits with this unit after their deliver unit is removed from it, and
+        # the opportunity filter drops visits a deliver unit brought from another opportunity's unit
+        return UserVisit.objects.filter(
+            Q(deliver_unit__payment_unit=self) | Q(completed_work__payment_unit=self),
+            opportunity_id=self.opportunity_id,
+        )
+
 
 class PaymentUnitRate(BaseModel):
     """One pay rate in a payment unit's pay rate history. Rows are never deleted, except with their opportunity."""

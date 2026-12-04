@@ -313,6 +313,53 @@ class InvoiceDataSerializer(serializers.ModelSerializer):
         ]
 
 
+class InvoiceLineItemSerializer(serializers.Serializer):
+    """One row of an invoice's line items, as the invoice review page shows them."""
+
+    month = serializers.DateField()
+    payment_unit_id = serializers.UUIDField()
+    payment_unit_name = serializers.CharField()
+    number_approved = serializers.IntegerField()
+    late_delta_units = serializers.IntegerField()
+    flw_amount_local = serializers.DecimalField(source="flw_pay.local", max_digits=15, decimal_places=2)
+    flw_amount_usd = serializers.DecimalField(source="flw_pay.usd", max_digits=15, decimal_places=2)
+    org_amount_local = serializers.DecimalField(source="org_pay.local", max_digits=15, decimal_places=2)
+    org_amount_usd = serializers.DecimalField(source="org_pay.usd", max_digits=15, decimal_places=2)
+    total_amount_local = serializers.DecimalField(source="total_pay.local", max_digits=15, decimal_places=2)
+    total_amount_usd = serializers.DecimalField(source="total_pay.usd", max_digits=15, decimal_places=2)
+    # The rate itself. Named `exchange_rate_value` to match the invoice, whose `exchange_rate` is an id.
+    exchange_rate_value = serializers.DecimalField(source="exchange_rate", max_digits=10, decimal_places=6)
+
+
+class InvoiceDataV2Serializer(InvoiceDataSerializer):
+    """v2 adds the invoice's id, status and period, and the rate itself. The v1 CSV stays as it was."""
+
+    invoice_id = serializers.UUIDField(source="payment_invoice_id", read_only=True)
+    # `exchange_rate` is the ExchangeRate's id, kept as in v1; this is the rate itself.
+    exchange_rate_value = serializers.DecimalField(
+        source="exchange_rate.rate", max_digits=10, decimal_places=6, read_only=True, allow_null=True
+    )
+
+    class Meta(InvoiceDataSerializer.Meta):
+        fields = InvoiceDataSerializer.Meta.fields + [
+            "invoice_id",
+            "status",
+            "start_date",
+            "end_date",
+            "exchange_rate_value",
+        ]
+
+
+class InvoiceDetailSerializer(InvoiceDataV2Serializer):
+    """One invoice with its line items, the rows the invoice review page shows. Line items are read
+    from the `line_items` the view attaches to the invoice."""
+
+    line_items = InvoiceLineItemSerializer(many=True, read_only=True)
+
+    class Meta(InvoiceDataV2Serializer.Meta):
+        fields = InvoiceDataV2Serializer.Meta.fields + ["line_items"]
+
+
 class AssessmentDataSerializer(serializers.ModelSerializer):
     username = serializers.SerializerMethodField()
 
