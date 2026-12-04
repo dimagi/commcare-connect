@@ -11,7 +11,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
@@ -49,8 +56,10 @@ from commcare_connect.organization.tables import (
 from commcare_connect.organization.tasks import export_contacts, send_org_invite
 from commcare_connect.program.utils import AccessLevel, org_access_level_from_request
 from commcare_connect.solicitation.models import SolicitationReviewer
+from commcare_connect.users.helpers import remember_organization
 from commcare_connect.users.models import User
 from commcare_connect.utils.celery import download_export_file, render_export_status
+from commcare_connect.utils.middleware import is_safe_redirect_url
 from commcare_connect.utils.tables import get_validated_page_size
 
 MANAGING_API_KEYS_URL = (
@@ -68,6 +77,13 @@ def organization_create(request):
         if form.cleaned_data.get("skip_membership"):
             return redirect("organization:home", org.slug)
         org.members.add(request.user, through_defaults={"role": UserOrganizationMembership.Role.ADMIN})
+        # Set when another flow sent the user here to create an organization, such as applying to a solicitation.
+        next_url = request.GET.get("next", "")
+        # A path only: redirect() would try a bare word as a URL pattern name.
+        if next_url.startswith("/") and is_safe_redirect_url(request=request, url=next_url):
+            # The page it goes to may name no organization, so make the new one current there.
+            remember_organization(request=request, organization=org)
+            return HttpResponseRedirect(next_url)
         return redirect("opportunity:list", org.slug)
 
     return render(request, "organization/organization_create.html", context={"form": form})
