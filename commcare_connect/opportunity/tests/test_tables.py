@@ -69,6 +69,7 @@ def test_payment_unit_table_shows_pay_columns_to_everyone(is_program_manager):
 def test_invoice_line_items_table_reads_money_off_line_items():
     line_item = LineItem(
         month=datetime.date(2026, 1, 1),
+        payment_unit_id=uuid4(),
         payment_unit_name="Household visit",
         number_approved=2,
         late_delta_units=0,
