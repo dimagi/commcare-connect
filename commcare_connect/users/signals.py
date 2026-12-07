@@ -30,7 +30,7 @@ def log_login_failed(sender, credentials, **kwargs):
     login = credentials.get("email") or credentials.get("username") or ""
     if "@" in login:
         log_security_event(LOGIN_FAILED, user_id=_user_id_for_email(login), method="email")
-    elif _PHONE_NUMBER.fullmatch(login):
+    elif len(login) <= _LONGEST_PHONE_NUMBER and _PHONE_NUMBER.fullmatch(login):
         # A username may be all digits too. If it is an account's, name the account; the value is not logged.
         user_id = get_user_model().objects.filter(username=login).values_list("pk", flat=True).first()
         log_security_event(LOGIN_FAILED, user_id=user_id, method="phone" if user_id is None else "username")
@@ -85,8 +85,10 @@ _EMAIL_CHANGES = {
 
 
 # What someone types when they take the login field for a phone number field, with or without an extension
-# ("x9", "ext. 9"). No username looks like this.
-_PHONE_NUMBER = re.compile(r"\+?[\d\s().\-]{7,}(?:\s*(?:x|ext\.?)\s*\d+)?", re.IGNORECASE)
+# ("x9", "ext. 9"). No username looks like this. Only short values are matched, and no two parts of the pattern
+# can take the same characters, so a long crafted login cannot make the match slow.
+_PHONE_NUMBER = re.compile(r"\+?[\d\s().\-]{7,}(?:(?:x|ext\.?)\s?\d+)?", re.IGNORECASE)
+_LONGEST_PHONE_NUMBER = 32
 
 
 def _user_id_for_email(email):
