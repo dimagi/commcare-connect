@@ -336,11 +336,11 @@
                 @submit="showRejectModal = false">
             {% csrf_token %}
             <div class="py-4">
-              <textarea class="base-textarea"
+              <textarea required
+                        class="base-textarea"
                         id="rejection-reason"
                         rows="3"
                         name="reason"
-                        id="reason"
                         placeholder="Please provide a reason for rejecting visit.">{{ reason }}</textarea>
             </div>
             <input type="hidden" name="visit_ids[]" value="{{ user_visit.id }}">
