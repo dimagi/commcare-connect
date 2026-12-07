@@ -10,7 +10,7 @@
         {% include "layouts/context_selector.html" %}
         <!-- User Profile -->
         <div x-data="{ open: false }" @click.away="open = false" class="relative">
-          <button @click="open = !open" class="focus:outline-none">
+          <button type="button" @click="open = !open" class="focus:outline-none">
             <div class="cursor-pointer overflow-hidden">
               {% user_avatar user=request.user size="small" color_classes="bg-brand-cornflower-blue text-white" %}
             </div>
