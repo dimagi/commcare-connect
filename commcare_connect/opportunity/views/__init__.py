@@ -1153,6 +1153,11 @@ def approve_visits(request, org_slug, opp_id):
 def reject_visits(request, org_slug=None, opp_id=None):
     visit_ids = request.POST.getlist("visit_ids[]")
     reason = request.POST.get("reason", "").strip()
+    if not reason:
+        return HttpResponseBadRequest(
+            "A reason is mandatory for rejecting visits.",
+            headers={"HX-Trigger": "form_error"},
+        )
 
     visits = UserVisit.objects.filter(id__in=visit_ids, opportunity=request.opportunity)
     if len(visits) > max(PAGE_SIZE_OPTIONS):
