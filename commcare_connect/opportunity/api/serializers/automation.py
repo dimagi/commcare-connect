@@ -202,3 +202,10 @@ class WorkerUsernamesSerializer(serializers.Serializer):
 
 class WorkerSuspendSerializer(WorkerUsernamesSerializer):
     reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class WorkerMessageSerializer(WorkerUsernamesSerializer):
+    title = serializers.CharField(
+        required=False, allow_blank=True, default="", help_text="Blank means “Notification from Connect”."
+    )
+    body = serializers.CharField()

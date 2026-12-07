@@ -12,7 +12,7 @@
   <div class="md:max-w-screen-lg mx-auto flex flex-col gap-6">
     {% if form_title %}<h1 class="title">{{ form_title }}</h1>{% endif %}
     <form method="post"
-          x-data="{ selectAll: false, selectedUsers: [], toggleSelectAll() { this.selectAll = !this.selectAll; if(this.selectAll) this.selectedUsers = JSON.parse(document.getElementById('user_ids').textContent); else this.selectedUsers = []; } }">
+          x-data="{ selectAll: false, selectedUsers: [], toggleSelectAll() { this.selectAll = !this.selectAll; if(this.selectAll) this.selectedUsers = JSON.parse(document.getElementById('usernames').textContent); else this.selectedUsers = []; } }">
       {% csrf_token %}
       {% if form.selected_users.errors %}
         <div class="flex justify-between items-center warning-light p-4 rounded-lg mb-2"
@@ -49,7 +49,7 @@
                       <input type="checkbox"
                              name="selected_users"
                              id="id_selected_users"
-                             value="{{ user.id }}"
+                             value="{{ user.username }}"
                              x-model="selectedUsers"
                              class="simple-checkbox {% if form.selected_users.errors %}is-invalid{% endif %}" />
                     </td>
@@ -83,6 +83,6 @@
         </div>
       {% endif %}
     </form>
-    {{ user_ids|json_script:"user_ids" }}
+    {{ usernames|json_script:"usernames" }}
   </div>
 {% endblock content %}

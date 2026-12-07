@@ -102,7 +102,12 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
-from commcare_connect.opportunity.services import suspend_workers, unsuspend_workers
+from commcare_connect.opportunity.services import (
+    message_recipients,
+    message_workers,
+    suspend_workers,
+    unsuspend_workers,
+)
 from commcare_connect.opportunity.tables import (
     DeliverUnitTable,
     LearnModuleTable,
@@ -1047,17 +1052,16 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
 @opp_admin_access_required
 @opportunity_required
 def send_message_mobile_users(request, org_slug=None, opp_id=None):
-    user_ids = OpportunityAccess.objects.filter(opportunity=request.opportunity, accepted=True).values_list(
-        "user_id", flat=True
-    )
-    users = User.objects.filter(pk__in=user_ids)
+    users = message_recipients(request.opportunity)
     form = SendMessageMobileUsersForm(users=users, data=request.POST or None)
 
     if form.is_valid():
-        selected_user_ids = form.cleaned_data["selected_users"]
-        title = form.cleaned_data["title"]
-        body = form.cleaned_data["body"]
-        send_push_notification_task.delay(selected_user_ids, title, body)
+        message_workers(
+            request.opportunity,
+            form.cleaned_data["selected_users"],
+            form.cleaned_data["title"],
+            form.cleaned_data["body"],
+        )
 
         return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
 
@@ -1077,7 +1081,7 @@ def send_message_mobile_users(request, org_slug=None, opp_id=None):
             form_title="Send Message",
             form=form,
             users=users,
-            user_ids=list(user_ids),
+            usernames=[user.username for user in users],
             path=path,
         ),
     )

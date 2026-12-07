@@ -13,18 +13,20 @@ from commcare_connect.opportunity.api.serializers.automation import (
     PaymentUnitListCreateSerializer,
     PaymentUnitResponseSerializer,
     UserInviteSerializer,
+    WorkerMessageSerializer,
     WorkerSuspendSerializer,
     WorkerUsernamesSerializer,
 )
 from commcare_connect.opportunity.models import Opportunity
 from commcare_connect.opportunity.services import (
     find_missing_workers,
+    message_workers,
     suspend_workers,
     unsuspend_workers,
 )
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
-from commcare_connect.program.utils import user_is_opportunity_pm
+from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
 
 
 class OpportunityAPIView(APIView):
@@ -45,20 +47,28 @@ class OpportunityAPIView(APIView):
         return opportunity
 
 
-class OpportunityPMAPIView(OpportunityAPIView):
-    """Only for program manager admins (and ALL_ORG_ACCESS users). Everyone else gets a 404.
+class OpportunityAdminAPIView(OpportunityAPIView):
+    """Only for admins of an org with admin access to the opportunity (and ALL_ORG_ACCESS users), the same
+    people the web pages' `opp_admin_access_required` lets in. Everyone else gets a 404.
 
     Writes, so OAuth tokens need the `write` scope; session users pass.
     """
 
     permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ["write"]
+    has_access = staticmethod(user_is_opportunity_admin)
 
     def get_opportunity(self):
         opportunity = self.lookup_opportunity()
-        if not user_is_opportunity_pm(self.request.user, opportunity):
+        if not self.has_access(self.request.user, opportunity):
             raise NotFound()
         return opportunity
+
+
+class OpportunityPMAPIView(OpportunityAdminAPIView):
+    """Only for program manager admins (and ALL_ORG_ACCESS users). Everyone else gets a 404."""
+
+    has_access = staticmethod(user_is_opportunity_pm)
 
 
 class PaymentUnitCreateView(OpportunityAPIView):
@@ -186,3 +196,23 @@ class WorkerUnsuspendView(WorkerSuspensionView):
 
     def apply(self, opportunity, usernames, validated_data):
         unsuspend_workers(opportunity, usernames)
+
+
+@_worker_usernames_schema(
+    WorkerMessageSerializer,
+    "Send a push notification to workers who accepted the opportunity. The message is sent in the background. "
+    "Fails with 400 if any username is not such a worker.",
+    success_status=status.HTTP_202_ACCEPTED,
+)
+class WorkerMessageView(OpportunityAdminAPIView):
+    def post(self, request, opportunity_id):
+        opportunity = self.get_opportunity()
+        serializer = WorkerMessageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        missing = message_workers(opportunity, data["usernames"], data["title"], data["body"])
+        if missing:
+            return _missing_usernames_response(
+                missing, _("No worker with these usernames has accepted this opportunity.")
+            )
+        return Response(data["usernames"], status=status.HTTP_202_ACCEPTED)

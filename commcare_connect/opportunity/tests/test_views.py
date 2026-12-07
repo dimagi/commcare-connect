@@ -2686,6 +2686,20 @@ def test_payment_delete_view(client: Client, opportunity: Opportunity, org_user_
     assert response.status_code == 404
 
 
+def test_send_message_mobile_users_sends_to_selected(client: Client, opportunity: Opportunity, org_user_admin: User):
+    selected, other = OpportunityAccessFactory.create_batch(2, opportunity=opportunity, accepted=True)
+    url = reverse(
+        "opportunity:send_message_mobile_users", args=(opportunity.organization.slug, opportunity.opportunity_id)
+    )
+    client.force_login(org_user_admin)
+
+    with mock.patch("commcare_connect.opportunity.views.message_workers") as message_workers:
+        response = client.post(url, {"selected_users": [selected.user.username], "title": "", "body": "Hello"})
+
+    assert response.status_code == 302
+    message_workers.assert_called_once_with(opportunity, [selected.user.username], "", "Hello")
+
+
 @pytest.mark.django_db
 class TestSuspendUser:
     def url(self, org_slug, opp_id, pk):

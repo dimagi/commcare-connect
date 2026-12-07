@@ -1928,10 +1928,7 @@ def format_date_range(start_date, end_date):
 
 
 class SendMessageMobileUsersForm(forms.Form):
-    title = forms.CharField(
-        empty_value="Notification from Connect",
-        required=False,
-    )
+    title = forms.CharField(required=False)
     body = forms.CharField(widget=forms.Textarea)
 
     def __init__(self, *args, **kwargs):
@@ -1946,7 +1943,7 @@ class SendMessageMobileUsersForm(forms.Form):
             Submit(name="submit", value="Submit"),
         )
 
-        choices = [(user.pk, user.username) for user in users]
+        choices = [(user.username, user.username) for user in users]
         self.fields["selected_users"] = forms.MultipleChoiceField(choices=choices)
 
 
