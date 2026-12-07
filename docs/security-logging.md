@@ -50,7 +50,7 @@ Refusals and failures are WARNING. Things that succeeded are INFO.
 
 | Event | Level | When |
 |---|---|---|
-| `login_failed` | WARNING | A username or email and password were refused: the login page, the admin login or the OAuth password grant. Has `username` (`method=username`), or for an email the `user_id` it belongs to, if any (`method=email`). A phone number typed as the username is not logged (`method=phone`) |
+| `login_failed` | WARNING | A username or email and password were refused: the login page, the admin login or the OAuth password grant. Has `username` (`method=username`), or for an email the `user_id` it belongs to, if any (`method=email`). A phone number typed as the username is not logged (`method=phone`); digits that are an account's username give its `user_id` instead |
 | `login_succeeded` | INFO | A session was started, by password or through CommCare HQ. API calls authenticate on every request, so they do not log this |
 | `logout` | INFO | A session was ended by its user |
 | `oauth_token_issued` | INFO | An OAuth access token was issued, with the application's `client_id` |

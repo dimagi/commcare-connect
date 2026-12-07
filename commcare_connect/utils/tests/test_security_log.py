@@ -180,6 +180,13 @@ class TestLogins:
         assert [e["user_id"] for e in events(caplog, "password_changed")] == [password_user.pk]
         assert new_password not in caplog.text
 
+    def test_digits_that_are_a_username_log_the_account(self, caplog):
+        user = UserFactory(username="20255501")
+
+        user_login_failed.send(sender=None, credentials={"username": user.username, "password": "wrong"})
+
+        assert events(caplog) == [{"event": "login_failed", "user_id": user.pk, "method": "username"}]
+
     def test_the_context_is_closed_after_the_request(self, client):
         client.get(reverse("account_login"))
 

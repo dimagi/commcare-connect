@@ -25,13 +25,15 @@ from commcare_connect.utils.security_log import (
 @receiver(user_login_failed)
 def log_login_failed(sender, credentials, **kwargs):
     """A username or email and password were refused: the login page, the admin login or the OAuth password
-    grant. An email address or phone number is never logged: for an email the event names the account it
-    belongs to, if there is one."""
+    grant. An email address or phone number is never logged: for an email, or for digits that are an account's
+    username, the event names the account."""
     login = credentials.get("email") or credentials.get("username") or ""
     if "@" in login:
         log_security_event(LOGIN_FAILED, user_id=_user_id_for_email(login), method="email")
     elif _PHONE_NUMBER.fullmatch(login):
-        log_security_event(LOGIN_FAILED, method="phone")
+        # A username may be all digits too. If it is an account's, name the account; the value is not logged.
+        user_id = get_user_model().objects.filter(username=login).values_list("pk", flat=True).first()
+        log_security_event(LOGIN_FAILED, user_id=user_id, method="phone" if user_id is None else "username")
     else:
         log_security_event(LOGIN_FAILED, username=login, method="username")
 
