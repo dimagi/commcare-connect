@@ -48,6 +48,7 @@ from commcare_connect.program.tasks import (
     send_program_invite_email,
 )
 from commcare_connect.utils.db import get_object_by_uuid_or_int
+from commcare_connect.utils.security_log import log_denied_as_not_found
 
 from .utils import AccessLevel, program_access_level_from_request, programs_accessible_to_org
 
@@ -259,6 +260,7 @@ def invite_organization(request, org_slug, pk):
 def manage_application(request, org_slug, application_id, action):
     application = get_object_or_404(ProgramApplication, id=application_id)
     if program_access_level_from_request(request, application.program) < AccessLevel.ADMIN:
+        log_denied_as_not_found()
         raise Http404()
 
     redirect_url = reverse("program:home", kwargs={"org_slug": org_slug})

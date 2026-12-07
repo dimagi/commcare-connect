@@ -94,6 +94,7 @@ from commcare_connect.utils.itertools import batched
 from commcare_connect.utils.oauth_tokens import TokenRefreshError
 from commcare_connect.utils.ocs_api import OcsApiError
 from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, LLO_ENTITY_INTERNAL_ACCESS
+from commcare_connect.utils.security_log import log_data_export, log_denied_as_not_found
 
 STREAM_CHUNK_SIZE = 2000
 BULK_MAX_ITEMS = 100  # JSON bulk-update: per-item FK validation + possible HQ sync/notification
@@ -104,6 +105,12 @@ logger = logging.getLogger(__name__)
 class BaseDataExportView(APIView):
     permission_classes = [IsAuthenticated, TokenHasScope]
     required_scopes = ["export"]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        if request.method == "GET" and response.status_code < 400:
+            log_data_export(type(self).__name__)
+        return response
 
 
 class BaseDataWriteView(APIView):
@@ -155,6 +162,7 @@ class OpportunityAdminView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_admin(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 
@@ -162,6 +170,7 @@ class OpportunityPMView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_pm(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 
@@ -267,9 +276,17 @@ def _accessible_opportunities(user):
 
 
 def _get_opportunity_or_404(user, opp_id):
+    return _get_accessible_or_404(_accessible_opportunities(user), opp_id)
+
+
+def _get_accessible_or_404(accessible, object_id):
+    """The object with this ID among those the caller may see, or NotFound. If it exists they were refused,
+    which is logged; if it does not, nothing was. The caller cannot tell the two apart."""
     try:
-        return _accessible_opportunities(user).get(id=opp_id)
-    except Opportunity.DoesNotExist:
+        return accessible.get(id=object_id)
+    except accessible.model.DoesNotExist:
+        if accessible.model.objects.filter(id=object_id).exists():
+            log_denied_as_not_found()
         raise NotFound()
 
 
@@ -305,31 +322,11 @@ def _get_scoped_attachment(request, opportunity):
 
 
 def _get_program_or_404(user, program_id):
-    try:
-        return (
-            Program.objects.filter(
-                organization__memberships__user=user,
-                id=program_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Program.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Program.objects.filter(organization__memberships__user=user).distinct(), program_id)
 
 
 def _get_org_or_404(user, org_id):
-    try:
-        return (
-            Organization.objects.filter(
-                memberships__user=user,
-                id=org_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Organization.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Organization.objects.filter(memberships__user=user).distinct(), org_id)
 
 
 class ProgramOpportunityOrganizationDataView(BaseDataExportView):
