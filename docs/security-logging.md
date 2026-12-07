@@ -84,7 +84,7 @@ generated file (`utils.celery.download_export_file`) and on each successful GET 
 
 Passwords, tokens, email addresses and phone numbers. Accounts are named by `user_id`.
 
-A text field is only logged as given if it is a plain token (letters, digits and `_.:@+-`, up to 64 characters).
+A text field is only logged as given if it is a plain token (letters, digits and `_.:+-`, up to 64 characters). `@` is left out so that an email address is masked even if a caller passes one.
 Anything else is logged as `?`, so a caller cannot forge a log line by putting a newline in a username.
 
 The client IP is personal data. How long it is kept is the retention of the CloudWatch log groups.

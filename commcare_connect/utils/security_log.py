@@ -33,7 +33,7 @@ EMAIL_CHANGED = "email_changed"
 DATA_EXPORTED = "data_exported"
 
 UNSAFE_VALUE = "?"
-_SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:@+\-]{1,64}")
+_SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:+\-]{1,64}")
 # URL kwargs that say what the request was about, and the field each is logged as.
 _URL_KWARG_FIELDS = {"org_slug": "org", "opp_id": "opp_id"}
 

@@ -60,7 +60,7 @@ class TestLogSecurityEvent:
 
         assert events(caplog) == [{"event": "login_failed", "method": "email"}]
 
-    @pytest.mark.parametrize("value", ["a b", "x\nWARNING forged", "a=b", "", "x" * 65])
+    @pytest.mark.parametrize("value", ["a b", "x\nWARNING forged", "a=b", "", "x" * 65, "someone@example.com"])
     def test_text_that_is_not_a_plain_token_is_masked(self, caplog, value):
         log_security_event("login_failed", username=value)
 
