@@ -103,7 +103,7 @@ from commcare_connect.opportunity.models import (
     VisitValidationStatus,
 )
 from commcare_connect.opportunity.services import (
-    message_recipients,
+    message_recipients_queryset,
     message_workers,
     suspend_workers,
     unsuspend_workers,
@@ -1052,7 +1052,7 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
 @opp_admin_access_required
 @opportunity_required
 def send_message_mobile_users(request, org_slug=None, opp_id=None):
-    users = message_recipients(request.opportunity)
+    users = message_recipients_queryset(request.opportunity)
     form = SendMessageMobileUsersForm(users=users, data=request.POST or None)
 
     if form.is_valid():

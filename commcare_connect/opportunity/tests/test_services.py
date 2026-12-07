@@ -7,7 +7,7 @@ from django.utils.timezone import now
 from commcare_connect.opportunity.services import (
     DEFAULT_MESSAGE_TITLE,
     find_missing_workers,
-    message_recipients,
+    message_recipients_queryset,
     message_workers,
     suspend_workers,
     unsuspend_workers,
@@ -106,7 +106,7 @@ def test_message_recipients_are_workers_who_accepted(opportunity):
     OpportunityAccessFactory(opportunity=opportunity, accepted=False)
     OpportunityAccessFactory(opportunity=OpportunityFactory(), accepted=True)
 
-    assert set(message_recipients(opportunity)) == {accepted.user, suspended.user}
+    assert set(message_recipients_queryset(opportunity)) == {accepted.user, suspended.user}
 
 
 @pytest.fixture

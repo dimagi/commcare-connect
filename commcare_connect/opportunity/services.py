@@ -9,7 +9,7 @@ from commcare_connect.users.models import User
 DEFAULT_MESSAGE_TITLE = "Notification from Connect"
 
 
-def message_recipients(opportunity):
+def message_recipients_queryset(opportunity):
     """The workers who can be sent a message about this opportunity: those who accepted it."""
     return User.objects.filter(
         pk__in=OpportunityAccess.objects.filter(opportunity=opportunity, accepted=True).values("user_id")
@@ -22,7 +22,7 @@ def message_workers(opportunity, usernames: list[str], title: str, body: str) ->
     Every username must be a message recipient. If any isn't, nothing is sent and those usernames are returned,
     in the order given.
     """
-    found = dict(message_recipients(opportunity).filter(username__in=usernames).values_list("username", "pk"))
+    found = dict(message_recipients_queryset(opportunity).filter(username__in=usernames).values_list("username", "pk"))
     missing = _usernames_not_found(usernames, found)
     if not missing:
         send_push_notification_task.delay_on_commit(list(found.values()), title or DEFAULT_MESSAGE_TITLE, body)
