@@ -422,6 +422,38 @@ class TestOpportunityChangeForm:
 
 
 @pytest.mark.django_db
+class TestOpportunityChangeFormLearnLess:
+    @pytest.fixture(autouse=True)
+    def credentials_switch(self):
+        with override_switch(OPPORTUNITY_CREDENTIALS, active=True):
+            yield
+
+    def test_hides_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        assert "learn_level" not in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_keeps_learn_level_with_learn_app(self, opportunity):
+        assert "learn_level" in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_saves_no_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        form = change_form(
+            opportunity,
+            None,
+            enable_credentials="on",
+            learn_level=UserCredential.LearnLevel.LEARN_PASSED,
+            delivery_level=UserCredential.DeliveryLevel.TWENTY_FIVE,
+        )
+        assert form.is_valid(), form.errors
+
+        form.save()
+
+        assert CredentialConfiguration.objects.get(opportunity=opportunity).learn_level is None
+
+
+@pytest.mark.django_db
 class TestOpportunityInitUpdateForm:
     @pytest.fixture
     def opportunity(self, organization):
