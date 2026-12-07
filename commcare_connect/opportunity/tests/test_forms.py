@@ -891,7 +891,7 @@ class TestAutomatedPaymentInvoiceForm:
         entities["other"].save()
         form = self._form(valid_opportunity, instance=invoice, read_only=True)
         assert form.fields["bill_to"].initial == f"Dimagi South Africa\n{entities['other'].address}"
-        assert form.fields["bill_to"].widget.attrs["readonly"] == "readonly"
+        assert form.fields["bill_to"].disabled
 
     def test_form_initialization(self, valid_opportunity):
         valid_opportunity.start_date = datetime.date(2025, 1, 15)
@@ -1221,10 +1221,7 @@ class TestAutomatedPaymentInvoiceForm:
         )
 
         for name, field in form.fields.items():
-            if name == "description":
-                assert field.widget.attrs.get("readonly") is None
-            else:
-                assert field.widget.attrs.get("readonly") == "readonly"
+            assert field.disabled is (name not in ("description", "usd_currency")), name
 
         assert form.fields["start_date"].initial == "2025-10-01"
         assert form.fields["end_date"].initial == "2025-10-31"

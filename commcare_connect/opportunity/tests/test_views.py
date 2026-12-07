@@ -1818,10 +1818,10 @@ class TestInvoiceReviewView(BaseTestInvoiceView):
             form = response.context["form"]
             assert form.read_only is True
             for field_name, field in form.fields.items():
-                if field_name == "description":
-                    assert field.widget.attrs.get("readonly") is None, f"Field {field_name} should be editable"
+                if field_name in ("description", "usd_currency"):
+                    assert not field.disabled, f"Field {field_name} should not be disabled"
                 else:
-                    assert field.widget.attrs.get("readonly") == "readonly", f"Field {field_name} should be readonly"
+                    assert field.disabled, f"Field {field_name} should be disabled"
 
         response = client.get(url)
         assert_readonly_form(response)
