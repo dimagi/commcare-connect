@@ -8,6 +8,7 @@ from commcare_connect.solicitation.views import (
     MarketplaceAttachmentView,
     MarketplaceDetailView,
     MarketplaceListView,
+    MyReviewsView,
     ReceivedApplicationsView,
     SolicitationCancelView,
     SolicitationCloseView,
@@ -66,4 +67,9 @@ received_application_urlpatterns = [
     path("shortlist/", view=ApplicationShortlistView.as_view(), name="shortlist"),
     path("unshortlist/", view=ApplicationUnshortlistView.as_view(), name="unshortlist"),
     path("reject/", view=ApplicationRejectView.as_view(), name="reject"),
+]
+
+# Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.
+review_urlpatterns = [
+    path("", view=MyReviewsView.as_view(), name="list"),
 ]

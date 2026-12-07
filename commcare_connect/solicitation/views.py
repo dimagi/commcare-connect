@@ -20,7 +20,7 @@ from django_tables2 import SingleTableMixin, SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
+from commcare_connect.organization.decorators import org_pm_required, org_view_access_required
 from commcare_connect.solicitation.filters import MarketplaceFilterSet, ReceivedApplicationFilterSet
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
@@ -47,6 +47,7 @@ from commcare_connect.solicitation.tables import (
     SolicitationApplicationTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
+    SolicitationReviewsTable,
     SolicitationTable,
 )
 from commcare_connect.solicitation.tasks import (
@@ -607,6 +608,23 @@ class ApplicationRejectView(ApplicationBulkActionView):
     changes = {"status": SolicitationApplication.Status.REJECTED}
     email = "rejected"
     done_message = _("Rejected %(count)d application(s).")
+
+
+@method_decorator(org_view_access_required, name="dispatch")
+class MyReviewsView(WaffleSwitchMixin, SingleTableView):
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationReviewsTable
+    template_name = "solicitation/my_reviews.html"
+
+    def get_queryset(self):
+        return (
+            Solicitation.objects.filter(organization=self.request.org)
+            .reviewed_by(self.request.user)
+            .order_by("application_deadline", "pk")
+        )
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
 
 
 # Public marketplace ---------------------------------------------------------------------------------------------

@@ -675,6 +675,13 @@ class TestSolicitationReviewers:
         subjects = [call.kwargs["subject"] for call in mock_send_mail.delay.call_args_list]
         assert subjects == ([subject] if subject else [])
         assert sent_to(mock_send_mail) == ([[email]] if subject else [])
+        if subject:
+            reviews_url = build_absolute_uri(
+                None, reverse("solicitation_reviews:list", args=[assignment.solicitation.organization.slug])
+            )
+            sent = mock_send_mail.delay.call_args.kwargs
+            assert reviews_url in sent["message"]
+            assert reviews_url in sent["html_message"]
 
 
 @pytest.mark.django_db
