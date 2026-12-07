@@ -190,9 +190,15 @@ def opportunity_required(view_func):
             raise Http404("Organization slug not provided.")
 
         if getattr(request, "opportunity", None) is None:
-            request.opportunity = get_object_by_uuid_or_int(
-                Opportunity.objects.select_related("program"), opp_id, uuid_field="opportunity_id"
-            )
+            try:
+                request.opportunity = get_object_by_uuid_or_int(
+                    Opportunity.objects.select_related("program"), opp_id, uuid_field="opportunity_id"
+                )
+            except Http404:
+                # The gate below this decorator would have refused and logged it, had it run first.
+                if request.user.is_authenticated:
+                    log_denied_as_not_found()
+                raise
         return view_func(request, org_slug=org_slug, opp_id=opp_id, *args, **kwargs)
 
     _inner._has_opportunity_required_decorator = True

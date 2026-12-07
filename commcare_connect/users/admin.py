@@ -1,6 +1,7 @@
 import logging
 
 from django.contrib import admin
+from django.contrib.admin.utils import unquote
 from django.contrib.auth import admin as auth_admin
 from django.contrib.auth import get_user_model
 from django.utils.translation import gettext_lazy as _
@@ -74,11 +75,19 @@ class UserAdmin(auth_admin.UserAdmin):
             log_security_event(EMAIL_CHANGED, logging.INFO, user_id=obj.pk, change="changed")
 
     def user_change_password(self, request, id, form_url=""):
+        before = self._stored_password(request, id)
         response = super().user_change_password(request, id, form_url)
-        # It redirects once the new password is saved, and shows the form again otherwise.
-        if request.method == "POST" and response.status_code == 302:
-            log_security_event(PASSWORD_CHANGED, logging.INFO, user_id=int(id))
+        # A redirect is not proof: Django also redirects when it rejects the submission. A saved password is
+        # always stored differently, because it is salted afresh.
+        after = self._stored_password(request, id)
+        if after is not None and after != before:
+            log_security_event(PASSWORD_CHANGED, logging.INFO, user_id=after[0])
         return response
+
+    def _stored_password(self, request, id):
+        """The account's pk and its password as stored, or None if there is no such account."""
+        user = self.get_object(request, unquote(id))
+        return None if user is None else (user.pk, user.password)
 
 
 @admin.register(PrimarySector)

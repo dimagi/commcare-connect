@@ -134,7 +134,18 @@ class TestLogins:
         [event] = events(caplog)
         assert event["user_id"] == password_user.pk
 
-    @pytest.mark.parametrize("login", ["+12025550123", "202 555 0123", "(202) 555-0123"])
+    def test_an_email_two_accounts_hold_logs_the_one_that_verified_it(self, client, password_user, caplog):
+        EmailAddress.objects.create(user=UserFactory(), email="shared@example.com", verified=False)
+        EmailAddress.objects.create(user=password_user, email="shared@example.com", verified=True)
+
+        self.login(client, "shared@example.com", "wrong")
+
+        [event] = events(caplog)
+        assert event["user_id"] == password_user.pk
+
+    @pytest.mark.parametrize(
+        "login", ["+12025550123", "202 555 0123", "(202) 555-0123", "+12025550123x9", "202 555 0123 ext. 9"]
+    )
     def test_a_phone_number_typed_as_the_username_is_not_logged(self, caplog, login):
         user_login_failed.send(sender=None, credentials={"username": login, "password": "wrong"})
 
@@ -189,6 +200,20 @@ class TestRefusedRequests:
         assert event["opp_id"] == str(opportunity.opportunity_id)
         assert "route" in event
 
+    def test_an_opportunity_that_does_not_exist_is_logged_whichever_decorator_runs_first(
+        self, client, user, organization, caplog
+    ):
+        client.force_login(user)
+        caplog.clear()
+        missing = "3eb3f5f2-7575-4ffb-b788-841013f20b6a"
+
+        # opportunity_required sits above the access gate on this view, so it is the one to answer.
+        response = client.get(
+            reverse("opportunity:audit:audit_report_detail", args=(organization.slug, missing, missing))
+        )
+
+        denied_as_not_found(response, caplog, user)
+
     def test_a_page_that_does_not_exist_logs_nothing(self, client, user, caplog):
         client.force_login(user)
         caplog.clear()
@@ -241,7 +266,8 @@ class TestRefusedRequests:
         assert event["event"] == "health_check_denied"
         assert "wrong" not in caplog.text
 
-    def test_unknown_health_check_subset_logs_nothing(self, client, caplog):
+    def test_unknown_health_check_subset_logs_nothing(self, client, settings, caplog):
+        settings.HEALTH_CHECK_TOKENS = []  # A token set in .env would make this a refusal.
         assert client.get("/status/nope/").status_code == 404
         assert events(caplog) == []
 
@@ -350,6 +376,17 @@ class TestAdminCredentialChanges:
             {"password1": "one-password-1", "password2": "a-different-one-2", "usable_password": "true"},
         )
 
+        assert events(caplog) == []
+
+    def test_a_submission_django_redirects_without_saving_logs_nothing(self, admin_client, user, caplog):
+        caplog.clear()
+
+        # Asks to disable the password without the button that confirms it.
+        response = admin_client.post(
+            reverse("admin:auth_user_password_change", args=(user.pk,)), {"usable_password": "false"}
+        )
+
+        assert response.status_code == 302
         assert events(caplog) == []
 
     @pytest.fixture

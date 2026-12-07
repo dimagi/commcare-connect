@@ -82,14 +82,16 @@ _EMAIL_CHANGES = {
 }
 
 
-# What someone types when they take the login field for a phone number field. No username looks like this.
-_PHONE_NUMBER = re.compile(r"\+?[\d\s().\-]{7,}")
+# What someone types when they take the login field for a phone number field, with or without an extension
+# ("x9", "ext. 9"). No username looks like this.
+_PHONE_NUMBER = re.compile(r"\+?[\d\s().\-]{7,}(?:\s*(?:x|ext\.?)\s*\d+)?", re.IGNORECASE)
 
 
 def _user_id_for_email(email):
     """The account that signs in with `email`, the way allauth finds it: any address on the account, not
-    only the primary one that `User.email` holds."""
-    user_id = EmailAddress.objects.filter(email__iexact=email).values_list("user_id", flat=True).first()
+    only the primary one that `User.email` holds, and the account that verified it before one that did not."""
+    addresses = EmailAddress.objects.filter(email__iexact=email).order_by("-verified", "pk")
+    user_id = addresses.values_list("user_id", flat=True).first()
     if user_id is not None:
         return user_id
     return get_user_model().objects.filter(email__iexact=email).values_list("pk", flat=True).first()
