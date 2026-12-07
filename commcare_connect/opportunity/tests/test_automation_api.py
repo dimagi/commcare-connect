@@ -39,14 +39,6 @@ def opp_with_deliver_units(program_manager_org, organization):
     return opportunity, du1, du2
 
 
-@pytest.fixture
-def active_opportunity(program_manager_org, organization):
-    program = ProgramFactory(organization=program_manager_org)
-    opportunity = OpportunityFactory(program=program, organization=organization, active=True)
-    PaymentUnitFactory(opportunity=opportunity)
-    return opportunity
-
-
 @pytest.mark.django_db
 class TestPaymentUnits:
     def test_create_payment_units(self, api_client, program_manager_org_user_admin, opp_with_deliver_units):

@@ -5,8 +5,10 @@ import pytest
 from commcare_connect.opportunity.tests.factories import (
     ExchangeRateFactory,
     OpportunityAccessFactory,
+    OpportunityFactory,
     PaymentUnitFactory,
 )
+from commcare_connect.program.tests.factories import ProgramFactory
 
 
 @pytest.fixture
@@ -16,3 +18,11 @@ def billing_setup(db):
     payment_unit = PaymentUnitFactory(opportunity=access.opportunity, amount=100, org_amount=20)
     ExchangeRateFactory(currency_code="USD", rate=1, rate_date=date(2020, 1, 1))
     return access, payment_unit
+
+
+@pytest.fixture
+def active_opportunity(program_manager_org, organization):
+    program = ProgramFactory(organization=program_manager_org)
+    opportunity = OpportunityFactory(program=program, organization=organization, active=True)
+    PaymentUnitFactory(opportunity=opportunity)
+    return opportunity

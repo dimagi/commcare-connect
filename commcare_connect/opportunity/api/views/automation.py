@@ -1,6 +1,9 @@
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
+from oauth2_provider.contrib.rest_framework import IsAuthenticatedOrTokenHasScope
+from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -10,10 +13,14 @@ from commcare_connect.opportunity.api.serializers.automation import (
     PaymentUnitListCreateSerializer,
     PaymentUnitResponseSerializer,
     UserInviteSerializer,
+    WorkerSuspendSerializer,
+    WorkerUnsuspendSerializer,
 )
 from commcare_connect.opportunity.models import Opportunity
+from commcare_connect.opportunity.services import find_missing_workers, suspend_workers, unsuspend_workers
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
+from commcare_connect.program.utils import user_is_opportunity_pm
 
 
 class OpportunityAPIView(APIView):
@@ -21,13 +28,32 @@ class OpportunityAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def get_opportunity(self):
-        opportunity = get_object_or_404(
+    def lookup_opportunity(self):
+        return get_object_or_404(
             Opportunity.objects.select_related("program__organization"), opportunity_id=self.kwargs["opportunity_id"]
         )
+
+    def get_opportunity(self):
+        opportunity = self.lookup_opportunity()
         allowed_orgs = [opportunity.organization, opportunity.program.organization]
         if not any(user_is_org_admin(self.request.user, org) for org in allowed_orgs):
             self.permission_denied(self.request)
+        return opportunity
+
+
+class OpportunityPMAPIView(OpportunityAPIView):
+    """Only for program manager admins (and ALL_ORG_ACCESS users). Everyone else gets a 404.
+
+    Writes, so OAuth tokens need the `write` scope; session users pass.
+    """
+
+    permission_classes = [IsAuthenticatedOrTokenHasScope]
+    required_scopes = ["write"]
+
+    def get_opportunity(self):
+        opportunity = self.lookup_opportunity()
+        if not user_is_opportunity_pm(self.request.user, opportunity):
+            raise NotFound()
         return opportunity
 
 
@@ -90,3 +116,65 @@ class InviteUsersView(OpportunityAPIView):
             {"invited_count": len(phone_numbers), "message": _("User invitations are being processed")},
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+def _suspension_schema(request_serializer, description):
+    return extend_schema_view(
+        post=extend_schema(
+            description=description,
+            request=request_serializer,
+            responses={
+                200: serializers.ListSerializer(child=serializers.CharField()),
+                400: inline_serializer(
+                    "WorkerSuspensionError",
+                    fields={
+                        "usernames": serializers.ListField(child=serializers.CharField()),
+                        "error": serializers.CharField(),
+                    },
+                ),
+                404: None,
+            },
+        )
+    )
+
+
+class WorkerSuspensionView(OpportunityPMAPIView):
+    def post(self, request, opportunity_id):
+        opportunity = self.get_opportunity()
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        usernames = serializer.validated_data["usernames"]
+        missing = find_missing_workers(opportunity, usernames)
+        if missing:
+            return Response(
+                {
+                    "usernames": missing,
+                    "error": _("No worker with these usernames exists on this opportunity."),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        self.apply(opportunity, usernames, serializer.validated_data)
+        return Response(usernames)
+
+    def apply(self, opportunity, usernames, validated_data):
+        raise NotImplementedError
+
+
+@_suspension_schema(
+    WorkerSuspendSerializer, "Suspend workers on the opportunity. Fails with 400 if any username is not a worker."
+)
+class WorkerSuspendView(WorkerSuspensionView):
+    serializer_class = WorkerSuspendSerializer
+
+    def apply(self, opportunity, usernames, validated_data):
+        suspend_workers(opportunity, usernames, validated_data["reason"])
+
+
+@_suspension_schema(
+    WorkerUnsuspendSerializer, "Lift the suspension of workers. Fails with 400 if any username is not a worker."
+)
+class WorkerUnsuspendView(WorkerSuspensionView):
+    serializer_class = WorkerUnsuspendSerializer
+
+    def apply(self, opportunity, usernames, validated_data):
+        unsuspend_workers(opportunity, usernames)
