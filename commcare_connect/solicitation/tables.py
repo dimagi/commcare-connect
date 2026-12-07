@@ -7,7 +7,12 @@ from django.utils.translation import gettext_lazy as _
 from django_tables2 import columns
 
 from commcare_connect.opportunity.tables import STAT_COLUMN_ATTRS
-from commcare_connect.solicitation.models import Solicitation, SolicitationApplicationReview
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationApplicationReview,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tables import DMYTColumn, IndexColumn, order_empty_last, select_column
 
 
@@ -86,6 +91,22 @@ class SolicitationTable(tables.Table):
         return render_to_string("solicitation/row_actions.html", {"actions": actions}) if actions else ""
 
 
+class SolicitationReviewsTable(tables.Table):
+    title = columns.Column(verbose_name=_("Title"))
+    type = columns.Column(verbose_name=_("Type"))
+    review_role = columns.Column(verbose_name=_("Your role"))
+    status = columns.TemplateColumn(verbose_name=_("Status"), template_name="solicitation/status_badge.html")
+    application_deadline = DMYTColumn(verbose_name=_("Deadline"))
+
+    class Meta:
+        model = Solicitation
+        fields = ("title", "type", "review_role", "status", "application_deadline")
+        empty_text = _("You are not on the review team of any of this organization's solicitations.")
+
+    def render_review_role(self, value):
+        return SolicitationReviewer.Role(value).label
+
+
 class SolicitationInvitationTable(tables.Table):
     select = select_column()
     index = IndexColumn()
@@ -124,6 +145,12 @@ class SolicitationApplicationTable(tables.Table):
     Expects rows annotated by SolicitationApplicationQuerySet.with_review_summary.
     """
 
+    select = select_column(
+        td_extra={
+            "name": "ids",
+            "disabled": lambda record: record.status != SolicitationApplication.Status.UNDER_REVIEW or None,
+        }
+    )
     # Each sortable column also orders by pk, so rows with equal values stay in the same order across pages.
     solicitation = columns.Column(
         verbose_name=_("Solicitation"), accessor="solicitation__title", order_by=("solicitation__title", "pk")
