@@ -176,7 +176,8 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
             "date_of_expense",
         )
         widgets = {
-            "date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            # `readonly`, not `disabled`: browsers leave disabled fields out of the POST.
+            "date": forms.DateInput(attrs={"type": "date", "readonly": "readonly"}, format="%Y-%m-%d"),
             "start_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "end_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "title": forms.TextInput(attrs={"placeholder": _("e.g. October Services")}),
@@ -218,8 +219,6 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
             self.fields["status"] = forms.CharField(required=False, label=gettext("Invoice Status"))
             for field in self.fields.values():
                 field.widget.attrs["readonly"] = "readonly"
-        else:
-            self.fields["date"].widget.attrs.update({"readonly": "readonly"})
 
         if not self.instance.pk:
             self.fields["invoice_number"].initial = generate_invoice_number()
