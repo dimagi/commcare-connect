@@ -31,6 +31,7 @@ from commcare_connect.users.tests.factories import (
     ProgramManagerOrgWithUsersFactory,
     UserFactory,
 )
+from commcare_connect.utils.permission_const import ORG_MANAGEMENT_SETTINGS_ACCESS
 
 
 @pytest.fixture(autouse=True)
@@ -219,6 +220,20 @@ def ensure_currency_country_data(db):
     migration_module.load_currency_and_country_data(django_apps, schema_editor=None)
 
 
+@pytest.fixture(autouse=True)
+def ensure_default_billed_entity(db):
+    # transaction=True tests flush the row migration 0160 seeds, and invoices can't be created without a default.
+    # Same text as the seed, so the PDF still matches the old hardcoded address after a flush.
+    BilledEntity = django_apps.get_model("opportunity", "BilledEntity")
+    BilledEntity.objects.get_or_create(
+        is_default=True,
+        defaults={
+            "name": "Dimagi, Inc.",
+            "address": "245 Main Street, 2nd Floor\nCambridge, MA 02142, USA\n+1 617.649.2214",
+        },
+    )
+
+
 @pytest.fixture
 def anonymous_request(rf):
     """Builds a RequestFactory request with the user, session and messages that templates and allauth expect."""
@@ -234,8 +249,17 @@ def anonymous_request(rf):
 
 
 @pytest.fixture
-def hq_grants_app_access(monkeypatch):
-    """HQ lets every key fetch every app, for tests of opportunity forms that aren't about the key check."""
-    monkeypatch.setattr(
-        "commcare_connect.opportunity.forms.app_access_errors", lambda api_key, apps: [None for _app in apps]
+def settings_admin(user):
+    app_label, codename = ORG_MANAGEMENT_SETTINGS_ACCESS.split(".")
+    user.user_permissions.add(
+        user.user_permissions.model.objects.get(content_type__app_label=app_label, codename=codename)
     )
+    return user
+
+
+@pytest.fixture
+def hq_grants_app_access(monkeypatch):
+    """HQ lets every key fetch every app and create mobile workers everywhere, for tests of the opportunity forms
+    and the managed opportunity API that aren't about the key check."""
+    for module in ("commcare_connect.opportunity.forms", "commcare_connect.program.api.serializers"):
+        monkeypatch.setattr(f"{module}.check_api_key_access", lambda api_key, paths: [None for _path in paths])

@@ -23,9 +23,11 @@ from commcare_connect.opportunity.models import (
 
 
 class LearnModuleSerializer(serializers.ModelSerializer):
+    time_estimate_minutes = serializers.IntegerField(source="estimated_minutes", read_only=True)
+
     class Meta:
         model = LearnModule
-        fields = ["slug", "name", "description", "time_estimate", "id"]
+        fields = ["slug", "name", "description", "time_estimate", "time_estimate_minutes", "id"]
 
 
 class CommCareAppSerializer(serializers.ModelSerializer):
@@ -49,7 +51,7 @@ class CommCareAppSerializer(serializers.ModelSerializer):
         ]
 
     def get_install_url(self, obj):
-        return f"{obj.hq_server.url}/a/{obj.cc_domain}/apps/download/{obj.cc_app_id}/media_profile.ccpr"
+        return f"{obj.hq_server.url}/a/{obj.cc_domain}/apps/download/{obj.cc_app_id}/media_profile.ccpr?latest=true"
 
     def get_passing_score(self, obj):
         if obj.passing_score is None:

@@ -45,12 +45,14 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tasks import (
     download_inaccessibility_request_attachments,
     download_user_visit_attachments,
     notify_user_for_scored_assessment,
 )
 from commcare_connect.opportunity.visit_import import update_payment_accrued_for_user
+from commcare_connect.organization.context_selector import clear_visit_stats_cache
 from commcare_connect.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -113,13 +115,24 @@ def _get_matching_blocks(jsonpath, xform):
 
 
 def get_or_create_learn_module(app, module_data):
+    slug = module_data["@id"]
+    # Resolve estimates only for a new module, so a mismatch warning isn't logged on every submission.
+    module = LearnModule.objects.filter(app=app, slug=slug).first()
+    if module:
+        return module
+    hours, minutes = resolve_time_estimate(
+        module_data.get("time_estimate"), module_data.get("time_estimate_minutes"), slug
+    )
+    if hours is None:
+        raise ProcessingError(f"Learn module {slug} has no time estimate")
     module, _ = LearnModule.objects.get_or_create(
         app=app,
-        slug=module_data["@id"],
+        slug=slug,
         defaults=dict(
             name=module_data["name"],
             description=module_data["description"],
-            time_estimate=module_data["time_estimate"],
+            time_estimate=hours,
+            time_estimate_minutes=minutes,
         ),
     )
     return module
@@ -580,6 +593,7 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
             user_visit.over_limit_reasons = over_limit_reasons
 
         user_visit.save()
+        clear_visit_stats_cache(opportunity.id)
 
         if work_area:
             work_area.update_status()

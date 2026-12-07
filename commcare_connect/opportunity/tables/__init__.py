@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 import django_tables2 as tables
 from django.contrib.humanize.templatetags.humanize import intcomma
+from django.template.defaultfilters import linebreaksbr
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import format_html
@@ -11,6 +12,7 @@ from django.utils.translation import gettext_lazy
 from django_tables2 import columns
 
 from commcare_connect.opportunity.models import (
+    BilledEntity,
     DeliverUnit,
     DeliveryType,
     LearnModule,
@@ -662,6 +664,7 @@ class LearnModuleTable(tables.Table):
     index = IndexColumn()
     name = tables.Column(verbose_name=_("Module Name"))
     description = tables.Column(verbose_name=_("Module Description"))
+    time_estimate = tables.Column(verbose_name=_("Time Estimate"), accessor="estimated_minutes")
 
     class Meta:
         model = LearnModule
@@ -670,7 +673,12 @@ class LearnModuleTable(tables.Table):
         empty_text = "No Learn Module for this opportunity."
 
     def render_time_estimate(self, value):
-        return f"{value}hr"
+        hours, minutes = divmod(value, 60)
+        if not hours:
+            return _("%(minutes)s min") % {"minutes": minutes}
+        if not minutes:
+            return _("%(hours)s hr") % {"hours": hours}
+        return _("%(hours)s hr %(minutes)s min") % {"hours": hours, "minutes": minutes}
 
 
 class DeliverUnitTable(tables.Table):
@@ -697,8 +705,6 @@ class PaymentUnitTable(OrgContextTable):
 
     def __init__(self, *args, **kwargs):
         self.can_edit = kwargs.pop("is_program_manager", False)
-        if not self.can_edit:
-            kwargs["exclude"] = "org_amount"
         super().__init__(*args, **kwargs)
 
     class Meta:
@@ -743,3 +749,24 @@ class DeliveryTypeTable(ManagedOptionTable):
 
     class Meta(ManagedOptionTable.Meta):
         model = DeliveryType
+
+
+class BilledEntityTable(ManagedOptionTable):
+    name = columns.Column(verbose_name=gettext_lazy("Entity name"))
+    address = columns.Column(
+        verbose_name=gettext_lazy("Address"), orderable=False, attrs={"td": {"class": "whitespace-normal"}}
+    )
+    invoice_count = columns.Column(verbose_name=gettext_lazy("Invoices"), attrs=STAT_COLUMN_ATTRS)
+    is_default = columns.TemplateColumn(
+        verbose_name=gettext_lazy("Default"), template_name="users/billed_entities/default_column.html"
+    )
+    is_active = columns.BooleanColumn(verbose_name=gettext_lazy("Active"), attrs=STAT_COLUMN_ATTRS)
+
+    class Meta(ManagedOptionTable.Meta):
+        model = BilledEntity
+        fields = ("name", "address", "invoice_count", "is_default", "is_active")
+        exclude = ("slug", "description")
+        sequence = (*fields, "actions")
+
+    def render_address(self, value):
+        return linebreaksbr(value)

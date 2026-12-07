@@ -22,7 +22,7 @@ class ApplicationFactory(DictFactory):
 
 class CommCareAppFactory(DjangoModelFactory):
     organization = SubFactory(OrganizationFactory)
-    cc_domain = Faker("name")
+    cc_domain = Faker("slug")
     cc_app_id = Faker("uuid4")
     name = Faker("name")
     description = Faker("text")
@@ -98,6 +98,7 @@ class LearnModuleFactory(DjangoModelFactory):
     name = Faker("name")
     description = Faker("text")
     time_estimate = Faker("pyint", min_value=1, max_value=10)
+    time_estimate_minutes = LazyAttribute(lambda o: o.time_estimate * 60)
 
     class Meta:
         model = "opportunity.LearnModule"
@@ -274,6 +275,16 @@ class PaymentInvoiceFactory(DjangoModelFactory):
 
     class Meta:
         model = "opportunity.PaymentInvoice"
+
+
+class BilledEntityFactory(DjangoModelFactory):
+    name = Faker("company")
+    address = Faker("address")
+    is_active = True
+    is_default = False
+
+    class Meta:
+        model = "opportunity.BilledEntity"
 
 
 class InvoiceFinanceRequestFactory(DjangoModelFactory):

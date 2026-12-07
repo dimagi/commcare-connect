@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% load render_table from django_tables2 %}
+{% block title %}
+  {% translate "Applications" %}
+{% endblock title %}
+{% block content %}
+  <div id="application-list"
+       class="flex flex-col gap-2 w-full"
+       hx-swap="outerHTML"
+       x-data="selectableTable({ selector: 'input[name=ids]' })">
+    <div class="flex flex-wrap items-center justify-between gap-3 w-full px-4 py-2 bg-slate-50 rounded-lg shadow-sm min-h-14">
+      <h1 class="text-sm text-brand-deep-purple">{% translate "Applications" %}</h1>
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2"
+             hx-include="#application-list input[name=ids]"
+             hx-target="#application-list"
+             hx-select="#application-list"
+             hx-select-oob="#messages"
+             hx-swap="outerHTML">
+          <button type="button"
+                  class="button button-sm outline-style"
+                  hx-post="{% url 'received_applications:shortlist' request.org.slug %}"
+                  :disabled="selected.length === 0">
+            <i class="fa-solid fa-star text-brand-deep-purple"></i>
+            {% translate "Shortlist" %}
+          </button>
+          <button type="button"
+                  class="button button-sm outline-style"
+                  hx-post="{% url 'received_applications:unshortlist' request.org.slug %}"
+                  :disabled="selected.length === 0">
+            <i class="fa-regular fa-star text-brand-deep-purple"></i>
+            {% translate "Unshortlist" %}
+          </button>
+          <button type="button"
+                  class="button button-sm negative-outline"
+                  hx-post="{% url 'received_applications:reject' request.org.slug %}"
+                  hx-trigger="confirmed"
+                  data-title="{% translate "Reject applications" %}"
+                  data-message="{% translate "Reject __count__ application(s)? Each applicant is emailed, and their reviews close." %}"
+                  data-confirm="{% translate "Reject" %}"
+                  @click="const button = $el; $store.confirmModal.show({ title: button.dataset.title, message: button.dataset.message.replace('__count__', selected.length), confirmBtnText: button.dataset.confirm, confirmBtnRed: true, onConfirm: () => htmx.trigger(button, 'confirmed') })"
+                  :disabled="selected.length === 0">
+            <i class="fa-solid fa-ban"></i>
+            {% translate "Reject" %}
+          </button>
+        </div>
+        {% if filters_applied %}
+          <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
+        {% endif %}
+        {% include "components/filter_modal.html" with form_id="applicationFilterForm" hx_target="#application-list" %}
+      </div>
+    </div>
+    <div class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
+  </div>
+  {% include "components/confirm_modal.html" %}
+{% endblock content %}
+{% block inline_javascript %}
+  {% include "components/tables/selectable_table.html" %}
+{% endblock inline_javascript %}

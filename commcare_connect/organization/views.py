@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
@@ -27,6 +27,7 @@ from rest_framework.decorators import api_view
 
 from commcare_connect.opportunity.forms import ExportFormatForm
 from commcare_connect.opportunity.helpers import opportunities_orphaned_by_removal
+from commcare_connect.organization.context_selector import selector_tree
 from commcare_connect.organization.decorators import org_admin_access_required, org_profile_edit_access_required
 from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
 from commcare_connect.organization.forms import (
@@ -47,6 +48,7 @@ from commcare_connect.organization.tables import (
 )
 from commcare_connect.organization.tasks import export_contacts, send_org_invite
 from commcare_connect.program.utils import AccessLevel, org_access_level_from_request
+from commcare_connect.solicitation.models import SolicitationReviewer
 from commcare_connect.users.models import User
 from commcare_connect.utils.celery import download_export_file, render_export_status
 from commcare_connect.utils.tables import get_validated_page_size
@@ -69,6 +71,13 @@ def organization_create(request):
         return redirect("opportunity:list", org.slug)
 
     return render(request, "organization/organization_create.html", context={"form": form})
+
+
+@login_required
+@require_GET
+def context_selector_tree(request: HttpRequest) -> JsonResponse:
+    """Organizations, programs and opportunities for the header's context selector."""
+    return JsonResponse({"organizations": selector_tree(request.user)})
 
 
 @login_required
@@ -162,6 +171,10 @@ def remove_members(request, org_slug):
         return redirect(redirect_url)
 
     if membership_ids:
+        # Reviewers are picked from the organization's members, so a removed member leaves its review teams.
+        SolicitationReviewer.objects.filter(
+            solicitation__organization=request.org, user__in=memberships.values("user")
+        ).delete()
         memberships.delete()
         messages.success(request, message=gettext("Selected members have been removed from the organization."))
 

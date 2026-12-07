@@ -1,9 +1,12 @@
 import django_filters
+from crispy_forms.layout import Field, Layout
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from commcare_connect.opportunity.forms import CHECKBOX_CLASS
 from commcare_connect.opportunity.models import Country, DeliveryType
-from commcare_connect.solicitation.models import Solicitation
+from commcare_connect.solicitation.forms import TOGGLE_WRAPPER_CLASS
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
 from commcare_connect.utils.datetime import DateRanges
 from commcare_connect.utils.filters import CSRFExemptForm, PresetDateRangeFilter
 
@@ -42,8 +45,8 @@ class MarketplaceFilterSet(django_filters.FilterSet):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Only values some listed solicitation uses: any other option would always come back empty, and one taken
-        # from a private or closed solicitation would give away that it exists.
-        listed = Solicitation.objects.public()
+        # from a closed solicitation, or a private one the user wasn't invited to, would give away that it exists.
+        listed = Solicitation.objects.public() | Solicitation.objects.invited_to(self.request.user)
         self._set_queryset_or_drop("country", Country.objects.filter(code__in=listed.values("country")))
         self._set_queryset_or_drop("delivery_type", DeliveryType.objects.filter(pk__in=listed.values("delivery_type")))
 
@@ -59,3 +62,43 @@ class MarketplaceFilterSet(django_filters.FilterSet):
     def _submitted(self, name):
         """Whether the request picked any value for the multi-select ``name``."""
         return any(forms.SelectMultiple().value_from_datadict(self.data, {}, name) or [])
+
+
+def _application_status_filter():
+    # The lists only show responses, so drafts and withdrawn applications are never there to filter for.
+    choices = [
+        (value, label)
+        for value, label in SolicitationApplication.Status.choices
+        if value not in SolicitationApplication.NON_RESPONSE_STATUSES
+    ]
+    return django_filters.ChoiceFilter(label=_("Status"), choices=choices, empty_label=_("All statuses"))
+
+
+def _shortlisted_only_filter():
+    return django_filters.BooleanFilter(
+        label=_("Shortlisted only"),
+        widget=forms.CheckboxInput(),
+        method=lambda queryset, name, value: queryset.filter(shortlisted=True) if value else queryset,
+    )
+
+
+class ReceivedApplicationFilterSet(django_filters.FilterSet):
+    solicitation = django_filters.ModelChoiceFilter(
+        label=_("Solicitation"),
+        queryset=lambda request: Solicitation.objects.filter(organization=request.org).order_by("title"),
+        to_field_name="solicitation_id",
+        empty_label=_("All solicitations"),
+    )
+    status = _application_status_filter()
+    shortlisted = _shortlisted_only_filter()
+
+    class Meta:
+        form = CSRFExemptForm
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.form.helper.layout = Layout(
+            "solicitation",
+            "status",
+            Field("shortlisted", css_class=CHECKBOX_CLASS, wrapper_class=TOGGLE_WRAPPER_CLASS),
+        )
