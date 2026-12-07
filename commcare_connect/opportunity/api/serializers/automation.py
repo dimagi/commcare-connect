@@ -193,12 +193,12 @@ class UserInviteSerializer(serializers.Serializer):
         return data
 
 
-class WorkerUnsuspendSerializer(serializers.Serializer):
+class WorkerUsernamesSerializer(serializers.Serializer):
     usernames = serializers.ListField(child=serializers.CharField(), min_length=1, max_length=100)
 
     def validate_usernames(self, usernames):
         return list(dict.fromkeys(usernames))
 
 
-class WorkerSuspendSerializer(WorkerUnsuspendSerializer):
+class WorkerSuspendSerializer(WorkerUsernamesSerializer):
     reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")

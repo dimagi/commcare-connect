@@ -8,12 +8,8 @@ from commcare_connect.users.models import User
 
 def find_missing_workers(opportunity, usernames: list[str]) -> list[str]:
     """Return the usernames that are not workers on this opportunity, in the order given."""
-    found = set(
-        OpportunityAccess.objects.filter(opportunity=opportunity, user__username__in=usernames).values_list(
-            "user__username", flat=True
-        )
-    )
-    return [username for username in usernames if username not in found]
+    found = _workers(opportunity, usernames).values_list("user__username", flat=True)
+    return _usernames_not_found(usernames, found)
 
 
 def suspend_workers(opportunity, usernames: list[str], reason: str = "") -> None:
@@ -31,6 +27,11 @@ def unsuspend_workers(opportunity, usernames: list[str]) -> None:
     """Lift the workers' suspension. Their last suspension date and reason are kept."""
     _workers(opportunity, usernames).filter(suspended=True).update(suspended=False)
     _clear_access_caches_on_commit(opportunity, usernames)
+
+
+def _usernames_not_found(usernames: list[str], found) -> list[str]:
+    found = set(found)
+    return [username for username in usernames if username not in found]
 
 
 def _workers(opportunity, usernames: list[str]):

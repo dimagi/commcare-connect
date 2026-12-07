@@ -14,10 +14,14 @@ from commcare_connect.opportunity.api.serializers.automation import (
     PaymentUnitResponseSerializer,
     UserInviteSerializer,
     WorkerSuspendSerializer,
-    WorkerUnsuspendSerializer,
+    WorkerUsernamesSerializer,
 )
 from commcare_connect.opportunity.models import Opportunity
-from commcare_connect.opportunity.services import find_missing_workers, suspend_workers, unsuspend_workers
+from commcare_connect.opportunity.services import (
+    find_missing_workers,
+    suspend_workers,
+    unsuspend_workers,
+)
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
 from commcare_connect.program.utils import user_is_opportunity_pm
@@ -118,24 +122,32 @@ class InviteUsersView(OpportunityAPIView):
         )
 
 
-def _suspension_schema(request_serializer, description):
+WORKER_USERNAMES_ERROR = inline_serializer(
+    "WorkerUsernamesError",
+    fields={
+        "usernames": serializers.ListField(child=serializers.CharField()),
+        "error": serializers.CharField(),
+    },
+)
+
+
+def _worker_usernames_schema(request_serializer, description, success_status=status.HTTP_200_OK):
+    """Schema for an endpoint that acts on a list of workers and answers with their usernames."""
     return extend_schema_view(
         post=extend_schema(
             description=description,
             request=request_serializer,
             responses={
-                200: serializers.ListSerializer(child=serializers.CharField()),
-                400: inline_serializer(
-                    "WorkerSuspensionError",
-                    fields={
-                        "usernames": serializers.ListField(child=serializers.CharField()),
-                        "error": serializers.CharField(),
-                    },
-                ),
+                success_status: serializers.ListSerializer(child=serializers.CharField()),
+                400: WORKER_USERNAMES_ERROR,
                 404: None,
             },
         )
     )
+
+
+def _missing_usernames_response(missing, error):
+    return Response({"usernames": missing, "error": error}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class WorkerSuspensionView(OpportunityPMAPIView):
@@ -146,12 +158,8 @@ class WorkerSuspensionView(OpportunityPMAPIView):
         usernames = serializer.validated_data["usernames"]
         missing = find_missing_workers(opportunity, usernames)
         if missing:
-            return Response(
-                {
-                    "usernames": missing,
-                    "error": _("No worker with these usernames exists on this opportunity."),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
+            return _missing_usernames_response(
+                missing, _("No worker with these usernames exists on this opportunity.")
             )
         self.apply(opportunity, usernames, serializer.validated_data)
         return Response(usernames)
@@ -160,7 +168,7 @@ class WorkerSuspensionView(OpportunityPMAPIView):
         raise NotImplementedError
 
 
-@_suspension_schema(
+@_worker_usernames_schema(
     WorkerSuspendSerializer, "Suspend workers on the opportunity. Fails with 400 if any username is not a worker."
 )
 class WorkerSuspendView(WorkerSuspensionView):
@@ -170,11 +178,11 @@ class WorkerSuspendView(WorkerSuspensionView):
         suspend_workers(opportunity, usernames, validated_data["reason"])
 
 
-@_suspension_schema(
-    WorkerUnsuspendSerializer, "Lift the suspension of workers. Fails with 400 if any username is not a worker."
+@_worker_usernames_schema(
+    WorkerUsernamesSerializer, "Lift the suspension of workers. Fails with 400 if any username is not a worker."
 )
 class WorkerUnsuspendView(WorkerSuspensionView):
-    serializer_class = WorkerUnsuspendSerializer
+    serializer_class = WorkerUsernamesSerializer
 
     def apply(self, opportunity, usernames, validated_data):
         unsuspend_workers(opportunity, usernames)
