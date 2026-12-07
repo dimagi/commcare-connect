@@ -351,7 +351,8 @@
                 @submit="showRejectModal = false">
             {% csrf_token %}
             <div class="py-4">
-              <textarea class="base-textarea"
+              <textarea required
+                        class="base-textarea"
                         id="rejection-reason"
                         rows="3"
                         name="reason"
