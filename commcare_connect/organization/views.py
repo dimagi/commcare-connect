@@ -51,6 +51,7 @@ from commcare_connect.program.utils import AccessLevel, org_access_level_from_re
 from commcare_connect.solicitation.models import SolicitationReviewer
 from commcare_connect.users.models import User
 from commcare_connect.utils.celery import download_export_file, render_export_status
+from commcare_connect.utils.security_log import log_denied_as_not_found
 from commcare_connect.utils.tables import get_validated_page_size
 
 MANAGING_API_KEYS_URL = (
@@ -571,4 +572,5 @@ class ContactExportDownloadView(LLODirectoryAccessMixin, View):
 def _check_export_requester(request, task_args):
     """Raises 404 unless the export task's arguments name the requesting user."""
     if len(task_args) < 2 or task_args[1] != request.user.pk:
+        log_denied_as_not_found()
         raise Http404()

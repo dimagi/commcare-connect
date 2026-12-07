@@ -166,6 +166,7 @@ from commcare_connect.utils.datetime import get_start_end_date_range_with_time
 from commcare_connect.utils.db import get_object_by_uuid_or_int
 from commcare_connect.utils.file import get_file_extension
 from commcare_connect.utils.flags import FlagLabels, Flags
+from commcare_connect.utils.security_log import log_denied_as_not_found
 from commcare_connect.utils.tables import (
     DATE_TIME_FORMAT,
     PAGE_SIZE_OPTIONS,
@@ -186,6 +187,18 @@ def get_opportunity_or_404(opp_id):
 
     if not opportunity:
         raise Http404(_("Opportunity not found."))
+    return opportunity
+
+
+def get_task_opportunity_or_404(request, task_args, missing_message):
+    """The opportunity an export or import task was started for (its first argument). 404s unless the user
+    has standard access to it, so a task ID does not let anyone else see or download its outcome."""
+    if not task_args:
+        raise Http404(missing_message)
+    opportunity = get_opportunity_or_404(task_args[0])
+    if opportunity_access_level_from_request(request, opportunity) < AccessLevel.STANDARD:
+        log_denied_as_not_found()
+        raise Http404()
     return opportunity
 
 
@@ -545,12 +558,7 @@ def get_export_task_id(request, opportunity):
 @require_GET
 def export_status(request, org_slug, task_id):
     def ownership_check(request, task_meta):
-        args = task_meta.get("args") or []
-        if not args:
-            raise Http404("Export not found.")
-        opportunity = get_opportunity_or_404(args[0])
-        if opportunity_access_level_from_request(request, opportunity) < AccessLevel.STANDARD:
-            raise Http404()
+        get_task_opportunity_or_404(request, task_meta.get("args"), _("Export not found."))
 
     return render_export_status(
         request,
@@ -564,16 +572,12 @@ def export_status(request, org_slug, task_id):
 @login_required
 @require_GET
 def download_export(request, org_slug, task_id):
-    args = AsyncResult(task_id).args or []
-    if not args:
-        raise Http404("Export not found.")
-    opportunity = get_opportunity_or_404(args[0])
-    if opportunity_access_level_from_request(request, opportunity) < AccessLevel.STANDARD:
-        raise Http404()
+    opportunity = get_task_opportunity_or_404(request, AsyncResult(task_id).args, _("Export not found."))
     op_slug = slugify(opportunity.name)
     return download_export_file(
         task_id=task_id,
         filename_without_ext=f"{org_slug}_{op_slug}_export",
+        opportunity_id=opportunity.pk,
     )
 
 
@@ -792,12 +796,7 @@ def render_payment_import_progress(request, org_slug, task_id):
     its outcome shows up as a standard banner."""
 
     def ownership_check(request, task_meta):
-        args = task_meta.get("args") or []
-        if not args:
-            raise Http404("Import not found.")
-        opportunity = get_opportunity_or_404(task_meta.get("args")[0])
-        if opportunity_access_level_from_request(request, opportunity) < AccessLevel.STANDARD:
-            raise Http404()
+        get_task_opportunity_or_404(request, task_meta.get("args"), _("Import not found."))
 
     progress = get_task_progress(request, task_id, ownership_check)
     finished = progress["complete"] or progress.get("error")
@@ -1153,6 +1152,11 @@ def approve_visits(request, org_slug, opp_id):
 def reject_visits(request, org_slug=None, opp_id=None):
     visit_ids = request.POST.getlist("visit_ids[]")
     reason = request.POST.get("reason", "").strip()
+    if not reason:
+        return HttpResponseBadRequest(
+            "A reason is mandatory for rejecting visits.",
+            headers={"HX-Trigger": "form_error"},
+        )
 
     visits = UserVisit.objects.filter(id__in=visit_ids, opportunity=request.opportunity)
     if len(visits) > max(PAGE_SIZE_OPTIONS):
