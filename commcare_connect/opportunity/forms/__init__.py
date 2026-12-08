@@ -1935,14 +1935,6 @@ class SendMessageMobileUsersForm(forms.Form):
         users = kwargs.pop("users", [])
         super().__init__(*args, **kwargs)
 
-        self.helper = FormHelper(self)
-        self.helper.layout = Layout(
-            Field("selected_users"),
-            Field("title"),
-            Field("body"),
-            Submit(name="submit", value="Submit"),
-        )
-
         choices = [(user.username, user.username) for user in users]
         self.fields["selected_users"] = forms.MultipleChoiceField(choices=choices)
 
