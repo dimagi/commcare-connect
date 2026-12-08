@@ -84,6 +84,16 @@ erDiagram
 - **Stale Active Pay Rate:** a pay edit made by old code during the deploy changes only `amount`/`org_amount`. `./manage.py backfill_pay_rates` also copies those to the Active Pay Rate wherever they differ.
 - Rows are never deleted except with their opportunity (`PROTECT`).
 
+**Status** is worked out, not stored (`PaymentUnitRate.status`):
+
+| Status       | Rule                                                                      |
+| ------------ | ------------------------------------------------------------------------- |
+| Cancelled    | `cancelled_on` is set                                                     |
+| Scheduled    | not cancelled, and starts after the Active Pay Rate (or none yet)         |
+| Active       | the Active Pay Rate                                                       |
+| Initial Rate | the unit's first rate that wasn't cancelled, once a later one replaced it |
+| Ended        | any other rate that wasn't cancelled and that a later one replaced        |
+
 ### DeliverUnit
 
 A deliver block in the deliver app's forms (identified by `slug`). It belongs to an opportunity and to that opportunity's deliver app, and points at the `PaymentUnit` it pays toward. When a new opportunity reuses an app, it gets its own units, so setting up its payment units leaves the earlier opportunity's units alone. A unit's payment unit always belongs to the unit's own opportunity. Migrations 0156–0158 gave units from before this an owner, split the ones several opportunities had used, and deleted those no opportunity used (CCCT-3057). A `PaymentUnit` can have several deliver units:

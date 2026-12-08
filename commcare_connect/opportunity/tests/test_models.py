@@ -25,6 +25,8 @@ from commcare_connect.opportunity.models import (
     OverLimitReasonChoices,
     PaymentInvoice,
     PaymentInvoiceStatusEvent,  # added via pghistory
+    PaymentUnit,
+    PayRateStatus,
     TaskTypeModeChoices,
     UserVisit,
     VisitValidationStatus,
@@ -1338,3 +1340,40 @@ class TestInitialPayRate:
         unit.name = "Renamed"
         unit.save()
         assert unit.pay_rates.count() == 1
+
+
+@pytest.mark.django_db
+class TestPayRateStatus:
+    def test_history_is_newest_first_with_statuses(self):
+        today = now().date()
+        unit = PaymentUnitFactory()  # unit + its first rate, effective today
+        unit.pay_rates.update(effective_from=today - timedelta(days=90))
+        initial = unit.pay_rates.get()
+        ended = PaymentUnitRateFactory(payment_unit=unit, effective_from=today - timedelta(days=60))
+        active = PaymentUnitRateFactory(payment_unit=unit, effective_from=today - timedelta(days=30))
+        cancelled = PaymentUnitRateFactory(
+            payment_unit=unit, effective_from=today + timedelta(days=10), cancelled_on=now()
+        )
+        scheduled = PaymentUnitRateFactory(payment_unit=unit, effective_from=today + timedelta(days=10))
+
+        assert [(rate, rate.status) for rate in unit.pay_rate_history()] == [
+            (scheduled, PayRateStatus.SCHEDULED),
+            (cancelled, PayRateStatus.CANCELLED),
+            (active, PayRateStatus.ACTIVE),
+            (ended, PayRateStatus.ENDED),
+            (initial, PayRateStatus.INITIAL),
+        ]
+
+    def test_initial_rate_shows_active_until_replaced(self):
+        unit = PaymentUnitFactory()
+        assert unit.pay_rates.get().status == PayRateStatus.ACTIVE
+
+    def test_reads_prefetched_rates(self, django_assert_num_queries):
+        unit = PaymentUnitFactory()
+        PaymentUnitRateFactory(payment_unit=unit)
+        unit = PaymentUnit.objects.prefetch_related("pay_rates").get(pk=unit.pk)
+        with django_assert_num_queries(0):
+            assert [rate.status for rate in unit.pay_rate_history()] == [
+                PayRateStatus.SCHEDULED,
+                PayRateStatus.ACTIVE,
+            ]

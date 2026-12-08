@@ -11,6 +11,7 @@ from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils.timezone import now
+from django.utils.translation import gettext_lazy as _
 
 from commcare_connect.opportunity.models.commcare_app import CommCareApp
 from commcare_connect.opportunity.models.opportunity import Opportunity
@@ -83,6 +84,14 @@ class PaymentUnit(models.Model):
         return self.pay_rate_on(now().date())
 
     @property
+    def initial_pay_rate(self):
+        rates = [rate for rate in self.pay_rates.all() if rate.cancelled_on is None]
+        return min(rates, key=attrgetter("effective_from"), default=None)
+
+    def pay_rate_history(self) -> list[PaymentUnitRate]:
+        return sorted(self.pay_rates.all(), key=attrgetter("effective_from", "pk"), reverse=True)
+
+    @property
     def current_flw_amount(self):
         """Worker pay per delivery today, from the Active Pay Rate."""
         return self.active_pay_rate().flw_amount
@@ -136,6 +145,14 @@ class PaymentUnit(models.Model):
         )
 
 
+class PayRateStatus(models.TextChoices):
+    SCHEDULED = "scheduled", _("Scheduled")
+    ACTIVE = "active", _("Active")
+    ENDED = "ended", _("Ended")
+    INITIAL = "initial", _("Initial Rate")
+    CANCELLED = "cancelled", _("Cancelled")
+
+
 class PaymentUnitRate(BaseModel):
     """One pay rate in a payment unit's pay rate history. Rows are never deleted, except with their opportunity."""
 
@@ -157,6 +174,19 @@ class PaymentUnitRate(BaseModel):
                 name="unique_live_pay_rate_per_date",
             ),
         ]
+
+    @property
+    def status(self) -> PayRateStatus:
+        if self.cancelled_on:
+            return PayRateStatus.CANCELLED
+        if self.effective_from > now().date():
+            return PayRateStatus.SCHEDULED
+        if self == self.payment_unit.current_pay_rate:
+            return PayRateStatus.ACTIVE
+        # The unit's first rate, once a later one has replaced it
+        if self == self.payment_unit.initial_pay_rate:
+            return PayRateStatus.INITIAL
+        return PayRateStatus.ENDED
 
 
 class DeliverUnitQuerySet(models.QuerySet):
