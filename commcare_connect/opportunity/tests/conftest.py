@@ -32,7 +32,7 @@ def active_opportunity(program_manager_org, organization):
 
 @pytest.fixture
 def unrelated_org_admin(db):
-    """An admin of an org that has nothing to do with any opportunity."""
+    """A user who is an admin of an unrelated organization."""
     return MembershipFactory().user
 
 
