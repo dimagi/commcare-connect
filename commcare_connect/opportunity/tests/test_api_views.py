@@ -2,6 +2,8 @@ import datetime
 from unittest.mock import patch
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from commcare_connect.opportunity.api.serializers.mobile import (
@@ -138,6 +140,20 @@ def test_claim_retry_after_hq_failure(learn_less, retries_hq_user, mobile_user: 
 
     assert response.status_code == 200
     assert mock_create.called is retries_hq_user
+
+
+@pytest.mark.django_db
+def test_claim_locks_the_workers_access(mobile_user: User, api_client: APIClient):
+    """Concurrent retries of one learn-less claim would otherwise race to create the worker's HQ user link."""
+    opportunity, access = _claimable_opportunity(mobile_user, learn_app=None)
+    OpportunityClaimFactory(opportunity_access=access)
+    api_client.force_authenticate(mobile_user)
+
+    with CaptureQueriesContext(connection) as queries:
+        api_client.post(f"/api/opportunity/{opportunity.id}/claim")
+
+    access_table = OpportunityAccess._meta.db_table
+    assert any(f'FOR UPDATE OF "{access_table}"' in query["sql"] for query in queries.captured_queries)
 
 
 @pytest.mark.django_db

@@ -85,8 +85,10 @@ class ClaimOpportunityView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, *args, **kwargs):
+        # Lock the worker's access so repeated claims, such as a phone retrying after a timeout, run one at a time:
+        # a learn-less retry makes the worker's HQ user, which two concurrent requests would both try to create.
         opportunity_access = get_object_or_list_by_uuid_or_int(
-            queryset=OpportunityAccess.objects.filter(user=self.request.user),
+            queryset=OpportunityAccess.objects.filter(user=self.request.user).select_for_update(of=("self",)),
             pk_or_pk_list=kwargs.get("pk"),
             uuid_field="opportunity__opportunity_id",
             int_field="opportunity_id",
