@@ -3,7 +3,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models import Avg, Case, Count, Exists, F, OuterRef, Q, Subquery, When
 from django.db.models.functions import Coalesce
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
@@ -207,9 +207,14 @@ class SolicitationInvitation(BaseModel):
 
 
 class SolicitationApplicationQuerySet(models.QuerySet):
-    def newest_first(self):
-        """Most recently submitted first; pk breaks ties so rows don't move between pages."""
-        return self.order_by(F("submitted_date").desc(nulls_last=True), "pk")
+    def under_review_first(self):
+        """Applications still to be decided first, then most recently submitted; pk breaks ties so rows don't move
+        between pages."""
+        return self.order_by(
+            Case(When(status=SolicitationApplication.Status.UNDER_REVIEW, then=0), default=1),
+            F("submitted_date").desc(nulls_last=True),
+            "pk",
+        )
 
     def responses(self):
         return self.exclude(status__in=SolicitationApplication.NON_RESPONSE_STATUSES)

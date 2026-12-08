@@ -536,7 +536,7 @@ class SolicitationReviewerDeleteView(ReviewersMixin, SolicitationParticipantsDel
 
 @method_decorator(org_pm_required, name="dispatch")
 class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
-    """Lists the applications to all of the organization's solicitations, newest first, with their average
+    """Lists the applications to all of the organization's solicitations, those under review first, with their average
     score, recommendations and review progress."""
 
     waffle_switch = SOLICITATIONS
@@ -550,7 +550,7 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
             .filter(solicitation__organization=self.request.org)
             .with_review_summary()
             .select_related("solicitation", "organization")
-            .newest_first()
+            .under_review_first()
         )
 
     def get_paginate_by(self, table_data):
