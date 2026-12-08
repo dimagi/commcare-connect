@@ -35,6 +35,7 @@ from commcare_connect.opportunity.models import (
     TaskType,
 )
 from commcare_connect.opportunity.tables.assigned_tasks import AssignedTaskListTable, TaskTable
+from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
 from commcare_connect.opportunity.views import (
     OpportunityObjectMixin,
     OrgContextSingleTableView,
@@ -283,14 +284,11 @@ class AssignedTaskListView(OpportunityObjectMixin, FilterMixin, OrgContextSingle
         context.update(counts)
         context.update(self.get_filter_context())
 
-        context["path"] = [
-            {"title": "Opportunities", "url": reverse("opportunity:list", kwargs={"org_slug": self.request.org.slug})},
-            {
-                "title": opportunity.name,
-                "url": reverse("opportunity:detail", args=(self.request.org.slug, opportunity.opportunity_id)),
-            },
+        context["path"] = opportunity_breadcrumbs(
+            self.request.org.slug,
+            opportunity,
             {"title": "Task List"},
-        ]
+        )
 
         can_manage_tasks = _can_manage_tasks(self.request, opportunity)
         context["can_manage_tasks"] = can_manage_tasks

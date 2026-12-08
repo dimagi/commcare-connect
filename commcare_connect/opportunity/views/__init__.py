@@ -133,6 +133,7 @@ from commcare_connect.opportunity.tasks import (
     send_push_notification_task,
     update_user_and_send_invite,
 )
+from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
 from commcare_connect.opportunity.visit_import import (
     PAYMENT_IMPORT_FORMATS,
     ImportException,
@@ -444,13 +445,7 @@ class OpportunityDashboard(OpportunityObjectMixin, DetailView):
         def display_limit(value):
             return _("Unlimited") if value is None else str(value)
 
-        context["path"] = [
-            {"title": "Opportunities", "url": reverse("opportunity:list", kwargs={"org_slug": request.org.slug})},
-            {
-                "title": object.name,
-                "url": reverse("opportunity:detail", args=(request.org.slug, object.opportunity_id)),
-            },
-        ]
+        context["path"] = opportunity_breadcrumbs(request.org.slug, object)
 
         context["resources"] = [
             {"name": "Learn App", "count": learn_module_count, "icon": "fa-book-open"},
@@ -679,16 +674,13 @@ def add_budget_existing_users(request, org_slug=None, opp_id=None):
             }
         )
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(request.org.slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(request.org.slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        request.org.slug,
+        request.opportunity,
         {
             "title": "Add budget",
         },
-    ]
+    )
 
     return render(
         request,
@@ -963,16 +955,13 @@ def edit_payment_unit(request, org_slug=None, opp_id=None, pk=None):
         else:
             return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=request.opportunity.opportunity_id)
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(request.org.slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(request.org.slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        request.org.slug,
+        request.opportunity,
         {
             "title": "Payment unit",
         },
-    ]
+    )
     return render(
         request,
         "components/form.html",
@@ -1065,14 +1054,11 @@ def send_message_mobile_users(request, org_slug=None, opp_id=None):
 
         return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(org_slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        org_slug,
+        request.opportunity,
         {"title": "Send Message", "url": request.path},
-    ]
+    )
     return render(
         request,
         "opportunity/send_message.html",
@@ -1317,17 +1303,14 @@ def verification_flags_config(request, org_slug=None, opp_id=None):
                 fj_form.save()
         messages.success(request, "Verification rules saved successfully.")
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(org_slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        org_slug,
+        request.opportunity,
         {
             "title": _("Verification Rules Configuration"),
             "url": request.path,
         },
-    ]
+    )
     return render(
         request,
         "opportunity/verification_flags_config.html",
@@ -1402,11 +1385,7 @@ def suspended_users_list(request, org_slug=None, opp_id=None):
         }
     )
     path.extend(
-        [
-            {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-            {"title": request.opportunity.name, "url": reverse("opportunity:detail", args=(org_slug, opp_id))},
-            {"title": "Suspended Users", "url": request.path},
-        ]
+        opportunity_breadcrumbs(org_slug, request.opportunity, {"title": "Suspended Users", "url": request.path})
     )
     return render(
         request, "opportunity/suspended_users.html", dict(table=table, opportunity=request.opportunity, path=path)
