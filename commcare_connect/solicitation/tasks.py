@@ -6,7 +6,12 @@ from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from commcare_connect.solicitation.models import Solicitation, SolicitationInvitation, SolicitationReviewer
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationInvitation,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tasks import send_mail_async
 from config import celery_app
 
@@ -47,13 +52,40 @@ def send_reviewer_assignment_emails(assignment_ids):
         .exclude(user__email="")
     )
     for assignment in assignments:
-        # TODO: link to the reviewer's list of assigned solicitations once that screen exists.
-        context = {"assignment": assignment, "solicitation": assignment.solicitation}
+        solicitation = assignment.solicitation
+        context = {
+            "assignment": assignment,
+            "solicitation": solicitation,
+            "reviews_url": build_absolute_uri(
+                None, reverse("solicitation_reviews:list", args=[solicitation.organization.slug])
+            ),
+        }
         send_mail_async.delay(
             subject=f"{assignment.get_role_display()} assignment: {assignment.solicitation.title}",
             message=render_to_string("solicitation/email/reviewer_assignment.txt", context),
             recipient_list=[assignment.user.email],
             html_message=render_to_string("solicitation/email/reviewer_assignment.html", context),
+        )
+
+
+APPLICATION_EMAIL_SUBJECTS = {
+    "shortlisted": "Your application to {title} has been shortlisted",
+    "unshortlisted": "Update on your application to {title}",
+    "rejected": "Update on your application to {title}",
+}
+
+
+def send_application_emails(application_ids, kind):
+    applications = SolicitationApplication.objects.select_related("solicitation__organization").filter(
+        pk__in=application_ids
+    )
+    for application in applications:
+        context = {"kind": kind, "application": application, "solicitation": application.solicitation}
+        send_mail_async.delay(
+            subject=APPLICATION_EMAIL_SUBJECTS[kind].format(title=application.solicitation.title),
+            message=render_to_string("solicitation/email/application_update.txt", context),
+            recipient_list=[application.submitter_email],
+            html_message=render_to_string("solicitation/email/application_update.html", context),
         )
 
 

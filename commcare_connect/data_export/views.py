@@ -17,7 +17,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from oauth2_provider.contrib.rest_framework.permissions import TokenHasScope
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
-from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListCreateAPIView, RetrieveAPIView, get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.versioning import AcceptHeaderVersioning
@@ -45,6 +45,8 @@ from commcare_connect.data_export.serializer import (
     CompletedWorkDataSerializer,
     ImplementationAreaDataSerializer,
     InvoiceDataSerializer,
+    InvoiceDataV2Serializer,
+    InvoiceDetailSerializer,
     LabsRecordDataSerializer,
     LLOEntityDataSerializer,
     OpportunityAccessCheckSerializer,
@@ -81,16 +83,18 @@ from commcare_connect.opportunity.models import (
     TaskType,
     UserVisit,
 )
-from commcare_connect.organization.models import Organization, UserOrganizationMembership
+from commcare_connect.opportunity.utils.invoice_line_items import get_invoice_line_items
+from commcare_connect.organization.models import Organization
 from commcare_connect.program.models import Program
-from commcare_connect.program.utils import orgs_ids_with_admin_access_to_opportunity
+from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
 from commcare_connect.users.models import User
 from commcare_connect.utils.commcarehq_api import CommCareHQAPIException, get_app_structure
 from commcare_connect.utils.file import EchoWriter
 from commcare_connect.utils.itertools import batched
 from commcare_connect.utils.oauth_tokens import TokenRefreshError
 from commcare_connect.utils.ocs_api import OcsApiError
-from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, LLO_ENTITY_INTERNAL_ACCESS
+from commcare_connect.utils.permission_const import LLO_ENTITY_INTERNAL_ACCESS
+from commcare_connect.utils.security_log import log_data_export, log_denied_as_not_found
 
 STREAM_CHUNK_SIZE = 2000
 BULK_MAX_ITEMS = 100  # JSON bulk-update: per-item FK validation + possible HQ sync/notification
@@ -102,32 +106,16 @@ class BaseDataExportView(APIView):
     permission_classes = [IsAuthenticated, TokenHasScope]
     required_scopes = ["export"]
 
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        if request.method == "GET" and response.status_code < 400:
+            log_data_export(type(self).__name__)
+        return response
+
 
 class BaseDataWriteView(APIView):
     permission_classes = [IsAuthenticated, TokenHasScope]
     required_scopes = ["write"]
-
-
-def user_is_opportunity_admin(user, opportunity):
-    """Admin of any org that has admin access to this opportunity."""
-    if user.has_perm(ALL_ORG_ACCESS):
-        return True
-    return UserOrganizationMembership.objects.filter(
-        user=user,
-        organization_id__in=orgs_ids_with_admin_access_to_opportunity(opportunity),
-        role=UserOrganizationMembership.Role.ADMIN,
-    ).exists()
-
-
-def user_is_opportunity_pm(user, opportunity):
-    """Admin of an org that manages this opportunity."""
-    if user.has_perm(ALL_ORG_ACCESS):
-        return True
-    return UserOrganizationMembership.objects.filter(
-        user=user,
-        organization_id__in=orgs_ids_with_admin_access_to_opportunity(opportunity) - {opportunity.organization_id},
-        role=UserOrganizationMembership.Role.ADMIN,
-    ).exists()
 
 
 class OpportunityPermissionMixin:
@@ -152,6 +140,7 @@ class OpportunityAdminView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_admin(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 
@@ -159,6 +148,7 @@ class OpportunityPMView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
         if not user_is_opportunity_pm(user, self.opportunity):
+            log_denied_as_not_found()
             raise NotFound()
 
 
@@ -264,9 +254,17 @@ def _accessible_opportunities(user):
 
 
 def _get_opportunity_or_404(user, opp_id):
+    return _get_accessible_or_404(_accessible_opportunities(user), opp_id)
+
+
+def _get_accessible_or_404(accessible, object_id):
+    """The object with this ID among those the caller may see, or NotFound. If it exists they were refused,
+    which is logged; if it does not, nothing was. The caller cannot tell the two apart."""
     try:
-        return _accessible_opportunities(user).get(id=opp_id)
-    except Opportunity.DoesNotExist:
+        return accessible.get(id=object_id)
+    except accessible.model.DoesNotExist:
+        if accessible.model.objects.filter(id=object_id).exists():
+            log_denied_as_not_found()
         raise NotFound()
 
 
@@ -302,31 +300,11 @@ def _get_scoped_attachment(request, opportunity):
 
 
 def _get_program_or_404(user, program_id):
-    try:
-        return (
-            Program.objects.filter(
-                organization__memberships__user=user,
-                id=program_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Program.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Program.objects.filter(organization__memberships__user=user).distinct(), program_id)
 
 
 def _get_org_or_404(user, org_id):
-    try:
-        return (
-            Organization.objects.filter(
-                memberships__user=user,
-                id=org_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Organization.DoesNotExist:
-        raise NotFound()
+    return _get_accessible_or_404(Organization.objects.filter(memberships__user=user).distinct(), org_id)
 
 
 class ProgramOpportunityOrganizationDataView(BaseDataExportView):
@@ -500,11 +478,43 @@ class PaymentDataView(OpportunityScopedDataView):
 
 
 class InvoiceDataView(OpportunityScopedDataView):
-    serializer_class = InvoiceDataSerializer
+    def get_serializer_class(self, *args, **kwargs):
+        if self.request.version == "2.0":
+            return InvoiceDataV2Serializer
+        return InvoiceDataSerializer
+
+    @extend_schema(
+        description=(
+            "v1.0: Returns CSV text StreamingHttpResponse, one row per invoice. v2.0: Returns paginated JSON "
+            "with 'next' and 'results', with the invoice's id, status, period and exchange rate."
+        ),
+        responses=InvoiceDataV2Serializer,
+    )
+    def get(self, *args, **kwargs):
+        return super().get(*args, **kwargs)
 
     def get_queryset(self, request, opp_id):
-        opportunity = _get_opportunity_or_404(request.user, opp_id)
-        return PaymentInvoice.objects.filter(opportunity=opportunity)
+        return PaymentInvoice.objects.filter(opportunity=self.opportunity).select_related("exchange_rate")
+
+
+class InvoiceDetailDataView(OpportunityDataExportView, RetrieveAPIView):
+    """One invoice with its line items, the rows the invoice review page shows."""
+
+    serializer_class = InvoiceDetailSerializer
+
+    # The invoice list view also resolves to "..._invoice_retrieve", so name this one.
+    @extend_schema(operation_id="export_opportunity_invoice_detail")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_object(self):
+        invoice = get_object_or_404(
+            PaymentInvoice.objects.select_related("exchange_rate"),
+            opportunity=self.opportunity,
+            payment_invoice_id=self.kwargs["invoice_id"],
+        )
+        invoice.line_items = get_invoice_line_items(invoice)
+        return invoice
 
 
 class CompletedModuleDataView(OpportunityScopedDataView):

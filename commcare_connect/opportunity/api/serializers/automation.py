@@ -39,6 +39,7 @@ class PaymentUnitItemSerializer(serializers.Serializer):
 
         if data["start_date"] and data["end_date"] and data["end_date"] < data["start_date"]:
             raise serializers.ValidationError({"end_date": _("End date cannot be earlier than start date.")})
+        opportunity.validate_payment_unit_dates(data["start_date"], data["end_date"])
 
         required = data.get("required_deliver_units", [])
         optional = data.get("optional_deliver_units", [])
@@ -190,3 +191,14 @@ class UserInviteSerializer(serializers.Serializer):
         if opportunity.has_ended:
             raise serializers.ValidationError(_("Opportunity has ended."))
         return data
+
+
+class WorkerUnsuspendSerializer(serializers.Serializer):
+    usernames = serializers.ListField(child=serializers.CharField(), min_length=1, max_length=100)
+
+    def validate_usernames(self, usernames):
+        return list(dict.fromkeys(usernames))
+
+
+class WorkerSuspendSerializer(WorkerUnsuspendSerializer):
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")

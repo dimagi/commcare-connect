@@ -608,6 +608,23 @@ def test_reject_visit(client: Client, opportunity):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("post_data", [{}, {"reason": ""}, {"reason": "   "}])
+def test_reject_visit_requires_reason(client: Client, opportunity, post_data):
+    visit = UserVisitFactory.create(opportunity=opportunity, status=VisitValidationStatus.pending)
+    user = MembershipFactory.create(organization=opportunity.organization).user
+    client.force_login(user)
+    reject_url = reverse("opportunity:reject_visits", args=(opportunity.organization.slug, opportunity.id))
+
+    response = client.post(reject_url, {**post_data, "visit_ids[]": [visit.id]})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.headers["HX-Trigger"] == "form_error"
+    visit.refresh_from_db()
+    assert visit.status == VisitValidationStatus.pending
+    assert visit.reason is None
+
+
+@pytest.mark.django_db
 def test_approve_previously_rejected_visit_updates_completed_work_status(
     client: Client, organization, program_manager_org, program_manager_org_user_admin, pm_opportunity
 ):
@@ -2277,6 +2294,13 @@ class TestInvoiceCreateView:
         response = client.post(self._url(pm_organization, opportunity), data={})
         assert response.status_code == HTTPStatus.NOT_FOUND
         assert not opportunity.paymentinvoice_set.exists()
+
+    @pytest.mark.parametrize("invoice_type", ["service_delivery", "custom"])
+    def test_create_invoice_page_has_bill_to(self, client, nm_user_admin, nm_organization, opportunity, invoice_type):
+        client.force_login(nm_user_admin)
+        response = client.get(self._url(nm_organization, opportunity), {"invoice_type": invoice_type})
+        assert response.status_code == HTTPStatus.OK
+        assert 'name="bill_to"' in response.content.decode()
 
 
 @pytest.mark.django_db

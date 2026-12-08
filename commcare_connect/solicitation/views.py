@@ -1,6 +1,7 @@
 from functools import cached_property, partial
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -10,7 +11,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.formats import date_format
-from django.utils.timezone import localtime
+from django.utils.timezone import localtime, now
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import DetailView, FormView, UpdateView
@@ -19,11 +20,12 @@ from django_tables2 import SingleTableMixin, SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
+from commcare_connect.organization.decorators import org_pm_required, org_view_access_required
 from commcare_connect.solicitation.filters import MarketplaceFilterSet, ReceivedApplicationFilterSet
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
+    SelectedApplicationsForm,
     SelectedParticipantsForm,
     SolicitationClosureForm,
     SolicitationForm,
@@ -45,9 +47,14 @@ from commcare_connect.solicitation.tables import (
     SolicitationApplicationTable,
     SolicitationInvitationTable,
     SolicitationReviewerTable,
+    SolicitationReviewsTable,
     SolicitationTable,
 )
-from commcare_connect.solicitation.tasks import send_reviewer_assignment_emails, send_solicitation_invite_emails
+from commcare_connect.solicitation.tasks import (
+    send_application_emails,
+    send_reviewer_assignment_emails,
+    send_solicitation_invite_emails,
+)
 from commcare_connect.utils.file import stored_file_response
 from commcare_connect.utils.tables import get_validated_page_size
 from commcare_connect.utils.views import HtmxModalFormMixin
@@ -87,10 +94,19 @@ class SolicitationListView(WaffleSwitchMixin, SingleTableView):
 
 
 class FiltersAppliedMixin:
-    """Adds `filters_applied` to a FilterView's context, so the page can offer to clear them."""
-
     def get_context_data(self, **kwargs):
-        return super().get_context_data(filters_applied=self._filters_applied(), **kwargs)
+        return super().get_context_data(
+            filter_form=self.filterset.form,
+            filters_applied=self._filters_applied(),
+            filters_applied_count=self._filters_applied_count(),
+            **kwargs,
+        )
+
+    def _filters_applied_count(self):
+        form = self.filterset.form
+        if not (form.is_bound and form.is_valid()):
+            return 0
+        return sum(bool(value) for value in form.cleaned_data.values())
 
     def _filters_applied(self):
         """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to
@@ -542,6 +558,75 @@ class ReceivedApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTab
         return get_validated_page_size(self.request)
 
 
+@method_decorator(org_pm_required, name="dispatch")
+class ApplicationBulkActionView(WaffleSwitchMixin, FormView):
+    waffle_switch = SOLICITATIONS
+    form_class = SelectedApplicationsForm
+    http_method_names = ["post"]
+    changes = None
+    email = None
+    done_message = None
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.fields["ids"].queryset = SolicitationApplication.objects.filter(
+            solicitation__organization=self.request.org, status=SolicitationApplication.Status.UNDER_REVIEW
+        )
+        return form
+
+    def form_valid(self, form):
+        # Locked, so a second PM acting on the same applications at once neither changes nor emails them again.
+        to_change = form.cleaned_data["ids"].exclude(**self.changes).select_for_update(of=("self",))
+        ids = list(to_change.values_list("pk", flat=True))
+        SolicitationApplication.objects.filter(pk__in=ids).update(
+            **self.changes, modified_by=self.request.user.email, date_modified=now()
+        )
+        transaction.on_commit(partial(send_application_emails, ids, self.email))
+        messages.success(self.request, self.done_message % {"count": len(ids)})
+        return redirect(
+            self.request.htmx.current_url_abs_path
+            or reverse("received_applications:list", args=[self.request.org.slug])
+        )
+
+    def form_invalid(self, form):
+        return HttpResponseBadRequest()
+
+
+class ApplicationShortlistView(ApplicationBulkActionView):
+    changes = {"shortlisted": True}
+    email = "shortlisted"
+    done_message = _("Shortlisted %(count)d application(s).")
+
+
+class ApplicationUnshortlistView(ApplicationBulkActionView):
+    changes = {"shortlisted": False}
+    email = "unshortlisted"
+    done_message = _("Removed %(count)d application(s) from the shortlist.")
+
+
+class ApplicationRejectView(ApplicationBulkActionView):
+    changes = {"status": SolicitationApplication.Status.REJECTED}
+    email = "rejected"
+    done_message = _("Rejected %(count)d application(s).")
+
+
+@method_decorator(org_view_access_required, name="dispatch")
+class MyReviewsView(WaffleSwitchMixin, SingleTableView):
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationReviewsTable
+    template_name = "solicitation/my_reviews.html"
+
+    def get_queryset(self):
+        return (
+            Solicitation.objects.filter(organization=self.request.org)
+            .reviewed_by(self.request.user)
+            .order_by("application_deadline", "pk")
+        )
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
+
+
 # Public marketplace ---------------------------------------------------------------------------------------------
 
 CARD_RELATED = ("organization", "country", "delivery_type")
@@ -557,9 +642,24 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
     context_object_name = "solicitations"
     paginate_by = 12  # fills whole rows of the 1, 2 and 3 column grid
 
+    invited_tab = False
+
     def get_queryset(self):
+        solicitations = (
+            Solicitation.objects.invited_to(self.request.user) if self.invited_tab else Solicitation.objects.public()
+        )
         # Soonest deadline first.
-        return Solicitation.objects.public().select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+        return solicitations.select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+
+    def get_context_data(self, **kwargs):
+        tab_counts = {"public": Solicitation.objects.public().count()}
+        if self.request.user.is_authenticated:
+            tab_counts["invited"] = Solicitation.objects.invited_to(self.request.user).count()
+        return super().get_context_data(tab_counts=tab_counts, **kwargs)
+
+
+class InvitedMarketplaceView(LoginRequiredMixin, MarketplaceListView):
+    invited_tab = True
 
 
 class MarketplaceDetailView(WaffleSwitchMixin, DetailView):

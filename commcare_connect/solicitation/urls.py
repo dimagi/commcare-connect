@@ -1,9 +1,14 @@
 from django.urls import path
 
 from commcare_connect.solicitation.views import (
+    ApplicationRejectView,
+    ApplicationShortlistView,
+    ApplicationUnshortlistView,
+    InvitedMarketplaceView,
     MarketplaceAttachmentView,
     MarketplaceDetailView,
     MarketplaceListView,
+    MyReviewsView,
     ReceivedApplicationsView,
     SolicitationCancelView,
     SolicitationCloseView,
@@ -47,6 +52,7 @@ urlpatterns = [
 # The public marketplace: not scoped to an organization, and reachable without logging in.
 marketplace_urlpatterns = [
     path("", view=MarketplaceListView.as_view(), name="list"),
+    path("invited/", view=InvitedMarketplaceView.as_view(), name="invited"),
     path("<uuid:solicitation_id>/", view=MarketplaceDetailView.as_view(), name="detail"),
     path(
         "<uuid:solicitation_id>/attachments/<int:attachment_id>/",
@@ -58,4 +64,12 @@ marketplace_urlpatterns = [
 # The applications a posting organization's solicitations received.
 received_application_urlpatterns = [
     path("", view=ReceivedApplicationsView.as_view(), name="list"),
+    path("shortlist/", view=ApplicationShortlistView.as_view(), name="shortlist"),
+    path("unshortlist/", view=ApplicationUnshortlistView.as_view(), name="unshortlist"),
+    path("reject/", view=ApplicationRejectView.as_view(), name="reject"),
+]
+
+# Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.
+review_urlpatterns = [
+    path("", view=MyReviewsView.as_view(), name="list"),
 ]

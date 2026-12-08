@@ -26,9 +26,24 @@ class SolicitationQuerySet(models.QuerySet):
         """Public solicitations, and private ones that ``user``'s organization posted or was invited to."""
         if not user.is_authenticated:
             return self.filter(public=True)
-        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user)
         posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
-        return self.filter(Q(public=True) | Q(Exists(invited)) | Q(Exists(posted)))
+        return self.filter(Q(public=True) | Q(self._invited(user)) | Q(Exists(posted)))
+
+    def invited_to(self, user):
+        if not user.is_authenticated:
+            return self.none()
+        return self.filter(self._invited(user), status=Solicitation.Status.ACTIVE)
+
+    @staticmethod
+    def _invited(user):
+        return Exists(SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user))
+
+    def reviewed_by(self, user):
+        return (
+            self.filter(reviewer_assignments__user=user)
+            .exclude(status=Solicitation.Status.CANCELLED)
+            .annotate(review_role=F("reviewer_assignments__role"))
+        )
 
 
 # An open solicitation with fewer days than this left before its deadline is closing soon.
