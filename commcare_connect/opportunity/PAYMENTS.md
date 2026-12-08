@@ -81,6 +81,7 @@ erDiagram
 - **Initial Pay Rate:** every unit gets a row, dated the day it is created, when it is saved for the first time. Existing units got one from migration 0161, dated the opportunity's start date or today if it hadn't started.
 - **Editing pay** on the payment unit form updates the Active Pay Rate in place, along with `amount`/`org_amount`.
 - **No Active Pay Rate:** only a unit created during the deploy. Pay falls back to `amount`/`org_amount` and logs an error; `./manage.py backfill_pay_rates` gives it a row.
+- **Stale Active Pay Rate:** a pay edit made by old code during the deploy changes only `amount`/`org_amount`. `./manage.py backfill_pay_rates` also copies those to the Active Pay Rate wherever they differ.
 - Rows are never deleted except with their opportunity (`PROTECT`).
 
 ### DeliverUnit

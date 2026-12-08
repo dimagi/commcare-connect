@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.utils.timezone import now
 
 from commcare_connect.opportunity.management.commands import backfill_pay_rates as command
-from commcare_connect.opportunity.models import SYSTEM_USER, PaymentUnitRate
+from commcare_connect.opportunity.models import SYSTEM_USER, PaymentUnit, PaymentUnitRate
 from commcare_connect.opportunity.tests.factories import OpportunityFactory, PaymentUnitFactory
 
 
@@ -97,8 +97,8 @@ class TestBackfillPayRates:
     @pytest.mark.parametrize(
         "args, rows_after, message",
         [
-            ([], 1, "Created 1 pay rate rows."),
-            (["--dry-run"], 0, "Would create 1 pay rate rows."),
+            ([], 1, "Created 1 pay rate rows and synced 0 Active Pay Rates."),
+            (["--dry-run"], 0, "Would create 1 pay rate rows and sync 0 Active Pay Rates."),
         ],
     )
     def test_command_fills_units_created_during_deploy(self, args, rows_after, message):
@@ -109,4 +109,25 @@ class TestBackfillPayRates:
         call_command("backfill_pay_rates", *args, stdout=out)
 
         assert unit.pay_rates.count() == rows_after
+        assert message in out.getvalue()
+
+    @pytest.mark.parametrize(
+        "args, flw_amount_after, message",
+        [
+            ([], 8, "Created 0 pay rate rows and synced 1 Active Pay Rates."),
+            (["--dry-run"], 4, "Would create 0 pay rate rows and sync 1 Active Pay Rates."),
+        ],
+    )
+    def test_command_syncs_pay_rates_left_stale_by_edits_during_deploy(self, args, flw_amount_after, message):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        in_step = PaymentUnitFactory(amount=5)
+        # Old code edits only the unit's fields
+        PaymentUnit.objects.filter(pk=unit.pk).update(amount=8)
+        out = StringIO()
+
+        call_command("backfill_pay_rates", *args, stdout=out)
+
+        rate = unit.pay_rates.get()
+        assert (rate.flw_amount, rate.org_amount) == (flw_amount_after, 1)
+        assert in_step.pay_rates.get().flw_amount == 5
         assert message in out.getvalue()
