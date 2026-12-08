@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ("opportunity", "0159_learnmodule_time_estimate_minutes"),
+        ("opportunity", "0161_billed_entities"),
     ]
 
     operations = [
