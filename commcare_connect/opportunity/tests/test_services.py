@@ -122,8 +122,8 @@ def test_message_workers_sends_to_recipients(opportunity, push_notification_task
     missing = message_workers(opportunity, [first.user.username, second.user.username], title, "Body")
 
     assert missing == []
-    user_ids, sent, body = push_notification_task.call_args.args
-    assert set(user_ids) == {first.user.pk, second.user.pk}
+    usernames, sent, body = push_notification_task.call_args.args
+    assert set(usernames) == {first.user.username, second.user.username}
     assert (sent, body) == (sent_title, "Body")
 
 
@@ -147,4 +147,4 @@ def test_message_workers_dispatches_after_commit(opportunity, django_capture_on_
         for callback in callbacks:
             callback()
 
-    delay.assert_called_once_with([access.user.pk], "Hi", "Body")
+    delay.assert_called_once_with([access.user.username], "Hi", "Body")

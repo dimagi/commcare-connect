@@ -1022,7 +1022,7 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
     payment.delete()
 
     send_push_notification_task.delay(
-        [opportunity_access.user_id],
+        [opportunity_access.user.username],
         _("Payment updated"),
         _("There has been an adjustment to your earnings for {}.").format(opportunity_access.opportunity.name),
         extra_data={

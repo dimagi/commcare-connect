@@ -22,10 +22,12 @@ def message_workers(opportunity, usernames: list[str], title: str, body: str) ->
     Every username must be a message recipient. If any isn't, nothing is sent and those usernames are returned,
     in the order given.
     """
-    found = dict(accepted_workers_queryset(opportunity).filter(username__in=usernames).values_list("username", "pk"))
-    missing = _usernames_not_found(usernames, found)
+    opp_worker_usernames = (
+        accepted_workers_queryset(opportunity).filter(username__in=usernames).values_list("username", flat=True)
+    )
+    missing = _usernames_not_found(usernames, opp_worker_usernames)
     if not missing:
-        send_push_notification_task.delay_on_commit(list(found.values()), title or DEFAULT_MESSAGE_TITLE, body)
+        send_push_notification_task.delay_on_commit(list(opp_worker_usernames), title or DEFAULT_MESSAGE_TITLE, body)
     return missing
 
 

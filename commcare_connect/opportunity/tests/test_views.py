@@ -2677,6 +2677,7 @@ def test_payment_delete_view(client: Client, opportunity: Opportunity, org_user_
         assert not Payment.objects.filter(opportunity_access=access).exists()
         mock_send_push_notification_task.assert_called_once()
         call_args = mock_send_push_notification_task.call_args
+        assert call_args.args[0] == [access.user.username]
         assert call_args.kwargs["extra_data"]["opportunity_id"] == str(opportunity.id)
         assert call_args.kwargs["extra_data"]["payment_id"] == str(payment.id)
         assert call_args.kwargs["extra_data"]["opportunity_uuid"] == str(opportunity.opportunity_id)

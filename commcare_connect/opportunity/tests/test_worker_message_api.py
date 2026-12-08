@@ -34,8 +34,8 @@ class TestWorkerMessage:
 
         assert response.status_code == 202
         assert response.data == usernames
-        user_ids, title, body = send_message.call_args.args
-        assert set(user_ids) == {worker.user.pk, suspended.user.pk}
+        usernames_sent, title, body = send_message.call_args.args
+        assert set(usernames_sent) == set(usernames)
         assert (title, body) == ("Hi", "Hello")
 
     @pytest.mark.parametrize("payload_title", [{}, {"title": ""}])
