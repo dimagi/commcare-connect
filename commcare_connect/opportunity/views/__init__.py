@@ -593,7 +593,7 @@ def update_visit_status_import(request, org_slug=None, opp_id=None):
     if file_format not in ("csv", "xlsx"):
         messages.error(request, f"Invalid file format. Only 'CSV' and 'XLSX' are supported. Got {file_format}")
     else:
-        file_path = f"{request.opportunity.pk}_{datetime.datetime.now().isoformat}_visit_import"
+        file_path = f"{request.opportunity.pk}_{datetime.datetime.now().isoformat()}_visit_import"
         saved_path = default_storage.save(file_path, file)
         tracking_info = GATrackingInfo.from_request(request).dict()
         result = bulk_update_visit_status_task.delay(request.opportunity.pk, saved_path, file_format, tracking_info)
@@ -781,7 +781,7 @@ def payment_import(request, org_slug=None, opp_id=None):
         messages.error(request, _("Another payment import is in progress. Please try again later."))
         return redirect(redirect_to_tab)
 
-    file_path = f"{request.opportunity.pk}_{datetime.datetime.now().isoformat}_payment_import"
+    file_path = f"{request.opportunity.pk}_{datetime.datetime.now().isoformat()}_payment_import"
     saved_path = default_storage.save(file_path, file)
 
     result = bulk_update_payments_task.delay(request.opportunity.pk, saved_path, file_format)

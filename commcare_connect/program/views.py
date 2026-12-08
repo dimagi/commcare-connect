@@ -13,7 +13,9 @@ from django.utils.timezone import now
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, ListView, UpdateView
+from waffle import flag_is_active
 
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.opportunity.forms import (
     HQApiKeyCreateForm,
     OpportunityInitForm,
@@ -181,6 +183,8 @@ class ProgramOpportunityInitMixin:
         kwargs["user"] = self.request.user
         kwargs["org_slug"] = self.request.org.slug
         kwargs["program"] = self.program
+        # On the edit page `get_object` has set `request.opportunity`, so the flag can be on for the opportunity.
+        kwargs["learn_less_enabled"] = flag_is_active(self.request, LEARN_LESS_OPPORTUNITIES)
         return kwargs
 
     def get_context_data(self, **kwargs):

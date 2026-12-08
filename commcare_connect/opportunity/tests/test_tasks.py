@@ -6,17 +6,21 @@ from unittest import mock
 import httpx
 import pytest
 from celery.exceptions import Retry
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.utils.timezone import now
 from tablib import Dataset
 
 from commcare_connect.connect_id_client.models import ConnectIdUser, Message
 from commcare_connect.microplanning.tests.factories import WorkAreaInaccessibilityRequestFactory
+from commcare_connect.opportunity.app_xml import DeliverUnit as AppDeliverUnit
 from commcare_connect.opportunity.models import (
     AudioAttachment,
     BilledEntity,
     BlobMeta,
     CompletedWorkInvoice,
     CompletedWorkStatus,
+    DeliverUnit,
     ExchangeRate,
     InvoiceStatus,
     Opportunity,
@@ -31,6 +35,7 @@ from commcare_connect.opportunity.tasks import (
     add_connect_users,
     auto_archive_test_opportunities,
     auto_deactivate_ended_opportunities,
+    bulk_update_visit_status_task,
     download_inaccessibility_request_attachments,
     download_user_visit_attachments,
     generate_automated_service_delivery_invoice,
@@ -46,6 +51,7 @@ from commcare_connect.opportunity.tasks import (
     send_payment_notification,
     send_task_assignment_notification,
     send_task_completion_notification,
+    sync_learn_modules_and_deliver_units,
 )
 from commcare_connect.opportunity.tests.factories import (
     AssessmentFactory,
@@ -64,6 +70,7 @@ from commcare_connect.opportunity.tests.factories import (
     TaskTypeFactory,
     UserVisitFactory,
 )
+from commcare_connect.opportunity.visit_import import bulk_update_visit_status
 from commcare_connect.users.models import User
 
 
@@ -834,3 +841,58 @@ def test_send_payment_notification_queues_bulk_message():
     (messages,) = queue.call_args.args
     assert [message.usernames for message in messages] == [[access.user.username]]
     assert messages[0].data["payment_uuid"] == str(payment.payment_id)
+
+
+@pytest.mark.django_db
+def test_sync_skips_learn_half_without_learn_app(opportunity, monkeypatch):
+    opportunity.learn_app = None
+    opportunity.save()
+
+    def no_learn_app_fetch(app):
+        raise AssertionError("fetched a Learn app the opportunity doesn't have")
+
+    monkeypatch.setattr("commcare_connect.opportunity.tasks.get_connect_blocks_for_app", no_learn_app_fetch)
+    monkeypatch.setattr(
+        "commcare_connect.opportunity.tasks.get_deliver_units_for_app",
+        lambda app: [AppDeliverUnit(id="du1", name="Unit 1")],
+    )
+
+    sync_learn_modules_and_deliver_units(opportunity)
+
+    assert list(DeliverUnit.objects.filter(app=opportunity.deliver_app).values_list("slug", flat=True)) == ["du1"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("content", "failure", "is_error", "expected"),
+    [
+        (b"visit id,status,rejected reason\nunknown-visit,approved,\n", None, False, "Visit status import complete."),
+        # Rows of different lengths, such as a script uploaded by mistake.
+        (b"visit id,status\na,b,c\n", None, True, "The file could not be read"),
+        # The detail of an unexpected error stays in the log, out of the message org members read.
+        (
+            b"visit id,status,rejected reason\n",
+            RuntimeError("boom"),
+            True,
+            "Unexpected error during visit status import",
+        ),
+    ],
+)
+def test_bulk_update_visit_status_task_result(opportunity, content, failure, is_error, expected):
+    file_path = default_storage.save("visit_import_test", ContentFile(content))
+
+    with (
+        mock.patch("commcare_connect.opportunity.tasks.set_task_progress") as set_progress,
+        mock.patch(
+            "commcare_connect.opportunity.visit_import.bulk_update_visit_status",
+            side_effect=failure,
+            wraps=bulk_update_visit_status,
+        ),
+    ):
+        bulk_update_visit_status_task.apply(args=(opportunity.id, file_path, "csv"), throw=True)
+
+    assert not default_storage.exists(file_path), "the upload is deleted whatever the outcome"
+    message = set_progress.call_args.args[1]
+    assert set_progress.call_args.kwargs == {"is_complete": True, "is_error": is_error}
+    assert expected in message
+    assert "boom" not in message
