@@ -94,8 +94,9 @@ if SENTRY_DSN:
         DjangoIntegration(),
         # monitor_beat_tasks reports each periodic task run to Sentry Crons, so a run that
         # fails, times out or never starts raises an alert instead of failing silently.
+        # Production only: staging would add a second, noisy set of monitors to the same project.
         CeleryIntegration(
-            monitor_beat_tasks=True,
+            monitor_beat_tasks=env("DEPLOY_ENVIRONMENT", default="production") == "production",
             exclude_beat_tasks=[
                 # Celery's built-in; with the Redis result backend it has nothing to clean up.
                 r"^celery\.backend_cleanup$",
