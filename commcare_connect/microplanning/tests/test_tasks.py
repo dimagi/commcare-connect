@@ -29,6 +29,7 @@ from commcare_connect.microplanning.tasks import (
     cluster_work_areas_task,
     import_work_areas_task,
     send_work_area_assignment_notification,
+    send_work_area_reassignment_notification,
     sync_work_area_group_cases,
     update_overture_release,
 )
@@ -731,17 +732,27 @@ def test_import_work_areas_task_adds_to_existing_work_areas(opportunity):
 
 
 @pytest.mark.django_db
-def test_send_work_area_assignment_notification(opportunity):
+@pytest.mark.parametrize(
+    "task, key, title",
+    [
+        (send_work_area_assignment_notification, "work_area_assignment", "New Work Areas Assigned"),
+        (send_work_area_reassignment_notification, "work_area_reassignment", "Work areas reassigned"),
+    ],
+    ids=["assigned", "reassigned"],
+)
+def test_work_area_push(opportunity, task, key, title):
     access = OpportunityAccessFactory(opportunity=opportunity)
     with mock.patch("commcare_connect.microplanning.tasks.send_message") as send_message_mock:
-        send_work_area_assignment_notification(access.pk)
+        task(access.pk)
 
     send_message_mock.assert_called_once()
     message = send_message_mock.call_args.args[0]
     assert message.usernames == [access.user.username]
-    assert message.data["key"] == "work_area_assignment"
+    assert message.data["key"] == key
+    assert message.data["title"] == title
+    assert message.data["action"] == "ccc_generic_opportunity"
+    assert message.data["session_endpoint_id"] == "cc_app_home"
     assert message.data["opportunity_uuid"] == str(opportunity.opportunity_id)
-    assert message.data["title"]
     assert message.data["body"]
 
 

@@ -65,6 +65,7 @@ from commcare_connect.data_export.serializer import (
     WorkAreaGroupWriteSerializer,
 )
 from commcare_connect.flags.flag_names import MICROPLANNING
+from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.models import ImplementationArea, WorkArea, WorkAreaGroup
 from commcare_connect.microplanning.tasks import ImplementationAreaCSVImporter, WorkAreaCSVImporter
 from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError
@@ -901,6 +902,9 @@ class WorkAreaBulkUpdateView(MicroplanningFlagRequiredMixin, OpportunityAdminVie
 
         try:
             serializer.save()
+        except WorkAreasNotReassignable as e:
+            # Raised before the serializer writes anything, so there is nothing to roll back.
+            return Response(e.response_data(), status=status.HTTP_400_BAD_REQUEST)
         except CommCareHQAPIException:
             transaction.set_rollback(True)
             logger.exception("Failed to bulk sync work areas to HQ for opportunity %s", self.opportunity.id)
