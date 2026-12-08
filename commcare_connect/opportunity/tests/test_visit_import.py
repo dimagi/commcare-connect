@@ -1,6 +1,8 @@
 import datetime
+import io
 import random
 import re
+import zipfile
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -46,6 +48,7 @@ from commcare_connect.opportunity.visit_import import (
     bulk_update_payments,
     bulk_update_visit_status,
     get_data_by_visit_id,
+    get_imported_dataset,
     get_missing_justification_message,
     update_payment_accrued,
 )
@@ -389,6 +392,20 @@ def test_payment_accrued_asymmetric_optional_deliver_units(opportunity: Opportun
                 "1": VisitData(VisitValidationStatus.rejected, ""),
                 "2": VisitData(VisitValidationStatus.rejected, "bad form"),
             },
+        ),
+        (
+            ["visit id", "status", "rejected reason"],
+            [["1", "aproved", ""], ["2", None, ""], ["3", "approved", ""]],
+            ImportException(
+                "2 rows have an invalid status: 1, 2. "
+                "Status must be one of: pending, approved, rejected, over_limit, duplicate, trial."
+            ),
+        ),
+        # The message is shown as HTML, so an id from the file must not carry markup into it.
+        (
+            ["visit id", "status", "rejected reason"],
+            [["<b>1</b>", "bad", ""]],
+            ImportException("1 row has an invalid status: &lt;b&gt;1&lt;/b&gt;."),
         ),
         (["a", "status"], [], ImportException("Missing required column(s): 'visit id'")),
         (["visit id", "a"], [], ImportException("Missing required column(s): 'status'")),
@@ -1153,6 +1170,27 @@ class TestBulkReviewVisitImport:
             assert visit.review_status_modified_date >= before_update
         for visit in UserVisit.objects.filter(xform_id__in=[v.xform_id for v in locked_visits]):
             assert visit.review_status_modified_date == locked_modified_dates[visit.xform_id]
+
+
+def _zip_without_workbook():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("word/document.xml", "<document/>")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "file_format"),
+    [
+        (b"visit id,status\na,b,c\n", "csv"),  # rows of different lengths
+        (b"visit id,status\n\xff\xfe,approved\n", "csv"),  # not UTF-8
+        (b"not a spreadsheet", "xlsx"),
+        (_zip_without_workbook(), "xlsx"),  # e.g. a .docx renamed to .xlsx
+    ],
+)
+def test_get_imported_dataset_unreadable_file(content, file_format):
+    with pytest.raises(ImportException, match="The file could not be read"):
+        get_imported_dataset(io.BytesIO(content), file_format)
 
 
 _TEN_IDS = [f"visit-{i:02}" for i in range(MAX_LISTED_VISITS)]

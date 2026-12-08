@@ -15,8 +15,13 @@
       <div x-data="{ open: false, openModal() { this.open = true }, closeModal() { this.open = false } }"
            @keydown.escape.window="closeModal()"
            id="exportStatus">
-        <a class="w-full text-sm text-gray-700 underline cursor-pointer"
-           @click="openModal()">All done! View status.</a>
+        {% if progress.is_error %}
+          <a class="w-full text-sm text-red-700 underline cursor-pointer"
+             @click="openModal()">Failed. View details.</a>
+        {% else %}
+          <a class="w-full text-sm text-gray-700 underline cursor-pointer"
+             @click="openModal()">All done! View status.</a>
+        {% endif %}
         <div x-cloak
              x-show="open"
              x-transition.opacity

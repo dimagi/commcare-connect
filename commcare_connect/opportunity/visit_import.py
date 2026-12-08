@@ -1,10 +1,12 @@
 import codecs
+import csv
 import datetime
 from collections import defaultdict
 from dataclasses import astuple, dataclass
 from decimal import Decimal, InvalidOperation
 from functools import partial
 from itertools import chain
+from zipfile import BadZipFile
 
 from django.core.cache import cache
 from django.core.files.uploadedfile import UploadedFile
@@ -13,7 +15,9 @@ from django.db.models import Q
 from django.utils.html import escape, format_html
 from django.utils.timezone import now
 from django.utils.translation import ngettext
+from openpyxl.utils.exceptions import InvalidFileException
 from tablib import Dataset
+from tablib.exceptions import TablibException
 
 from commcare_connect.opportunity.models import (
     CompletedWorkStatus,
@@ -56,9 +60,9 @@ PAYMENT_COLS = [USERNAME_COL, AMOUNT_COL, PAYMENT_DATE_COL, PAYMENT_METHOD_COL, 
 
 
 class ImportException(Exception):
-    def __init__(self, message, rows=None, errors=None):
+    def __init__(self, message, errors=None):
+        super().__init__(message)
         self.message = message
-        self.rows = rows
         # {description: [row numbers]}
         self.errors = errors or {}
 
@@ -276,16 +280,17 @@ def get_data_by_visit_id(headers, rows) -> dict[int, VisitData]:
     reason_col_index = _get_header_index(headers, REASON_COL)
     justification_col_index = _get_header_index(headers, JUSTIFICATION_COL, required=False)
     data_by_visit_id = {}
-    invalid_rows = []
+    invalid_status_visits = []
     for row in rows:
         row = list(row)
         visit_id = str(row[visit_col_index])
-        status_raw = row[status_col_index].lower().strip().replace(" ", "_")
+        # A spreadsheet cell can be empty or a number, not only text.
+        status_raw = str(row[status_col_index] or "").lower().strip().replace(" ", "_")
         visit_data = VisitData()
         try:
             visit_data.status = VisitValidationStatus[status_raw]
         except KeyError:
-            invalid_rows.append(([escape(r) for r in row], f"status must be one of {VisitValidationStatus.values}"))
+            invalid_status_visits.append(visit_id)
         if status_raw == VisitValidationStatus.rejected.value:
             visit_data.reason = str(row[reason_col_index] or "").strip()
         if justification_col_index > 0:
@@ -294,16 +299,32 @@ def get_data_by_visit_id(headers, rows) -> dict[int, VisitData]:
             )
         data_by_visit_id[visit_id] = visit_data
 
-    if invalid_rows:
-        raise ImportException(f"{len(invalid_rows)} have errors", invalid_rows)
+    if invalid_status_visits:
+        message = ngettext(
+            "%(count)d row has an invalid status: %(ids)s. Status must be one of: %(values)s.",
+            "%(count)d rows have an invalid status: %(ids)s. Status must be one of: %(values)s.",
+            len(invalid_status_visits),
+        ) % {
+            "count": len(invalid_status_visits),
+            "ids": format_visit_ids(invalid_status_visits),
+            "values": ", ".join(VisitValidationStatus.values),
+        }
+        raise ImportException(message)
     return data_by_visit_id
 
 
 def get_imported_dataset(file, file_format):
     if file_format == "csv":
         file = codecs.iterdecode(file, "utf-8-sig")
-    imported_data = Dataset().load(file, format=file_format)
-    return imported_data
+    try:
+        return Dataset().load(file, format=file_format)
+    # Rows of different lengths, a CSV that is not UTF-8 or is malformed, or an XLSX that is not a
+    # spreadsheet: not a zip at all (BadZipFile), or a zip without a workbook in it (KeyError).
+    except (TablibException, UnicodeDecodeError, csv.Error, BadZipFile, KeyError, InvalidFileException) as e:
+        raise ImportException(
+            "The file could not be read. Check that it is a CSV (UTF-8) or XLSX file "
+            "with the same columns in every row."
+        ) from e
 
 
 def _get_header_index(headers: list[str], col_name: str, required=True) -> int:

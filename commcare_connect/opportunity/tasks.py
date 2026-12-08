@@ -717,6 +717,7 @@ def bulk_update_visit_status_task(
     )
 
     set_task_progress(self, "Visit Verification Import is in porgress.")
+    is_error = False
     try:
         with default_storage.open(file_path, "rb") as f:
             dataset = get_imported_dataset(f, file_format)
@@ -740,13 +741,19 @@ def bulk_update_visit_status_task(
                 event.add_tracking_info(tracking_info)
             send_event_task.delay(tracking_info.client_id, _serialize_events(events))
     except ImportException as e:
-        messages = [f"Visit status import failed: {e}"] + getattr(e, "invalid_rows", [])
+        messages = [f"Visit status import failed: {e.message}"]
+        is_error = True
+    except Exception:
+        # The detail goes to the log rather than the status modal, which is read by org members.
+        logger.exception("Visit status import failed for opportunity %s", opportunity_id)
+        messages = ["Unexpected error during visit status import. Please try again."]
+        is_error = True
     finally:
         default_storage.delete(file_path)
 
     # One paragraph per message, so the result reads as separate blocks in the status modal.
     message = "".join(f"<p>{m}</p>" for m in messages)
-    set_task_progress(self, message, is_complete=True)
+    set_task_progress(self, message, is_complete=True, is_error=is_error)
 
 
 @celery_app.task()
