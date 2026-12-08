@@ -8,6 +8,7 @@ from django.views.decorators.cache import never_cache
 from health_check.views import HealthCheckView
 
 from commcare_connect.health.checks import get_check_subsets
+from commcare_connect.utils.security_log import HEALTH_CHECK_DENIED, log_security_event
 
 
 @never_cache
@@ -38,7 +39,10 @@ class HealthCheck(HealthCheckView):
     @method_decorator(transaction.non_atomic_requests)
     async def dispatch(self, request, *args, subset="general", **kwargs):
         subsets = get_check_subsets()
-        if not has_valid_token(request) or subset not in subsets:
+        if not has_valid_token(request):
+            log_security_event(HEALTH_CHECK_DENIED)
+            raise Http404
+        if subset not in subsets:
             raise Http404
         self.checks = subsets[subset]
         return await super().dispatch(request, *args, **kwargs)

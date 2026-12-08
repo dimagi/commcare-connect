@@ -6,6 +6,8 @@ from django.http import FileResponse, Http404
 from django.shortcuts import render
 from django_tables2.export import TableExport
 
+from commcare_connect.utils.security_log import log_data_export
+
 CELERY_TASK_SUCCESS = "SUCCESS"
 CELERY_TASK_IN_PROGRESS = "PROGRESS"
 CELERY_TASK_PENDING = "PENDING"
@@ -75,12 +77,10 @@ def render_export_status(
     )
 
 
-def download_export_file(
-    task_id,
-    filename_without_ext,
-):
+def download_export_file(task_id, filename_without_ext, **event_fields):
     """
-    Generic export download handler.
+    Generic export download handler. Logs a `data_exported` security event naming the task that built the
+    file; `event_fields` are added to it (e.g. `opportunity_id`).
     """
     task = AsyncResult(task_id)
 
@@ -98,6 +98,8 @@ def download_export_file(
     except FileNotFoundError as e:
         raise Http404("Export file no longer available") from e
 
+    task_name = (task.name or "").rsplit(".", 1)[-1] or "unknown"
+    log_data_export(task_name, **event_fields)
     return FileResponse(
         export_file,
         as_attachment=True,
