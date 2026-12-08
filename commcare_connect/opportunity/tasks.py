@@ -725,21 +725,9 @@ def bulk_update_visit_status_task(
             rows = list(dataset)
 
         status = bulk_update_visit_status(opportunity_id, headers, rows)
-        messages = [f"Visit status import complete.<br>{status.get_summary_message()}"]
-        if status.missing_visits:
-            messages.append(status.get_missing_message())
-        if status.locked_visits:
-            messages.append(status.get_locked_message())
-
+        messages = _visit_import_result_messages(status)
         if tracking_info:
-            tracking_info = GATrackingInfo.from_dict(tracking_info)
-            events = [
-                Event("visit_import_approved", {"updated": status.approved_count, "total": len(status.seen_visits)}),
-                Event("visit_import_rejected", {"updated": status.rejected_count, "total": len(status.seen_visits)}),
-            ]
-            for event in events:
-                event.add_tracking_info(tracking_info)
-            send_event_task.delay(tracking_info.client_id, _serialize_events(events))
+            _send_visit_import_events(status, tracking_info)
     except ImportException as e:
         messages = [f"Visit status import failed: {e.message}"]
         is_error = True
@@ -754,6 +742,27 @@ def bulk_update_visit_status_task(
     # One paragraph per message, so the result reads as separate blocks in the status modal.
     message = "".join(f"<p>{m}</p>" for m in messages)
     set_task_progress(self, message, is_complete=True, is_error=is_error)
+
+
+def _visit_import_result_messages(status) -> list[str]:
+    messages = [f"Visit status import complete.<br>{status.get_summary_message()}"]
+    if status.missing_visits:
+        messages.append(status.get_missing_message())
+    if status.locked_visits:
+        messages.append(status.get_locked_message())
+    return messages
+
+
+def _send_visit_import_events(status, tracking_info: dict):
+    tracking_info = GATrackingInfo.from_dict(tracking_info)
+    total = len(status.seen_visits)
+    events = [
+        Event("visit_import_approved", {"updated": status.approved_count, "total": total}),
+        Event("visit_import_rejected", {"updated": status.rejected_count, "total": total}),
+    ]
+    for event in events:
+        event.add_tracking_info(tracking_info)
+    send_event_task.delay(tracking_info.client_id, _serialize_events(events))
 
 
 @celery_app.task()
