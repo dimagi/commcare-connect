@@ -143,9 +143,9 @@ class SolicitationApplicationTable(tables.Table):
         template_name="solicitation/partials/application_status_badge.html",
         order_by=("status", "pk"),
     )
-    shortlisted = columns.BooleanColumn(
+    shortlisted = columns.TemplateColumn(
         verbose_name=_("Shortlisted"),
-        yesno=(_("Yes"), _("No")),
+        template_name="solicitation/partials/shortlisted_star.html",
         attrs=STAT_COLUMN_ATTRS,
         order_by=("shortlisted", "pk"),
     )

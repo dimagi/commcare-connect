@@ -244,6 +244,13 @@ class TestSolicitationApplicationTable:
 
         assert table.data.data.query.order_by[-1] == f"{prefix}pk"
 
+    @pytest.mark.parametrize("shortlisted, expected", [(True, "Shortlisted"), (False, "Not shortlisted")])
+    def test_shortlisted_shows_a_star(self, shortlisted, expected):
+        SolicitationApplicationFactory(shortlisted=shortlisted)
+        table = SolicitationApplicationTable(SolicitationApplication.objects.with_review_summary())
+
+        assert f">{expected}<" in table.rows[0].get_cell("shortlisted")
+
     def test_only_applications_under_review_can_be_selected(self):
         under_review = SolicitationApplicationFactory(status=Status.UNDER_REVIEW)
         submitted = SolicitationApplicationFactory(status=Status.SUBMITTED)
