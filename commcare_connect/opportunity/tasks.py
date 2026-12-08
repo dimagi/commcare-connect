@@ -724,7 +724,7 @@ def bulk_update_visit_status_task(
             rows = list(dataset)
 
         status = bulk_update_visit_status(opportunity_id, headers, rows)
-        messages = [f"Visit status updated successfully for {len(status)} visits.<br>"]
+        messages = [f"Visit status import complete.<br>{status.get_summary_message()}"]
         if status.missing_visits:
             messages.append(status.get_missing_message())
         if status.locked_visits:
@@ -742,7 +742,9 @@ def bulk_update_visit_status_task(
     except ImportException as e:
         messages = [f"Visit status import failed: {e}"] + getattr(e, "invalid_rows", [])
 
-    set_task_progress(self, "<br>".join(messages), is_complete=True)
+    # One paragraph per message, so the result reads as separate blocks in the status modal.
+    message = "".join(f"<p>{m}</p>" for m in messages)
+    set_task_progress(self, message, is_complete=True)
 
 
 @celery_app.task()

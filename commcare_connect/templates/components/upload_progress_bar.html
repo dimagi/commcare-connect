@@ -20,7 +20,7 @@
         <div x-cloak
              x-show="open"
              x-transition.opacity
-             class="modal-backdrop fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center">
+             class="modal-backdrop flex items-center justify-center">
           <div @click.away="closeModal()"
                x-show="open"
                x-transition
@@ -37,7 +37,7 @@
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
-            <div class="flex items-center justify-between p-4 mb-4 rounded-lg">{{ progress.message|safe }}</div>
+            <div class="content px-4 mb-4 max-h-[60vh] overflow-y-auto break-words text-sm">{{ progress.message|safe }}</div>
           </div>
         </div>
       </div>

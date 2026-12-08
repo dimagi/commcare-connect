@@ -1,6 +1,5 @@
 import codecs
 import datetime
-import textwrap
 from collections import defaultdict
 from dataclasses import astuple, dataclass
 from decimal import Decimal, InvalidOperation
@@ -11,7 +10,7 @@ from django.core.cache import cache
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.db.models import Q
-from django.utils.html import escape, format_html, format_html_join
+from django.utils.html import escape, format_html
 from django.utils.timezone import now
 from django.utils.translation import ngettext
 from tablib import Dataset
@@ -48,6 +47,9 @@ FIRST_DATA_ROW_NUMBER = 2
 
 # The file formats get_imported_dataset() is able to read.
 PAYMENT_IMPORT_FORMATS = ("csv", "xlsx")
+
+# The most visit ids an import result names per problem, so a large file still gives a short result.
+MAX_LISTED_VISITS = 10
 
 # Every column a payment import file must carry, in the order the export writes them.
 PAYMENT_COLS = [USERNAME_COL, AMOUNT_COL, PAYMENT_DATE_COL, PAYMENT_METHOD_COL, PAYMENT_OPERATOR_COL]
@@ -87,27 +89,51 @@ class VisitImportStatus:
     def get_missing_message(self):
         return self._create_message(
             self.missing_visits,
-            "{} visits were not found:<br>{}",
+            ngettext(
+                "%(count)d visit was not found:",
+                "%(count)d visits were not found:",
+                len(self.missing_visits),
+            ),
         )
 
     def get_locked_message(self):
         return self._create_message(
             self.locked_visits,
-            "{} visits could not be updated as they have already been marked as accepted:<br>{}",
-        )
-
-    def _create_message(self, visits, message):
-        joined = ", ".join(visits)
-        wrapped = textwrap.wrap(joined, width=115, break_long_words=False, break_on_hyphens=False)
-        return format_html(
-            message,
-            len(visits),
-            format_html_join(
-                "<br>",
-                "{}",
-                ((w,) for w in wrapped),
+            ngettext(
+                "%(count)d visit could not be updated as it has already been marked as accepted:",
+                "%(count)d visits could not be updated as they have already been marked as accepted:",
+                len(self.locked_visits),
             ),
         )
+
+    def get_summary_message(self):
+        approved = ngettext(
+            "%(count)d visit approved",
+            "%(count)d visits approved",
+            self.approved_count,
+        ) % {"count": self.approved_count}
+        rejected = ngettext(
+            "%(count)d visit rejected",
+            "%(count)d visits rejected",
+            self.rejected_count,
+        ) % {"count": self.rejected_count}
+        return f"{approved}, {rejected}."
+
+    def _create_message(self, visits, heading):
+        """`heading` is an ngettext string with a %(count)d placeholder for the number of visits."""
+        return format_html("{}<br>{}", heading % {"count": len(visits)}, format_visit_ids(visits))
+
+
+def format_visit_ids(visit_ids):
+    """The ids as an escaped, comma-separated list, cut short after MAX_LISTED_VISITS.
+
+    A file can name thousands of bad visits; list enough to spot the problem, then count the rest.
+    """
+    listed = sorted(visit_ids)[:MAX_LISTED_VISITS]
+    text = ", ".join(str(v_id) for v_id in listed)
+    if len(visit_ids) > len(listed):
+        text += f" and {len(visit_ids) - len(listed)} more"
+    return escape(text)
 
 
 @dataclass

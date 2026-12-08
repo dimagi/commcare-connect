@@ -34,11 +34,13 @@ from commcare_connect.opportunity.tests.factories import (
 from commcare_connect.opportunity.tests.helpers import validate_saved_fields
 from commcare_connect.opportunity.utils.completed_work import update_work_payment_date
 from commcare_connect.opportunity.visit_import import (
+    MAX_LISTED_VISITS,
     REVIEW_STATUS_COL,
     VISIT_ID_COL,
     ImportException,
     ReviewVisitRowData,
     VisitData,
+    VisitImportStatus,
     _bulk_update_visit_review_status,
     _exchange_rates_by_payment_date,
     bulk_update_payments,
@@ -1042,3 +1044,40 @@ class TestBulkReviewVisitImport:
             assert visit.review_status_modified_date >= before_update
         for visit in UserVisit.objects.filter(xform_id__in=[v.xform_id for v in locked_visits]):
             assert visit.review_status_modified_date == locked_modified_dates[visit.xform_id]
+
+
+_TEN_IDS = [f"visit-{i:02}" for i in range(MAX_LISTED_VISITS)]
+
+
+@pytest.mark.parametrize(
+    ("visits", "expected"),
+    [
+        ({"a"}, "1 visit was not found:<br>a"),
+        ({"a", "b"}, "2 visits were not found:<br>a, b"),
+        (set(_TEN_IDS), f"10 visits were not found:<br>{', '.join(_TEN_IDS)}"),
+        (set(_TEN_IDS) | {"visit-98", "visit-99"}, f"12 visits were not found:<br>{', '.join(_TEN_IDS)} and 2 more"),
+    ],
+)
+def test_import_status_missing_message(visits, expected):
+    status = VisitImportStatus(seen_visits=set(), missing_visits=visits, locked_visits=set())
+
+    assert status.get_missing_message() == expected
+
+
+def test_import_status_escapes_visit_ids():
+    status = VisitImportStatus(seen_visits=set(), missing_visits=set(), locked_visits={"<b>1</b>"})
+
+    assert "&lt;b&gt;1&lt;/b&gt;" in status.get_locked_message()
+
+
+@pytest.mark.parametrize(
+    ("approved", "rejected", "expected"),
+    [
+        (1, 1, "1 visit approved, 1 visit rejected."),
+        (2, 0, "2 visits approved, 0 visits rejected."),
+    ],
+)
+def test_import_status_summary_message(approved, rejected, expected):
+    status = VisitImportStatus(set(), set(), set(), approved_count=approved, rejected_count=rejected)
+
+    assert status.get_summary_message() == expected
