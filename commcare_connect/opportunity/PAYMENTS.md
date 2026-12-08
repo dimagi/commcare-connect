@@ -80,6 +80,7 @@ erDiagram
 - **Active Pay Rate:** the latest live (not cancelled) rate with `effective_from` on or before today. `PaymentUnit.active_pay_rate()` returns it; pay and invoices read worker and org pay from it once per work. `current_flw_amount`, `current_org_amount` and `budget_cost_per_delivery` read it for budgets, the payment unit pages and the mobile, export and automation APIs.
 - **Initial Pay Rate:** every unit gets a row, dated the day it is created, when it is saved for the first time. Existing units got one from migration 0161, dated the opportunity's start date or today if it hadn't started.
 - **Editing pay** on the payment unit form updates the Active Pay Rate in place, along with `amount`/`org_amount`.
+- **Edits are recorded** by pghistory (`amount_events`): one event per insert and per edit, holding the amounts after it and who made it. An edit is the event before it compared with its own. The payment unit rate amount events migration gave each existing rate a `baseline` event with its amounts then.
 - **No Active Pay Rate:** only a unit created during the deploy. Pay falls back to `amount`/`org_amount` and logs an error; `./manage.py backfill_pay_rates` gives it a row.
 - **Stale Active Pay Rate:** a pay edit made by old code during the deploy changes only `amount`/`org_amount`. `./manage.py backfill_pay_rates` also copies those to the Active Pay Rate wherever they differ.
 - Rows are never deleted except with their opportunity (`PROTECT`).

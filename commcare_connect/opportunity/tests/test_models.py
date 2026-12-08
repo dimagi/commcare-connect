@@ -32,6 +32,7 @@ from commcare_connect.opportunity.models import (
     VisitValidationStatus,
 )
 from commcare_connect.opportunity.models.learn import resolve_time_estimate
+from commcare_connect.opportunity.models.payment_units import PayRateEdit
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     BilledEntityFactory,
@@ -1377,3 +1378,41 @@ class TestPayRateStatus:
                 PayRateStatus.SCHEDULED,
                 PayRateStatus.ACTIVE,
             ]
+
+
+@pytest.mark.django_db
+class TestPayRateEdits:
+    def test_lists_edits_with_old_and_new_amounts(self):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        with pghistory.context(user_email="pm@example.com"):
+            unit.amount = 8
+            unit.save()
+        with pghistory.context(user_email="admin@example.com"):
+            unit.org_amount = 3
+            unit.save()
+
+        assert unit.pay_rates.get().amount_edits() == [
+            PayRateEdit(4, 1, 8, 1, edited_by="pm@example.com", edited_on=mock.ANY),
+            PayRateEdit(8, 1, 8, 3, edited_by="admin@example.com", edited_on=mock.ANY),
+        ]
+
+    def test_new_rate_has_no_edits(self):
+        unit = PaymentUnitFactory()
+        assert unit.pay_rates.get().amount_edits() == []
+
+    def test_edit_without_an_earlier_event_has_no_old_amounts(self):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        unit.pay_rates.get().amount_events.all().delete()
+        unit.amount = 8
+        unit.save()
+
+        edits = unit.pay_rates.get().amount_edits()
+        assert [(edit.old_flw_amount, edit.old_org_amount, edit.new_flw_amount) for edit in edits] == [(None, None, 8)]
+
+    def test_reads_prefetched_events(self, django_assert_num_queries):
+        unit = PaymentUnitFactory(amount=4)
+        unit.amount = 8
+        unit.save()
+        unit = PaymentUnit.objects.prefetch_related("pay_rates__amount_events__pgh_context").get(pk=unit.pk)
+        with django_assert_num_queries(0):
+            assert [len(rate.amount_edits()) for rate in unit.pay_rates.all()] == [1]
