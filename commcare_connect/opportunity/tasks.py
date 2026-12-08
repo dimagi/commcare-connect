@@ -741,6 +741,8 @@ def bulk_update_visit_status_task(
             send_event_task.delay(tracking_info.client_id, _serialize_events(events))
     except ImportException as e:
         messages = [f"Visit status import failed: {e}"] + getattr(e, "invalid_rows", [])
+    finally:
+        default_storage.delete(file_path)
 
     # One paragraph per message, so the result reads as separate blocks in the status modal.
     message = "".join(f"<p>{m}</p>" for m in messages)
