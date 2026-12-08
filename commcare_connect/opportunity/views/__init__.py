@@ -51,6 +51,7 @@ from commcare_connect.form_receiver.serializers import XFormSerializer
 from commcare_connect.microplanning.models import WorkAreaInaccessibilityRequest
 from commcare_connect.opportunity.app_xml import AppNoBuildException
 from commcare_connect.opportunity.decorators import require_manual_visit_verification
+from commcare_connect.opportunity.exceptions import WorkersNotFound
 from commcare_connect.opportunity.filters import (
     FilterMixin,
     OpportunityListFilterSet,
@@ -1045,14 +1046,18 @@ def send_message_mobile_users(request, org_slug=None, opp_id=None):
     form = SendMessageMobileUsersForm(users=users, data=request.POST or None)
 
     if form.is_valid():
-        message_workers(
-            request.opportunity,
-            form.cleaned_data["selected_users"],
-            form.cleaned_data["title"],
-            form.cleaned_data["body"],
-        )
-
-        return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
+        try:
+            message_workers(
+                request.opportunity,
+                form.cleaned_data["selected_users"],
+                form.cleaned_data["title"],
+                form.cleaned_data["body"],
+            )
+        except WorkersNotFound as error:
+            # A worker stopped being a recipient between the form check and the send.
+            form.add_error("selected_users", error.message)
+        else:
+            return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
 
     path = opportunity_breadcrumbs(
         org_slug,

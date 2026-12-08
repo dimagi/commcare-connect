@@ -17,9 +17,9 @@ from commcare_connect.opportunity.api.serializers.automation import (
     WorkerSuspendSerializer,
     WorkerUsernamesSerializer,
 )
+from commcare_connect.opportunity.exceptions import WorkersNotFound
 from commcare_connect.opportunity.models import Opportunity
 from commcare_connect.opportunity.services import (
-    find_missing_workers,
     message_workers,
     suspend_workers,
     unsuspend_workers,
@@ -50,7 +50,8 @@ class OpportunityAPIView(APIView):
 class RestrictedOpportunityAPIView(OpportunityAPIView):
     """Only for users `has_access` lets in. Everyone else gets a 404.
 
-    Writes, so OAuth tokens need the `write` scope; session users pass.
+    Writes, so OAuth tokens need the `write` scope; session users pass. A WorkersNotFound from a service becomes
+    a 400 that lists the usernames.
     """
 
     permission_classes = [IsAuthenticatedOrTokenHasScope]
@@ -65,6 +66,11 @@ class RestrictedOpportunityAPIView(OpportunityAPIView):
         if not self.has_access(self.request.user, opportunity):
             raise NotFound()
         return opportunity
+
+    def handle_exception(self, exc):
+        if isinstance(exc, WorkersNotFound):
+            return Response({"usernames": exc.usernames, "error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
 
 
 class OpportunityAdminAPIView(RestrictedOpportunityAPIView):
@@ -165,21 +171,12 @@ def _worker_usernames_schema(request_serializer, description, success_status=sta
     )
 
 
-def _missing_usernames_response(missing, error):
-    return Response({"usernames": missing, "error": error}, status=status.HTTP_400_BAD_REQUEST)
-
-
 class WorkerSuspensionView(OpportunityPMAPIView):
     def post(self, request, opportunity_id):
         opportunity = self.get_opportunity()
         serializer = self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
         usernames = serializer.validated_data["usernames"]
-        missing = find_missing_workers(opportunity, usernames)
-        if missing:
-            return _missing_usernames_response(
-                missing, _("No worker with these usernames exists on this opportunity.")
-            )
         self.apply(opportunity, usernames, serializer.validated_data)
         return Response(usernames)
 
@@ -219,9 +216,5 @@ class WorkerMessageView(OpportunityAdminAPIView):
         serializer = WorkerMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        missing = message_workers(opportunity, data["usernames"], data["title"], data["body"])
-        if missing:
-            return _missing_usernames_response(
-                missing, _("No worker with these usernames has accepted this opportunity.")
-            )
+        message_workers(opportunity, data["usernames"], data["title"], data["body"])
         return Response(data["usernames"], status=status.HTTP_202_ACCEPTED)
