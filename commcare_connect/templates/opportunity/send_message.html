@@ -25,7 +25,7 @@
           </button>
         </div>
       {% endif %}
-      {% if users %}
+      {% if usernames %}
         <div class="card_bg flex flex-col gap-4 ">
           <div class="space-y-4 p-4  bg-gray-100 rounded-lg">
             <p class="title-sm">Select Users*</p>
@@ -43,18 +43,11 @@
                 </tr>
               </thead>
               <tbody>
-                {% for user in users %}
+                {% for checkbox in form.selected_users %}
                   <tr>
-                    <td>
-                      <input type="checkbox"
-                             name="selected_users"
-                             id="id_selected_users"
-                             value="{{ user.username }}"
-                             x-model="selectedUsers"
-                             class="simple-checkbox {% if form.selected_users.errors %}is-invalid{% endif %}" />
-                    </td>
-                    <td>{{ user.name }}</td>
-                    <td>{{ user.username }}</td>
+                    <td>{{ checkbox.tag }}</td>
+                    <td>{{ checkbox.choice_label }}</td>
+                    <td>{{ checkbox.data.value }}</td>
                   </tr>
                 {% endfor %}
               </tbody>

@@ -38,7 +38,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
-from django.views.generic import DetailView, UpdateView
+from django.views.generic import DetailView, FormView, UpdateView
 from django_tables2 import RequestConfig, SingleTableView
 from geopy import distance
 from waffle import flag_is_active, switch_is_active
@@ -1039,43 +1039,41 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
     return redirect("opportunity:worker_payments", org_slug, opp_id)
 
 
-@opp_admin_access_required
-@opportunity_required
-def send_message_mobile_users(request, org_slug=None, opp_id=None):
-    users = accepted_workers_queryset(request.opportunity)
-    form = SendMessageMobileUsersForm(users=users, data=request.POST or None)
+@method_decorator(opp_admin_access_required, name="dispatch")
+class SendMessageMobileUsersView(OpportunityObjectMixin, FormView):
+    form_class = SendMessageMobileUsersForm
+    template_name = "opportunity/send_message.html"
 
-    if form.is_valid():
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["workers"] = accepted_workers_queryset(self.get_opportunity())
+        return kwargs
+
+    def form_valid(self, form):
+        data = form.cleaned_data
         try:
-            message_workers(
-                request.opportunity,
-                form.cleaned_data["selected_users"],
-                form.cleaned_data["title"],
-                form.cleaned_data["body"],
-            )
+            message_workers(self.get_opportunity(), data["selected_users"], data["title"], data["body"])
         except WorkersNotFound as error:
             # A worker stopped being a recipient between the form check and the send.
             form.add_error("selected_users", error.message)
-        else:
-            return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
+            return self.form_invalid(form)
+        return super().form_valid(form)
 
-    path = opportunity_breadcrumbs(
-        org_slug,
-        request.opportunity,
-        {"title": "Send Message", "url": request.path},
-    )
-    return render(
-        request,
-        "opportunity/send_message.html",
-        context=dict(
-            title=f"{request.org.slug} - {request.opportunity.name}",
+    def get_success_url(self):
+        return reverse("opportunity:detail", args=(self.request.org.slug, self.get_opportunity().opportunity_id))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        opportunity = self.get_opportunity()
+        org_slug = self.request.org.slug
+        context.update(
+            title=f"{org_slug} - {opportunity.name}",
             form_title="Send Message",
-            form=form,
-            users=users,
-            usernames=[user.username for user in users],
-            path=path,
-        ),
-    )
+            # The "select all" checkbox reads these.
+            usernames=[username for username, _name in context["form"].fields["selected_users"].choices],
+            path=opportunity_breadcrumbs(org_slug, opportunity, {"title": "Send Message", "url": self.request.path}),
+        )
+        return context
 
 
 @opp_standard_access_required

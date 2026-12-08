@@ -19,6 +19,7 @@ from django.urls import get_resolver, reverse
 from django.utils.timezone import now
 from django_htmx.middleware import HtmxDetails
 from django_tables2 import RequestConfig
+from pytest_django.asserts import assertContains
 from waffle.testutils import override_switch
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
@@ -27,7 +28,7 @@ from commcare_connect.flags.flag_names import MICROPLANNING, WEEKLY_PERFORMANCE_
 from commcare_connect.flags.models import Flag
 from commcare_connect.flags.switch_names import WORKER_VISITS_TASKS
 from commcare_connect.microplanning.tests.factories import WorkAreaInaccessibilityRequestFactory
-from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError
+from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError, WorkersNotFound
 from commcare_connect.opportunity.forms import AddBudgetExistingUsersForm
 from commcare_connect.opportunity.forms.invoices import AutomatedPaymentInvoiceForm
 from commcare_connect.opportunity.helpers import OpportunityData, TieredQueryset
@@ -2687,18 +2688,43 @@ def test_payment_delete_view(client: Client, opportunity: Opportunity, org_user_
     assert response.status_code == 404
 
 
-def test_send_message_mobile_users_sends_to_selected(client: Client, opportunity: Opportunity, org_user_admin: User):
-    selected, other = OpportunityAccessFactory.create_batch(2, opportunity=opportunity, accepted=True)
-    url = reverse(
-        "opportunity:send_message_mobile_users", args=(opportunity.organization.slug, opportunity.opportunity_id)
-    )
-    client.force_login(org_user_admin)
+@pytest.mark.django_db
+class TestSendMessageMobileUsers:
+    @pytest.fixture
+    def worker(self, opportunity):
+        return OpportunityAccessFactory(opportunity=opportunity, accepted=True).user
 
-    with mock.patch("commcare_connect.opportunity.views.message_workers") as message_workers:
-        response = client.post(url, {"selected_users": [selected.user.username], "title": "", "body": "Hello"})
+    @pytest.fixture
+    def url(self, client, opportunity, org_user_admin):
+        client.force_login(org_user_admin)
+        return reverse(
+            "opportunity:send_message_mobile_users", args=(opportunity.organization.slug, opportunity.opportunity_id)
+        )
 
-    assert response.status_code == 302
-    message_workers.assert_called_once_with(opportunity, [selected.user.username], "", "Hello")
+    def test_lists_workers(self, client, url, worker):
+        response = client.get(url)
+
+        assert response.status_code == 200
+        assertContains(response, f"<td>{worker.name}</td>", html=True)
+        assertContains(response, f'value="{worker.username}"')
+
+    def test_sends_to_selected(self, client, url, opportunity, worker):
+        OpportunityAccessFactory(opportunity=opportunity, accepted=True)
+
+        with mock.patch("commcare_connect.opportunity.views.message_workers") as message_workers:
+            response = client.post(url, {"selected_users": [worker.username], "title": "", "body": "Hello"})
+
+        assert response.status_code == 302
+        message_workers.assert_called_once_with(opportunity, [worker.username], "", "Hello")
+
+    def test_worker_gone_before_send_shows_error(self, client, url, worker):
+        error = WorkersNotFound([worker.username], "No worker with these usernames has accepted this opportunity.")
+
+        with mock.patch("commcare_connect.opportunity.views.message_workers", side_effect=error):
+            response = client.post(url, {"selected_users": [worker.username], "body": "Hello"})
+
+        assert response.status_code == 200
+        assert response.context["form"].errors["selected_users"] == [error.message]
 
 
 @pytest.mark.django_db
