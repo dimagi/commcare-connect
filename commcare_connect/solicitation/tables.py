@@ -75,8 +75,10 @@ class SolicitationTable(tables.Table):
     def render_actions(self, record):
         url_args = (self.request.org.slug, record.solicitation_id)
         actions = []
+        # Pages of their own, so they opt out of the menu's boost into the list page's modal.
+        if url := invitations_url(record, self):
+            actions.append({"title": _("Invite Organizations"), "url": url, "hx_boost": "false"})
         if url := reviewers_url(record, self):
-            # A page of its own, so it opts out of the menu's boost into the list page's modal.
             actions.append({"title": _("Manage Review Team"), "url": url, "hx_boost": "false"})
         if record.is_open:
             actions.append({"title": _("Close"), "url": reverse("solicitation:close", args=url_args)})
