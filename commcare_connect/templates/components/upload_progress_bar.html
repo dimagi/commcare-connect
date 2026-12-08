@@ -1,4 +1,5 @@
 {% extends "components/task_progress_base.html" %}
+{% load i18n %}
 {% block poll_url %}{{ export_status_url }}{% endblock %}
 {% block error_title %}Export Failed{% endblock %}
 {% block in_progress_text %}Preparing export, hang tight...{% endblock %}
@@ -17,10 +18,10 @@
            id="exportStatus">
         {% if progress.is_error %}
           <a class="w-full text-sm text-red-700 underline cursor-pointer"
-             @click="openModal()">Failed. View details.</a>
+             @click="openModal()">{% translate "Failed. View details." %}</a>
         {% else %}
           <a class="w-full text-sm text-gray-700 underline cursor-pointer"
-             @click="openModal()">All done! View status.</a>
+             @click="openModal()">{% translate "All done! View status." %}</a>
         {% endif %}
         <div x-cloak
              x-show="open"

@@ -716,7 +716,7 @@ def bulk_update_visit_status_task(
         get_imported_dataset,
     )
 
-    set_task_progress(self, "Visit Verification Import is in porgress.")
+    set_task_progress(self, gettext("Visit Verification Import is in progress."))
     is_error = False
     try:
         with default_storage.open(file_path, "rb") as f:
@@ -729,12 +729,12 @@ def bulk_update_visit_status_task(
         if tracking_info:
             _send_visit_import_events(status, tracking_info)
     except ImportException as e:
-        messages = [f"Visit status import failed: {e.message}"]
+        messages = [gettext("Visit status import failed: %(error)s") % {"error": e.message}]
         is_error = True
     except Exception:
         # The detail goes to the log rather than the status modal, which is read by org members.
         logger.exception("Visit status import failed for opportunity %s", opportunity_id)
-        messages = ["Unexpected error during visit status import. Please try again."]
+        messages = [gettext("Unexpected error during visit status import. Please try again.")]
         is_error = True
     finally:
         default_storage.delete(file_path)
@@ -745,7 +745,7 @@ def bulk_update_visit_status_task(
 
 
 def _visit_import_result_messages(status) -> list[str]:
-    messages = [f"Visit status import complete.<br>{status.get_summary_message()}"]
+    messages = [f"{gettext('Visit status import complete.')}<br>{status.get_summary_message()}"]
     if status.missing_visits:
         messages.append(status.get_missing_message())
     if status.locked_visits:

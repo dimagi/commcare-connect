@@ -14,7 +14,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils.html import escape, format_html
 from django.utils.timezone import now
-from django.utils.translation import ngettext
+from django.utils.translation import gettext, ngettext
 from openpyxl.utils.exceptions import InvalidFileException
 from tablib import Dataset
 from tablib.exceptions import TablibException
@@ -121,7 +121,8 @@ class VisitImportStatus:
             "%(count)d visits rejected",
             self.rejected_count,
         ) % {"count": self.rejected_count}
-        return f"{approved}, {rejected}."
+        # Translators: the two parts are "N visits approved" and "N visits rejected".
+        return gettext("%(approved)s, %(rejected)s.") % {"approved": approved, "rejected": rejected}
 
     def _create_message(self, visits, heading):
         """`heading` is an ngettext string with a %(count)d placeholder for the number of visits."""
@@ -136,7 +137,8 @@ def format_visit_ids(visit_ids):
     listed = sorted(visit_ids)[:MAX_LISTED_VISITS]
     text = ", ".join(str(v_id) for v_id in listed)
     if len(visit_ids) > len(listed):
-        text += f" and {len(visit_ids) - len(listed)} more"
+        remaining = len(visit_ids) - len(listed)
+        text += ngettext(" and %(count)d more", " and %(count)d more", remaining) % {"count": remaining}
     return escape(text)
 
 
@@ -322,8 +324,10 @@ def get_imported_dataset(file, file_format):
     # spreadsheet: not a zip at all (BadZipFile), or a zip without a workbook in it (KeyError).
     except (TablibException, UnicodeDecodeError, csv.Error, BadZipFile, KeyError, InvalidFileException) as e:
         raise ImportException(
-            "The file could not be read. Check that it is a CSV (UTF-8) or XLSX file "
-            "with the same columns in every row."
+            gettext(
+                "The file could not be read. Check that it is a CSV (UTF-8) or XLSX file "
+                "with the same columns in every row."
+            )
         ) from e
 
 
