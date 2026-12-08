@@ -47,16 +47,18 @@ class OpportunityAPIView(APIView):
         return opportunity
 
 
-class OpportunityAdminAPIView(OpportunityAPIView):
-    """Only for admins of an org with admin access to the opportunity (and ALL_ORG_ACCESS users), the same
-    people the web pages' `opp_admin_access_required` lets in. Everyone else gets a 404.
+class RestrictedOpportunityAPIView(OpportunityAPIView):
+    """Only for users `has_access` lets in. Everyone else gets a 404.
 
     Writes, so OAuth tokens need the `write` scope; session users pass.
     """
 
     permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ["write"]
-    has_access = staticmethod(user_is_opportunity_admin)
+
+    @staticmethod
+    def has_access(user, opportunity) -> bool:
+        raise NotImplementedError
 
     def get_opportunity(self):
         opportunity = self.lookup_opportunity()
@@ -65,8 +67,15 @@ class OpportunityAdminAPIView(OpportunityAPIView):
         return opportunity
 
 
-class OpportunityPMAPIView(OpportunityAdminAPIView):
-    """Only for program manager admins (and ALL_ORG_ACCESS users). Everyone else gets a 404."""
+class OpportunityAdminAPIView(RestrictedOpportunityAPIView):
+    """Only for admins of an org with admin access to the opportunity (and ALL_ORG_ACCESS users), the same
+    people the web pages' `opp_admin_access_required` lets in."""
+
+    has_access = staticmethod(user_is_opportunity_admin)
+
+
+class OpportunityPMAPIView(RestrictedOpportunityAPIView):
+    """Only for program manager admins (and ALL_ORG_ACCESS users)."""
 
     has_access = staticmethod(user_is_opportunity_pm)
 
