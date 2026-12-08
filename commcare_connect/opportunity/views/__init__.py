@@ -21,7 +21,7 @@ from django.contrib.humanize.templatetags.humanize import intcomma
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.cache import cache
 from django.core.files.storage import default_storage, storages
-from django.db.models import FloatField, Func, Q, Sum, Value
+from django.db.models import FloatField, Func, Q, Sum, Value, prefetch_related_objects
 from django.db.models.functions import Cast, Coalesce
 from django.forms import modelformset_factory
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, HttpResponseNotFound, JsonResponse
@@ -95,6 +95,7 @@ from commcare_connect.opportunity.models import (
     OpportunityVerificationFlags,
     Payment,
     PaymentUnit,
+    PayRateStatus,
     TaskType,
     UserInvite,
     UserInviteStatus,
@@ -113,6 +114,7 @@ from commcare_connect.opportunity.tables import (
     SuspendedUsersTable,
     header_with_tooltip,
 )
+from commcare_connect.opportunity.tables.pay_rates import PayRateEditRow, PayRateHistoryTable, PayRateRow
 from commcare_connect.opportunity.tasks import (
     add_connect_users,
     bulk_update_payments_task,
@@ -966,13 +968,53 @@ def edit_payment_unit(request, org_slug=None, opp_id=None, pk=None):
     ]
     return render(
         request,
-        "components/form.html",
+        "opportunity/payment_unit_edit.html",
         dict(
             title=f"{request.org.slug} - {request.opportunity.name}",
             form_title=_("Edit Payment Unit"),
             form=form,
             path=path,
+            currency=request.opportunity.currency_code,
+            **_pay_rates_context(payment_unit, request.opportunity.currency_code),
         ),
+    )
+
+
+def _pay_rates_context(payment_unit, currency):
+    rows = _pay_rate_rows(payment_unit)
+    return {
+        "pay_rate_table": PayRateHistoryTable(rows, currency=currency),
+        "active_pay_rate": next((row for row in rows if row.status == PayRateStatus.ACTIVE), None),
+    }
+
+
+def _pay_rate_rows(payment_unit) -> list[PayRateRow]:
+    prefetch_related_objects([payment_unit], "pay_rates__amount_events__pgh_context")
+    rates = payment_unit.pay_rate_history()
+    edits = {rate.pk: rate.amount_edits() for rate in rates}
+    names = _names_by_email(rates, edits)
+    # Its creator and creation date aren't known for units from before pay rates: the backfill set them
+    initial = payment_unit.initial_pay_rate
+    return [_pay_rate_row(rate, edits[rate.pk], names, creator_known=rate != initial) for rate in rates]
+
+
+def _names_by_email(rates, edits) -> dict[str, str]:
+    emails = {email for rate in rates for email in (rate.created_by, rate.cancelled_by)}
+    emails.update(edit.edited_by for rate_edits in edits.values() for edit in rate_edits)
+    return dict(User.objects.filter(email__in=emails - {""}).values_list("email", "name"))
+
+
+def _pay_rate_row(rate, edits, names, creator_known) -> PayRateRow:
+    def display_name(email):
+        return names.get(email) or email
+
+    return PayRateRow(
+        rate=rate,
+        status=rate.status,
+        set_by=display_name(rate.created_by) if creator_known else None,
+        set_on=rate.date_created if creator_known else None,
+        cancelled_by=display_name(rate.cancelled_by),
+        edits=[PayRateEditRow(edit=edit, edited_by=display_name(edit.edited_by)) for edit in edits],
     )
 
 

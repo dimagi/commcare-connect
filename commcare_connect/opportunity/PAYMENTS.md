@@ -85,7 +85,7 @@ erDiagram
 - **Stale Active Pay Rate:** a pay edit made by old code during the deploy changes only `amount`/`org_amount`. `./manage.py backfill_pay_rates` also copies those to the Active Pay Rate wherever they differ.
 - Rows are never deleted except with their opportunity (`PROTECT`).
 
-**Status** is worked out, not stored (`PaymentUnitRate.status`):
+**Status** is worked out, not stored (`PaymentUnitRate.status`), and shown on the payment unit edit page's Pay Rates card:
 
 | Status       | Rule                                                                      |
 | ------------ | ------------------------------------------------------------------------- |
