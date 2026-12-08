@@ -9,8 +9,8 @@ from commcare_connect.users.models import User
 DEFAULT_MESSAGE_TITLE = "Notification from Connect"
 
 
-def message_recipients_queryset(opportunity):
-    """The workers who can be sent a message about this opportunity: those who accepted it."""
+def accepted_workers_queryset(opportunity):
+    """The users who accepted the opportunity, suspended or not: the ones who can be sent a message about it."""
     return User.objects.filter(
         pk__in=OpportunityAccess.objects.filter(opportunity=opportunity, accepted=True).values("user_id")
     )
@@ -22,7 +22,7 @@ def message_workers(opportunity, usernames: list[str], title: str, body: str) ->
     Every username must be a message recipient. If any isn't, nothing is sent and those usernames are returned,
     in the order given.
     """
-    found = dict(message_recipients_queryset(opportunity).filter(username__in=usernames).values_list("username", "pk"))
+    found = dict(accepted_workers_queryset(opportunity).filter(username__in=usernames).values_list("username", "pk"))
     missing = _usernames_not_found(usernames, found)
     if not missing:
         send_push_notification_task.delay_on_commit(list(found.values()), title or DEFAULT_MESSAGE_TITLE, body)
@@ -31,7 +31,7 @@ def message_workers(opportunity, usernames: list[str], title: str, body: str) ->
 
 def find_missing_workers(opportunity, usernames: list[str]) -> list[str]:
     """Return the usernames that are not workers on this opportunity, in the order given."""
-    found = _workers(opportunity, usernames).values_list("user__username", flat=True)
+    found = _workers_access_qs(opportunity, usernames).values_list("user__username", flat=True)
     return _usernames_not_found(usernames, found)
 
 
@@ -40,7 +40,7 @@ def suspend_workers(opportunity, usernames: list[str], reason: str = "") -> None
 
     The `suspended=False` filter runs inside the UPDATE, so concurrent calls can't overwrite each other.
     """
-    _workers(opportunity, usernames).filter(suspended=False).update(
+    _workers_access_qs(opportunity, usernames).filter(suspended=False).update(
         suspended=True, suspension_date=now(), suspension_reason=reason
     )
     _clear_access_caches_on_commit(opportunity, usernames)
@@ -48,7 +48,7 @@ def suspend_workers(opportunity, usernames: list[str], reason: str = "") -> None
 
 def unsuspend_workers(opportunity, usernames: list[str]) -> None:
     """Lift the workers' suspension. Their last suspension date and reason are kept."""
-    _workers(opportunity, usernames).filter(suspended=True).update(suspended=False)
+    _workers_access_qs(opportunity, usernames).filter(suspended=True).update(suspended=False)
     _clear_access_caches_on_commit(opportunity, usernames)
 
 
@@ -57,7 +57,7 @@ def _usernames_not_found(usernames: list[str], found) -> list[str]:
     return [username for username in usernames if username not in found]
 
 
-def _workers(opportunity, usernames: list[str]):
+def _workers_access_qs(opportunity, usernames: list[str]):
     return OpportunityAccess.objects.filter(opportunity=opportunity, user__username__in=usernames)
 
 

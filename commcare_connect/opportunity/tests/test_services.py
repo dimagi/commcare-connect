@@ -6,8 +6,8 @@ from django.utils.timezone import now
 
 from commcare_connect.opportunity.services import (
     DEFAULT_MESSAGE_TITLE,
+    accepted_workers_queryset,
     find_missing_workers,
-    message_recipients_queryset,
     message_workers,
     suspend_workers,
     unsuspend_workers,
@@ -100,34 +100,34 @@ def test_clears_access_cache_after_commit(
     }
 
 
-def test_message_recipients_are_workers_who_accepted(opportunity):
+def test_accepted_workers_queryset(opportunity):
     accepted = OpportunityAccessFactory(opportunity=opportunity, accepted=True)
     suspended = OpportunityAccessFactory(opportunity=opportunity, accepted=True, suspended=True)
     OpportunityAccessFactory(opportunity=opportunity, accepted=False)
     OpportunityAccessFactory(opportunity=OpportunityFactory(), accepted=True)
 
-    assert set(message_recipients_queryset(opportunity)) == {accepted.user, suspended.user}
+    assert set(accepted_workers_queryset(opportunity)) == {accepted.user, suspended.user}
 
 
 @pytest.fixture
-def push_task():
+def push_notification_task():
     with mock.patch("commcare_connect.opportunity.services.send_push_notification_task") as task:
         yield task.delay_on_commit
 
 
 @pytest.mark.parametrize("title, sent_title", [("Hi", "Hi"), ("", DEFAULT_MESSAGE_TITLE)])
-def test_message_workers_sends_to_recipients(opportunity, push_task, title, sent_title):
+def test_message_workers_sends_to_recipients(opportunity, push_notification_task, title, sent_title):
     first, second = OpportunityAccessFactory.create_batch(2, opportunity=opportunity, accepted=True)
 
     missing = message_workers(opportunity, [first.user.username, second.user.username], title, "Body")
 
     assert missing == []
-    user_ids, sent, body = push_task.call_args.args
+    user_ids, sent, body = push_notification_task.call_args.args
     assert set(user_ids) == {first.user.pk, second.user.pk}
     assert (sent, body) == (sent_title, "Body")
 
 
-def test_message_workers_sends_nothing_if_any_username_is_not_a_recipient(opportunity, push_task):
+def test_message_workers_sends_nothing_if_any_username_is_not_a_recipient(opportunity, push_notification_task):
     accepted = OpportunityAccessFactory(opportunity=opportunity, accepted=True)
     not_accepted = OpportunityAccessFactory(opportunity=opportunity, accepted=False)
     usernames = [not_accepted.user.username, accepted.user.username, "nobody"]
@@ -135,7 +135,7 @@ def test_message_workers_sends_nothing_if_any_username_is_not_a_recipient(opport
     missing = message_workers(opportunity, usernames, "Hi", "Body")
 
     assert missing == [not_accepted.user.username, "nobody"]
-    push_task.assert_not_called()
+    push_notification_task.assert_not_called()
 
 
 def test_message_workers_dispatches_after_commit(opportunity, django_capture_on_commit_callbacks):
