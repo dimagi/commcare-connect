@@ -46,6 +46,7 @@ def get_billable_completed_works_qs(opportunity, start_date, end_date):
             | Q(status_modified_date__date__gte=start_date, status_modified_date__date__lte=end_date)
         )
         .select_related("payment_unit__opportunity", "opportunity_access__user")
+        .prefetch_related("payment_unit__pay_rates")
         .order_by("id")
     )
 
@@ -119,13 +120,14 @@ def _build_billable_rows(works, currency_code, end_date):
 
         billed_count = work.saved_approved_count - work.invoiced_approved_count
         rate = exchange_rate.rate
+        pay_rate = work.payment_unit.active_pay_rate()
         rows.append(
             WorkPayRow(
                 completed_work=work,
                 billed_count=billed_count,
                 month=month,
-                flw_pay=Money.from_local_amount(Decimal(billed_count * work.payment_unit.amount), rate),
-                org_pay=Money.from_local_amount(Decimal(billed_count * work.payment_unit.org_amount), rate),
+                flw_pay=Money.from_local_amount(Decimal(billed_count * pay_rate.flw_amount), rate),
+                org_pay=Money.from_local_amount(Decimal(billed_count * pay_rate.org_amount), rate),
                 exchange_rate=exchange_rate,
                 is_delta=work.has_first_billing,
             )

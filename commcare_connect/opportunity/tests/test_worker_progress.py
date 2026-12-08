@@ -486,3 +486,14 @@ def test_payment_unit_breakdown_template_renders(opportunity):
 
     assert unit.name in html
     assert "Today (all workers):" in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("unit_org_amount, rate_org_amount, has_org_pay", [(0, 2, True), (2, 0, False)])
+def test_get_worker_payments_reads_org_pay_from_the_pay_rate_history(
+    opportunity, unit_org_amount, rate_org_amount, has_org_pay
+):
+    unit = PaymentUnitFactory(opportunity=opportunity, org_amount=unit_org_amount)
+    unit.pay_rates.update(org_amount=rate_org_amount)
+
+    assert get_worker_payments(opportunity).has_org_pay is has_org_pay

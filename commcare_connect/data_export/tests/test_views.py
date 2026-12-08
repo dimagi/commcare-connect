@@ -570,6 +570,20 @@ class TestSingleOpportunityDataView:
         assert response.status_code == 200
         assert {unit["id"] for unit in response.json()["payment_units"]} == {unit.id for unit in payment_units}
 
+    def test_reads_pay_rates_once_however_many_units(self, api_client, opportunity, org_user_member):
+        add_export_credentials(api_client, org_user_member)
+        url = reverse("data_export:opportunity_data", kwargs={"opp_id": opportunity.id})
+        PaymentUnitFactory(opportunity=opportunity)
+
+        def query_count():
+            with CaptureQueriesContext(connection) as queries:
+                assert api_client.get(url).status_code == 200
+            return len(queries)
+
+        with_one_unit = query_count()
+        PaymentUnitFactory.create_batch(2, opportunity=opportunity)
+        assert query_count() == with_one_unit
+
 
 @pytest.mark.django_db
 class TestOpportunityAccessCheckView:

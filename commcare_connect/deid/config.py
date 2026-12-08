@@ -2,7 +2,14 @@ from dataclasses import dataclass
 
 from django.db import models
 
-from commcare_connect.opportunity.models import CommCareApp, CompletedWork, Opportunity, UserInvite, UserVisit
+from commcare_connect.opportunity.models import (
+    CommCareApp,
+    CompletedWork,
+    Opportunity,
+    PaymentUnitRate,
+    UserInvite,
+    UserVisit,
+)
 from commcare_connect.program.models import Program, ProgramApplication
 from commcare_connect.users.models import ConnectIDUserLink, User
 
@@ -64,6 +71,11 @@ def get_fields_to_anonymize() -> list[AnonymizationConfig]:
         Opportunity: [
             "created_by",
             "modified_by",
+        ],
+        PaymentUnitRate: [
+            "created_by",
+            "modified_by",
+            "cancelled_by",
         ],
     }
     return [

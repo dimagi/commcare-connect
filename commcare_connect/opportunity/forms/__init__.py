@@ -1549,11 +1549,8 @@ class AddBudgetExistingUsersForm(forms.Form):
     def _get_budget_change(self, number_of_visits):
         if self.cleaned_data.get("adjustment_type") == self.AdjustmentType.DECREASE_VISITS:
             number_of_visits = -number_of_visits
-        budget_change = 0
-        for claim in self.claim_limits:
-            org_amount = claim.payment_unit.org_amount
-            budget_change += (claim.payment_unit.amount + org_amount) * number_of_visits
-        return budget_change
+        selected_claims = self.cleaned_data.get("selected_users", [])
+        return sum(self.opportunity.per_visit_cost_by_claim(selected_claims).values()) * number_of_visits
 
     def clean_end_date(self):
         end_date = self.cleaned_data.get("end_date")
@@ -1723,6 +1720,7 @@ class PaymentUnitForm(forms.ModelForm):
 
         super().__init__(*args, **kwargs)
 
+        self._prefill_pay_from_active_rate()
         self.fields["org_amount"].required = bool(self.opportunity)
         if not switch_is_active(OPTIONAL_DAILY_LIMIT):
             del self.fields["no_daily_limit"]
@@ -1747,6 +1745,13 @@ class PaymentUnitForm(forms.ModelForm):
             self._set_initial_units(payment_units)
         for field_name in ("required_deliver_units", "optional_deliver_units"):
             self.fields[field_name].deliver_unit_rows = self._deliver_unit_rows(field_name)
+
+    def _prefill_pay_from_active_rate(self):
+        if not self.instance.pk:
+            return
+        rate = self.instance.active_pay_rate()
+        self.initial["amount"] = rate.flw_amount
+        self.initial["org_amount"] = rate.org_amount
 
     def save(self, commit=True):
         payment_unit = super().save(commit)
@@ -1987,7 +1992,7 @@ class PaymentUnitForm(forms.ModelForm):
             return
 
         proposed_unit = PaymentUnit(max_total=max_total, amount=amount, org_amount=cleaned_data.get("org_amount") or 0)
-        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk)
+        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk).prefetch_related("pay_rates")
 
         self.opportunity.validate_budget_for_payment_units([proposed_unit, *other_units])
 
