@@ -49,7 +49,6 @@ from commcare_connect.flags.flag_names import MICROPLANNING, WEEKLY_PERFORMANCE_
 from commcare_connect.flags.switch_names import WORKER_VISITS_TASKS
 from commcare_connect.form_receiver.serializers import XFormSerializer
 from commcare_connect.microplanning.models import WorkAreaInaccessibilityRequest
-from commcare_connect.opportunity.api.serializers.mobile import remove_opportunity_access_cache
 from commcare_connect.opportunity.app_xml import AppNoBuildException
 from commcare_connect.opportunity.decorators import require_manual_visit_verification
 from commcare_connect.opportunity.filters import (
@@ -103,6 +102,7 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
+from commcare_connect.opportunity.services import suspend_workers, unsuspend_workers
 from commcare_connect.opportunity.tables import (
     DeliverUnitTable,
     LearnModuleTable,
@@ -1363,14 +1363,8 @@ def delete_form_json_rule(request, org_slug=None, opp_id=None, pk=None):
 @opportunity_required
 @require_POST
 def suspend_user(request, org_slug=None, opp_id=None, pk=None):
-    access = get_object_or_404(OpportunityAccess, opportunity=request.opportunity, opportunity_access_id=pk)
-    access.suspended = True
-    access.suspension_date = now()
-    access.suspension_reason = request.POST.get("reason", "")
-    access.save()
-
-    # Clear the cached opportunity access for the suspended user
-    remove_opportunity_access_cache(access.user, access.opportunity)
+    access = _get_access(request, pk)
+    suspend_workers(request.opportunity, [access.user.username], request.POST.get("reason", ""))
 
     url = reverse("opportunity:user_visits_list", args=(org_slug, opp_id))
     return redirect(f"{url}?user={access.user.user_id}")
@@ -1380,11 +1374,17 @@ def suspend_user(request, org_slug=None, opp_id=None, pk=None):
 @opportunity_pm_required
 @opportunity_required
 def revoke_user_suspension(request, org_slug=None, opp_id=None, pk=None):
-    access = get_object_or_404(OpportunityAccess, opportunity=request.opportunity, opportunity_access_id=pk)
-    access.suspended = False
-    access.save()
-    remove_opportunity_access_cache(access.user, access.opportunity)
+    access = _get_access(request, pk)
+    unsuspend_workers(request.opportunity, [access.user.username])
     return HttpResponse(headers={"HX-Redirect": request.POST.get("next", "/")})
+
+
+def _get_access(request, access_id):
+    return get_object_or_404(
+        OpportunityAccess.objects.select_related("user"),
+        opportunity=request.opportunity,
+        opportunity_access_id=access_id,
+    )
 
 
 @opp_standard_access_required

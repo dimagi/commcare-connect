@@ -191,3 +191,14 @@ class UserInviteSerializer(serializers.Serializer):
         if opportunity.has_ended:
             raise serializers.ValidationError(_("Opportunity has ended."))
         return data
+
+
+class WorkerUnsuspendSerializer(serializers.Serializer):
+    usernames = serializers.ListField(child=serializers.CharField(), min_length=1, max_length=100)
+
+    def validate_usernames(self, usernames):
+        return list(dict.fromkeys(usernames))
+
+
+class WorkerSuspendSerializer(WorkerUnsuspendSerializer):
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
