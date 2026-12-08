@@ -38,6 +38,13 @@ class SolicitationQuerySet(models.QuerySet):
     def _invited(user):
         return Exists(SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user))
 
+    def reviewed_by(self, user):
+        return (
+            self.filter(reviewer_assignments__user=user)
+            .exclude(status=Solicitation.Status.CANCELLED)
+            .annotate(review_role=F("reviewer_assignments__role"))
+        )
+
 
 # An open solicitation with fewer days than this left before its deadline is closing soon.
 CLOSES_SOON_DAYS = 14

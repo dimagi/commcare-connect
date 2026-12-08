@@ -52,8 +52,14 @@ def send_reviewer_assignment_emails(assignment_ids):
         .exclude(user__email="")
     )
     for assignment in assignments:
-        # TODO: link to the reviewer's list of assigned solicitations once that screen exists.
-        context = {"assignment": assignment, "solicitation": assignment.solicitation}
+        solicitation = assignment.solicitation
+        context = {
+            "assignment": assignment,
+            "solicitation": solicitation,
+            "reviews_url": build_absolute_uri(
+                None, reverse("solicitation_reviews:list", args=[solicitation.organization.slug])
+            ),
+        }
         send_mail_async.delay(
             subject=f"{assignment.get_role_display()} assignment: {assignment.solicitation.title}",
             message=render_to_string("solicitation/email/reviewer_assignment.txt", context),
