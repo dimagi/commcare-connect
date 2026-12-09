@@ -27,6 +27,7 @@ from commcare_connect.opportunity.services import (
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
 from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
+from commcare_connect.utils.security_log import log_denied_as_not_found
 
 
 class OpportunityAPIView(APIView):
@@ -64,6 +65,7 @@ class RestrictedOpportunityAPIView(OpportunityAPIView):
     def get_opportunity(self):
         opportunity = self.lookup_opportunity()
         if not self.has_access(self.request.user, opportunity):
+            log_denied_as_not_found()
             raise NotFound()
         return opportunity
 
