@@ -135,28 +135,16 @@ class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
 
 
 def _get_program_or_404(user, program_id):
-    try:
-        return (
-            Program.objects.filter(
-                organization__memberships__user=user,
-                id=program_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Program.DoesNotExist:
-        raise NotFound()
+    return _get_member_scoped_or_404(Program.objects.filter(organization__memberships__user=user), pk=program_id)
 
 
 def _get_org_or_404(user, org_id):
+    return _get_member_scoped_or_404(Organization.objects.filter(memberships__user=user), pk=org_id)
+
+
+def _get_member_scoped_or_404(queryset, pk):
+    """Get the object with ``pk`` from a queryset filtered by membership, or raise NotFound."""
     try:
-        return (
-            Organization.objects.filter(
-                memberships__user=user,
-                id=org_id,
-            )
-            .distinct()
-            .get()
-        )
-    except Organization.DoesNotExist:
+        return queryset.filter(id=pk).distinct().get()
+    except queryset.model.DoesNotExist:
         raise NotFound()
