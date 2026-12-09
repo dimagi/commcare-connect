@@ -23,13 +23,13 @@ def message_workers(opportunity, usernames: list[str], title: str, body: str) ->
 
     Raises WorkersNotFound, and sends nothing, if any username is not a message recipient.
     """
-    opp_worker_usernames = (
+    opp_worker_usernames = list(
         accepted_workers_queryset(opportunity).filter(username__in=usernames).values_list("username", flat=True)
     )
     _validate_usernames_exist(
         usernames, opp_worker_usernames, _("No worker with these usernames has accepted this opportunity.")
     )
-    send_push_notification_task.delay_on_commit(list(opp_worker_usernames), title or DEFAULT_MESSAGE_TITLE, body)
+    send_push_notification_task.delay_on_commit(opp_worker_usernames, title or DEFAULT_MESSAGE_TITLE, body)
 
 
 def suspend_workers(opportunity, usernames: list[str], reason: str = "") -> None:
