@@ -1014,8 +1014,14 @@ class TestAttachmentSignedUrlView:
         attachment = attach(UserVisitFactory(opportunity=opportunity))
         add_export_credentials(api_client, org_user_member)
         with (
-            mock.patch("commcare_connect.data_export.views._default_storage_supports_signed_urls", return_value=True),
-            mock.patch("commcare_connect.data_export.views._get_attachment_signed_url", return_value="https://signed"),
+            mock.patch(
+                "commcare_connect.data_export.views.attachments._default_storage_supports_signed_urls",
+                return_value=True,
+            ),
+            mock.patch(
+                "commcare_connect.data_export.views.attachments._get_attachment_signed_url",
+                return_value="https://signed",
+            ),
         ):
             response = api_client.get(self._url(opportunity), {"blob_id": attachment.blob_id})
         assert response.status_code == 200
@@ -1041,11 +1047,11 @@ class _FakeSignedStorage:
 
 
 def test_get_attachment_signed_url_preserves_resolved_storage_config():
-    from commcare_connect.data_export.views import _get_attachment_signed_url
+    from commcare_connect.data_export.views.attachments import _get_attachment_signed_url
 
     storage = _FakeSignedStorage()
     storage.location = "configured/prefix"  # instance-level config, e.g. a STORAGES OPTIONS override
-    with mock.patch("commcare_connect.data_export.views.storages", {"default": storage}):
+    with mock.patch("commcare_connect.data_export.views.attachments.storages", {"default": storage}):
         url = _get_attachment_signed_url("blob123")
     # The signed URL reflects the resolved instance's config (not the class default), opts
     # querystring_auth in, and is scoped to GET; the original instance is left untouched.

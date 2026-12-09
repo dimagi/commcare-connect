@@ -128,7 +128,7 @@ class TestUserVisitDataViewV1:
         expected = [f"q{i}-{case.name}" for i in range(len(visits))]
         for visit, name in zip(visits, expected):
             case.attach(visit, name=name)
-        monkeypatch.setattr("commcare_connect.data_export.views.STREAM_CHUNK_SIZE", 2)
+        monkeypatch.setattr("commcare_connect.data_export.views.visits.STREAM_CHUNK_SIZE", 2)
 
         response = api_client.get(_visits_url(opportunity, **{case.field: "true"}))
         rows, _ = _parse_csv_response(response)
