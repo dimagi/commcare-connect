@@ -61,13 +61,8 @@ class UserVisitDataView(OpportunityScopedDataView):
         attachments = self._requested_attachments()
         visits = queryset.iterator(chunk_size=STREAM_CHUNK_SIZE)
 
-        if not attachments:
-            for visit in visits:
-                yield writer.writerow(serializer_class(visit).data)
-            return
-
         # Attachments are fetched a batch at a time so each batch costs one query per
-        # attachment type instead of one per row.
+        # attachment type instead of one per row. Without attachments, no queries are made.
         for batch in batched(visits, STREAM_CHUNK_SIZE):
             self._prefetch_attachments(batch, attachments)
             for visit in batch:
