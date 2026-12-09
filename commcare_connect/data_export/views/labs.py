@@ -18,6 +18,8 @@ from commcare_connect.organization.models import Organization
 from commcare_connect.program.models import Program
 from commcare_connect.users.models import User
 
+SCOPE_KEYS = ("opportunity_id", "program_id", "organization_id")
+
 
 class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
     serializer_class = LabsRecordDataSerializer
@@ -46,25 +48,17 @@ class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
         orgs = set()
         programs = set()
         for item in self.data:
-            if item.get("opportunity_id"):
-                opps.add(item["opportunity_id"])
-            if item.get("program_id"):
-                programs.add(item["program_id"])
-            if item.get("organization_id"):
-                orgs.add(item["organization_id"])
-            if not any(item.get(k) for k in ("opportunity_id", "program_id", "organization_id")) and item.get("id"):
+            scope = item
+            if not any(item.get(k) for k in SCOPE_KEYS) and item.get("id"):
                 # No explicit scope provided — resolve ownership from the existing record so that a
                 # bare {"id": N} cannot bypass the ownership check and target any record by raw PK.
-                try:
-                    record = LabsRecord.objects.get(pk=item["id"])
-                except LabsRecord.DoesNotExist:
-                    raise NotFound()
-                if record.opportunity_id:
-                    opps.add(record.opportunity_id)
-                elif record.program_id:
-                    programs.add(record.program_id)
-                elif record.organization_id:
-                    orgs.add(record.organization_id)
+                scope = _existing_record_scope(item["id"])
+            if scope.get("opportunity_id"):
+                opps.add(scope["opportunity_id"])
+            if scope.get("program_id"):
+                programs.add(scope["program_id"])
+            if scope.get("organization_id"):
+                orgs.add(scope["organization_id"])
         for opp_id in opps:
             get_opportunity_or_404(request.user, opp_id)
         for program_id in programs:
@@ -132,6 +126,18 @@ class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
         )
         LabsRecord.objects.filter(pk__in=accessible_ids).delete()
         return Response(status=status.HTTP_200_OK)
+
+
+def _existing_record_scope(record_id):
+    """The record's narrowest scope as ``{scope_key: id}``, or ``{}`` if it has none."""
+    try:
+        record = LabsRecord.objects.get(pk=record_id)
+    except LabsRecord.DoesNotExist:
+        raise NotFound()
+    for key in SCOPE_KEYS:
+        if getattr(record, key):
+            return {key: getattr(record, key)}
+    return {}
 
 
 def _get_program_or_404(user, program_id):
