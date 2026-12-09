@@ -40,31 +40,15 @@ class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
 
     def _check_edit_permissions(self, request):
         data = request.data
-        many = isinstance(data, list)
-        if not many:
-            data = [data]
-        self.data = data
-        opps = set()
-        orgs = set()
-        programs = set()
-        for item in self.data:
-            scope = item
-            if not any(item.get(k) for k in SCOPE_KEYS) and item.get("id"):
-                # No explicit scope provided — resolve ownership from the existing record so that a
-                # bare {"id": N} cannot bypass the ownership check and target any record by raw PK.
-                scope = _existing_record_scope(item["id"])
-            if scope.get("opportunity_id"):
-                opps.add(scope["opportunity_id"])
-            if scope.get("program_id"):
-                programs.add(scope["program_id"])
-            if scope.get("organization_id"):
-                orgs.add(scope["organization_id"])
-        for opp_id in opps:
-            get_opportunity_or_404(request.user, opp_id)
-        for program_id in programs:
-            _get_program_or_404(request.user, program_id)
-        for org_id in orgs:
-            _get_org_or_404(request.user, org_id)
+        self.data = data if isinstance(data, list) else [data]
+        get_or_404_by_key = {
+            "opportunity_id": get_opportunity_or_404,
+            "program_id": _get_program_or_404,
+            "organization_id": _get_org_or_404,
+        }
+        for key, scope_ids in _scope_ids(self.data).items():
+            for scope_id in scope_ids:
+                get_or_404_by_key[key](request.user, scope_id)
 
     def check_permissions(self, request):
         super().check_permissions(request)
@@ -126,6 +110,21 @@ class LabsRecordDataView(BaseDataExportView, ListCreateAPIView):
         )
         LabsRecord.objects.filter(pk__in=accessible_ids).delete()
         return Response(status=status.HTTP_200_OK)
+
+
+def _scope_ids(items):
+    """The ids the items are scoped to, as ``{scope_key: set of ids}``."""
+    ids = {key: set() for key in SCOPE_KEYS}
+    for item in items:
+        scope = item
+        if not any(item.get(k) for k in SCOPE_KEYS) and item.get("id"):
+            # No explicit scope provided — resolve ownership from the existing record so that a
+            # bare {"id": N} cannot bypass the ownership check and target any record by raw PK.
+            scope = _existing_record_scope(item["id"])
+        for key in SCOPE_KEYS:
+            if scope.get(key):
+                ids[key].add(scope[key])
+    return ids
 
 
 def _existing_record_scope(record_id):
