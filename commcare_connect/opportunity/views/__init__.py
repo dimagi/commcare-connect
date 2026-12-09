@@ -80,6 +80,7 @@ from commcare_connect.opportunity.helpers import (
     get_payment_report_data,
 )
 from commcare_connect.opportunity.models import (
+    SYSTEM_USER,
     AudioAttachment,
     BlobMeta,
     DeliverUnit,
@@ -855,6 +856,7 @@ def add_payment_unit(request, org_slug=None, opp_id=None):
     )
     if form.is_valid():
         form.instance.opportunity = request.opportunity
+        form.instance.pay_rate_created_by = request.user.email
         form.save()
         link_deliver_units(
             form.instance, form.cleaned_data["required_deliver_units"], form.cleaned_data["optional_deliver_units"]
@@ -993,9 +995,8 @@ def _pay_rate_rows(payment_unit) -> list[PayRateRow]:
     rates = payment_unit.pay_rate_history()
     edits = {rate.pk: rate.amount_edits() for rate in rates}
     names = _names_by_email(rates, edits)
-    # Its creator and creation date aren't known for units from before pay rates: the backfill set them
-    initial = payment_unit.initial_pay_rate
-    return [_pay_rate_row(rate, edits[rate.pk], names, creator_known=rate != initial) for rate in rates]
+    # Its creator and creation date aren't known for rates from before the pay rate table was created
+    return [_pay_rate_row(rate, edits[rate.pk], names, creator_known=rate.created_by != SYSTEM_USER) for rate in rates]
 
 
 def _names_by_email(rates, edits) -> dict[str, str]:

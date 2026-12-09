@@ -2155,6 +2155,7 @@ class TestAddPaymentUnitView:
 
         payment_unit = PaymentUnit.objects.get(opportunity=pm_opportunity, name="Test Payment Unit")
         assert payment_unit.org_amount == 50
+        assert payment_unit.pay_rates.get().created_by == user.email
 
 
 @pytest.mark.django_db
@@ -2232,7 +2233,7 @@ def test_pay_rate_rows_name_users(opportunity):
     assert [(row.set_by, row.cancelled_by) for row in rows] == [
         ("gone@example.com", "Mary PM"),
         ("Mary PM", ""),
-        # The first rate's creator isn't known for units from before pay rates
+        # Written by the system, as the backfill's rates are: no creator or date to show
         (None, ""),
     ]
     assert rows[-1].set_on is None

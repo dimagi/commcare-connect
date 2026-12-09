@@ -47,6 +47,10 @@ class PaymentUnit(models.Model):
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
 
+    # Not a field: recorded as the creator of a new unit's Initial Pay Rate. Create paths that know the user set it
+    # before saving; factories and seed commands leave it as SYSTEM_USER.
+    pay_rate_created_by = SYSTEM_USER
+
     def __str__(self):
         return self.name
 
@@ -62,8 +66,8 @@ class PaymentUnit(models.Model):
                     flw_amount=self.amount,
                     org_amount=self.org_amount,
                     effective_from=now().date(),
-                    created_by=SYSTEM_USER,
-                    modified_by=SYSTEM_USER,
+                    created_by=self.pay_rate_created_by,
+                    modified_by=self.pay_rate_created_by,
                 )
             else:
                 self._sync_active_pay_rate()
