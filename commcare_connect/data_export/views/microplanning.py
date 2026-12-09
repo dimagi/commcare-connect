@@ -133,6 +133,10 @@ class WorkAreaBulkUpdateView(MicroplanningFlagRequiredMixin, OpportunityAdminVie
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
+        return self._saved_response(serializer)
+
+    def _saved_response(self, serializer):
+        """The response once the update is saved, reporting any work areas HQ failed to sync."""
         assign_result = getattr(serializer, "assign_result", None)
         if assign_result and assign_result["failed_ids"]:
             return Response(
