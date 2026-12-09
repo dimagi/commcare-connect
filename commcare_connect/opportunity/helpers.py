@@ -26,7 +26,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Coalesce, Round
+from django.db.models.functions import Coalesce, NullIf, Round
 from django.utils.timezone import now
 from django.utils.translation import ngettext
 
@@ -184,7 +184,7 @@ def started_learning_subquery():
 
 
 def get_annotated_opportunity_access(opportunity: Opportunity):
-    learn_modules_count = opportunity.learn_app.learn_modules.count()
+    learn_modules_count = _learn_modules_count(opportunity)
     access_objects = (
         UserInvite.objects.filter(opportunity=opportunity)
         .select_related("opportunity_access", "opportunity_access__opportunityclaim", "opportunity_access__user")
@@ -689,7 +689,7 @@ def get_worker_table_data(opportunity, search_term=None):
 
 
 def get_worker_learn_table_data(opportunity):
-    learn_modules_count = opportunity.learn_app.learn_modules.count()
+    learn_modules_count = _learn_modules_count(opportunity)
 
     def assessment_exists_subquery(passed: bool):
         return Assessment.objects.filter(opportunity_access_id=OuterRef("pk"), passed=passed)
@@ -706,7 +706,11 @@ def get_worker_learn_table_data(opportunity):
         assesment_count=Count("assessment", distinct=True),
         learning_hours=Subquery(duration_subquery, output_field=DurationField()),
         modules_completed_percentage=Round(
-            ExpressionWrapper(F("completed_modules_count") * 100.0 / learn_modules_count, output_field=FloatField()), 1
+            ExpressionWrapper(
+                F("completed_modules_count") * 100.0 / NullIf(Value(learn_modules_count), Value(0)),
+                output_field=FloatField(),
+            ),
+            1,
         ),
         assessment_status_rank=Case(
             When(Exists(assessment_exists_subquery(passed=True)), then=Value(2)),  # Passed
@@ -716,6 +720,11 @@ def get_worker_learn_table_data(opportunity):
         ),
     )
     return queryset
+
+
+def _learn_modules_count(opportunity):
+    """Learn-less opportunities have no Learn app, so no modules."""
+    return opportunity.learn_app.learn_modules.count() if opportunity.learn_app else 0
 
 
 def get_worker_tasks_base_queryset(opportunity):

@@ -57,18 +57,25 @@ def test_queryset_counts(rf, program_manager_org):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "status, items",
+    "status, items, page_steps",
     [
-        (Solicitation.Status.DRAFT, ["Manage Review Team", "Cancel"]),
-        (Solicitation.Status.ACTIVE, ["Manage Review Team", "Close", "Cancel"]),
-        (Solicitation.Status.CLOSED, ["Manage Review Team"]),
-        (Solicitation.Status.CANCELLED, []),
+        (Solicitation.Status.DRAFT, ["Manage Review Team", "Cancel"], ["reviewers"]),
+        (Solicitation.Status.SCHEDULED, ["Invite Organizations", "Manage Review Team"], ["invitations", "reviewers"]),
+        (
+            Solicitation.Status.ACTIVE,
+            ["Invite Organizations", "Manage Review Team", "Close", "Cancel"],
+            ["invitations", "reviewers"],
+        ),
+        (Solicitation.Status.CLOSED, ["Manage Review Team"], ["reviewers"]),
+        (Solicitation.Status.CANCELLED, [], []),
     ],
 )
-def test_row_menu(rf, program_manager_org, status, items):
+def test_row_menu(rf, program_manager_org, status, items, page_steps):
     request = rf.get("/")
     request.org = program_manager_org
-    solicitation = SolicitationFactory(organization=program_manager_org, status=status)
+    solicitation = SolicitationFactory(
+        organization=program_manager_org, status=status, scheduled=status == Solicitation.Status.SCHEDULED
+    )
     table = SolicitationTable([solicitation])
     table.request = request
 
@@ -77,10 +84,8 @@ def test_row_menu(rf, program_manager_org, status, items):
     )
 
     assert [title for _url, _boost, title in links] == items
-    # Only the reviewers page navigates; close and cancel load their form into the list page's modal.
-    assert [(url, boost) for url, boost, title in links if boost] == (
-        [(step_url("reviewers", solicitation), 'hx-boost="false"')] if items else []
-    )
+    # Invitations and reviewers are pages that navigate; close and cancel load their form into the list page's modal.
+    assert [url for url, boost, _title in links if boost] == [step_url(step, solicitation) for step in page_steps]
 
 
 @pytest.mark.django_db

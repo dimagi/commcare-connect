@@ -6,7 +6,7 @@
   {% if solicitation.is_scheduled %}
     <p class="rounded-lg primary-light p-4 flex items-center gap-2">
       <i class="fa-solid fa-calendar-check" aria-hidden="true"></i>
-      {% blocktranslate with date=solicitation.go_live_date|date:"d M Y, H:i T" %}Scheduled to go live on {{ date }}. Until then, other organizations can't see it or apply. Turn off Schedule to publish it now.{% endblocktranslate %}
+      {% blocktranslate with date=solicitation.go_live_date|date:"d M Y, H:i T" %}Scheduled to go live on {{ date }}. To make changes, move this solicitation back to draft. You can do this until it goes live.{% endblocktranslate %}
     </p>
   {% endif %}
   {% if solicitation.is_publishable and errors %}
@@ -191,7 +191,7 @@
           <button type="submit"
                   class="button button-md outline-style"
                   formaction="{% url "solicitation:unschedule" request.org.slug solicitation.solicitation_id %}">
-            {% translate "Move back to edit" %}
+            {% translate "Move back to draft" %}
           </button>
         {% endif %}
         <button type="submit"
