@@ -226,7 +226,7 @@ def _visit_stats(opportunity_ids: Iterable[int]) -> defaultdict[int, VisitStats]
     rows = (
         UserVisit.objects.filter(opportunity_id__in=missing)
         .values("opportunity_id")
-        .annotate(count=Count("*"), last=Max("visit_date"))
+        .annotate(count=Count("id"), last=Max("visit_date"))
     )
     fresh = {opp_id: VisitStats() for opp_id in missing}
     for row in rows:
