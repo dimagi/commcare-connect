@@ -8,12 +8,12 @@
   <div class="w-full min-h-[620px] h-fit">
     {# Sends the chosen slug back to the current page as ?organization=<slug>. #}
     <form method="get" class="flex flex-col gap-3">
-      <label class="title-sm" for="id_organization">{{ heading }}</label>
-      <p class="card_description">{{ description }}</p>
-      <select id="id_organization" name="organization" class="base-input" required>
-        <option value="">{% translate "Select an organization" %}</option>
-        {% for option in organizations %}<option value="{{ option.slug }}">{{ option.name }}</option>{% endfor %}
-      </select>
+      {% with field=form.organization %}
+        <label class="title-sm" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        <p class="card_description">{{ field.help_text }}</p>
+        {{ field }}
+        {% for error in field.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+      {% endwith %}
       <div>
         <button type="submit" class="button button-md primary-dark">{% translate "Continue" %}</button>
       </div>

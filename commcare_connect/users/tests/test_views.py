@@ -142,9 +142,17 @@ class TestChoosingAnOrganizationAfterLogin:
         client.force_login(org_user_member)
         response = client.get(reverse("users:select_organization"), {"organization": other.slug})
         assert response.status_code == 200
-        assert [org.name for org in response.context["organizations"]] == sorted(
+        form = response.context["form"]
+        assert "organization" in form.errors
+        assert [org.name for org in form.fields["organization"].queryset] == sorted(
             org.name for org in Organization.objects.filter(members=org_user_member)
         )
+
+    def test_the_first_visit_shows_no_error(self, second_organization, org_user_member, client):
+        client.force_login(org_user_member)
+        response = client.get(reverse("users:select_organization"))
+        assert response.status_code == 200
+        assert not response.context["form"].errors
 
     def test_someone_in_one_organization_is_not_asked(self, organization, org_user_member, client):
         client.force_login(org_user_member)

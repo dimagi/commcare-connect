@@ -46,10 +46,10 @@ from commcare_connect.opportunity.models import (
 from commcare_connect.opportunity.tables import BilledEntityTable, DeliveryTypeTable
 from commcare_connect.opportunity.tasks import update_user_and_send_invite
 from commcare_connect.organization.forms import PrimarySectorForm
-from commcare_connect.organization.models import Organization, PrimarySector
+from commcare_connect.organization.models import PrimarySector
 from commcare_connect.organization.tables import PrimarySectorTable
 from commcare_connect.program.models import Program
-from commcare_connect.users.forms import ManualUserOTPForm
+from commcare_connect.users.forms import ManualUserOTPForm, SelectOrganizationForm
 from commcare_connect.users.helpers import CURRENT_ORG_SESSION_KEY
 from commcare_connect.users.managed_options import (
     ManagedOptionCreateView,
@@ -123,22 +123,14 @@ class SelectOrganizationView(LoginRequiredMixin, TemplateView):
     template_name = "account/select_organization.html"
 
     def get(self, request, *args, **kwargs):
-        organizations = Organization.objects.filter(members=request.user).order_by("name")
-        if len(organizations) < 2:
+        # Bound only once something was picked, so the first visit doesn't show a "required" error.
+        data = request.GET if "organization" in request.GET else None
+        form = SelectOrganizationForm(data, user=request.user)
+        if form.fields["organization"].queryset.count() < 2:
             return redirect("users:redirect")
-        slug = request.GET.get("organization")
-        if slug and any(organization.slug == slug for organization in organizations):
-            return redirect("opportunity:list", org_slug=slug)
-        return self.render_to_response(
-            self.get_context_data(
-                organizations=organizations,
-                heading=_("Choose the organization you want to work in"),
-                description=_(
-                    "You belong to more than one organization. "
-                    "You can switch to another one later from the menu at the top of each page."
-                ),
-            )
-        )
+        if form.is_valid():
+            return redirect("opportunity:list", org_slug=form.cleaned_data["organization"].slug)
+        return self.render_to_response(self.get_context_data(form=form))
 
 
 @method_decorator(csrf_exempt, name="dispatch")
