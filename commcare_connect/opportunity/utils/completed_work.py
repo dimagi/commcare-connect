@@ -189,6 +189,8 @@ class CompletedWorkUpdater:
             if approved_count > 0 and completed_work.status == CompletedWorkStatus.approved:
                 from commcare_connect.opportunity.visit_import import get_exchange_rate
 
+                # TODO(CCCT-3018): price at the rate in effect when the work was approved, not today's, so a new
+                # rate doesn't re-price earlier work. Units have only an active rate until scheduling exists.
                 pay_rate = completed_work.payment_unit.active_pay_rate()
                 amount_accrued = approved_count * pay_rate.flw_amount
                 exchange_rate = get_exchange_rate(self.opportunity.currency_code, completed_work.status_modified_date)

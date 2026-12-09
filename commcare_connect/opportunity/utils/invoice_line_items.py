@@ -120,6 +120,7 @@ def _build_billable_rows(works, currency_code, end_date):
 
         billed_count = work.saved_approved_count - work.invoiced_approved_count
         rate = exchange_rate.rate
+        # TODO(CCCT-3018): bill at the rate in effect when the work was approved, to match accrual
         pay_rate = work.payment_unit.active_pay_rate()
         rows.append(
             WorkPayRow(
