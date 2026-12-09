@@ -54,10 +54,17 @@ def remember_organization(request, organization):
 
 
 def _is_user_navigation(request):
-    """False for htmx requests other than boosted links. Polls from a tab left open on another organization
-    would otherwise switch the remembered one back, and save the session over other requests' changes."""
+    """True for page loads and boosted htmx links; false for fetch() and other htmx requests. Polls from a tab
+    left open on another organization would otherwise switch the remembered one back, and save the session over
+    other requests' changes."""
     htmx = getattr(request, "htmx", None)
-    return not htmx or htmx.boosted
+    if htmx and htmx.boosted:
+        return True
+    fetch_mode = request.headers.get("Sec-Fetch-Mode")
+    if fetch_mode:
+        return fetch_mode == "navigate"
+    # Browsers that don't send Sec-Fetch-Mode, and test clients: only htmx can be told apart.
+    return not htmx
 
 
 def hq_user_error_response(user, domain, opportunity) -> Response | None:

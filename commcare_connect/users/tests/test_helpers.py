@@ -240,8 +240,19 @@ class TestCurrentOrganizationInSession:
         request = self.request(rf=rf, user=org_user_member, session=session)
         assert get_organization_for_request(request, {}) == organization
 
-    @pytest.mark.parametrize("headers, remembered", [({"HX-Request": "true"}, False), (BOOSTED_HEADERS, True)])
-    def test_htmx_requests_only_remember_boosted_links(
+    @pytest.mark.parametrize(
+        "headers, remembered",
+        [
+            ({"HX-Request": "true"}, False),
+            (BOOSTED_HEADERS, True),
+            ({**BOOSTED_HEADERS, "Sec-Fetch-Mode": "cors"}, True),
+            ({"HX-Request": "true", "Sec-Fetch-Mode": "cors"}, False),
+            ({"Sec-Fetch-Mode": "navigate"}, True),
+            ({"Sec-Fetch-Mode": "cors"}, False),  # A plain fetch()
+            ({}, True),
+        ],
+    )
+    def test_only_page_loads_and_boosted_links_remember_the_organization(
         self, rf: RequestFactory, org_user_member, organization, headers, remembered
     ):
         # Polls from a tab left open on another organization mustn't switch the remembered one.
