@@ -736,7 +736,7 @@ def test_import_work_areas_task_adds_to_existing_work_areas(opportunity):
     "task, key, title",
     [
         (send_work_area_assignment_notification, "work_area_assignment", "New Work Areas Assigned"),
-        (send_work_area_reassignment_notification, "work_area_reassignment", "Work areas reassigned"),
+        (send_work_area_reassignment_notification, "work_area_reassignment", "Work Areas Reassigned"),
     ],
     ids=["assigned", "reassigned"],
 )

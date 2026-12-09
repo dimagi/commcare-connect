@@ -653,7 +653,7 @@ def send_work_area_reassignment_notification(opportunity_access_id: int):
     _push_to_worker(
         opportunity_access_id,
         key="work_area_reassignment",
-        title="Work areas reassigned",
+        title="Work Areas Reassigned",
         body=(
             "Some of your work areas have been reassigned to another worker. "
             "Please sync your app to send any unsent forms."
