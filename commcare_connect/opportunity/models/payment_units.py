@@ -95,6 +95,8 @@ class PaymentUnit(models.Model):
     @property
     def budget_cost_per_delivery(self):
         """What one delivery costs the opportunity's budget: worker pay plus org pay, at the Active Pay Rate."""
+        # TODO(CCCT-3018): budget at the highest of the active and scheduled rates, so claims allocated now still fit
+        # the budget once a higher rate starts. Units have only an active rate until scheduling exists.
         rate = self.active_pay_rate()
         return rate.flw_amount + rate.org_amount
 
