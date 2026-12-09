@@ -12,7 +12,8 @@ class PaymentUnitSpec:
     """What the "Add payment unit" form is filled in with.
 
     ``max_daily=None`` means no daily limit, which the form only offers while the ``OPTIONAL_DAILY_LIMIT``
-    switch is on, as on the page.
+    switch is on, as on the page. ``deliver_units`` are the required deliver units, by slug, and
+    ``optional_deliver_units`` the optional ones.
     """
 
     name: str = "Visit"
@@ -21,6 +22,7 @@ class PaymentUnitSpec:
     max_total: int = 20
     max_daily: int | None = 5
     deliver_units: list[str] = field(default_factory=lambda: [DELIVER_UNIT_SLUGS[0]])
+    optional_deliver_units: list[str] = field(default_factory=list)
 
 
 @dataclass

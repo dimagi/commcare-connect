@@ -350,6 +350,7 @@ def _api_key(browser, org_slug, hq_server):
 def _payment_unit_data(opportunity, spec):
     """The "Add payment unit" form as filled in for ``spec``."""
     deliver_units = _deliver_units_by_slug(opportunity, spec.deliver_units)
+    optional_deliver_units = _deliver_units_by_slug(opportunity, spec.optional_deliver_units)
     data = {
         "name": spec.name,
         "description": f"{spec.name} (simulated)",
@@ -357,6 +358,7 @@ def _payment_unit_data(opportunity, spec):
         "org_amount": spec.org_amount,
         "max_total": spec.max_total,
         "required_deliver_units": [deliver_unit.id for deliver_unit in deliver_units.values()],
+        "optional_deliver_units": [deliver_unit.id for deliver_unit in optional_deliver_units.values()],
     }
     if spec.max_daily is None:
         data["no_daily_limit"] = "on"
