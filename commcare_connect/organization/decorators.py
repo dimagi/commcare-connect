@@ -40,8 +40,7 @@ def user_is_org_member(user, organization):
 
 
 def is_user_pm_org_admin(user, organization):
-    """Check that the org is a program manager and the user is its admin. ALL_ORG_ACCESS counts as admin,
-    but never makes another kind of org count as a program manager."""
+    """Check if the org is a program manager and the user is its admin, or has ALL_ORG_ACCESS."""
     return org_is_program_manager(organization) and user_is_org_admin(user, organization)
 
 
