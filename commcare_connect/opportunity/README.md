@@ -42,6 +42,8 @@ After completing learning, the user claims the opportunity via the API. This all
 
 On a learn-less opportunity there is no learning step, so "Start learning" never runs and the invite is still open when the worker claims. Claiming therefore also accepts the invite (`OpportunityAccess.accept_invite`), in the same transaction as the claim. `date_learn_started` stays empty.
 
+Workers who haven't claimed get one "Claim your job" push notification (action `ccc_claim_opportunity`, with `opportunity_id` and `opportunity_uuid`) from the daily `send_notification_inactive_users` task. It goes out on the first run at least 3 days after they could first claim: the invite (`invited_date`) on a learn-less opportunity, or finishing learning (`completed_learn_date`) on one with a Learn app. `OpportunityAccess.claim_reminder_sent_at` is set only after ConnectID accepts the batch, so each worker gets it at most once per opportunity, and a missed or failed run leaves it due for the next run. Workers who had finished learning before this reminder was added were marked as already reminded by migration `0163`. The "Resume your learning" and delivery reminders still go out only on the exact 3rd and 2nd day after the worker's last activity.
+
 ### Learn-less opportunities on the phone
 
 This is the contract the mobile app builds on. There is no new API version: every version gets the same responses (see "Why no new phone API version" in the optional Learn apps design doc, CCCT-2963).

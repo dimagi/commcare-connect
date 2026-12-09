@@ -1,4 +1,5 @@
 import datetime
+import importlib
 import uuid
 from decimal import Decimal
 from unittest import mock
@@ -45,6 +46,7 @@ from commcare_connect.opportunity.tasks import (
     generate_visit_export,
     notify_user_for_scored_assessment,
     save_export,
+    send_notification_inactive_users,
     send_payment_notification,
     send_task_assignment_notification,
     send_task_completion_notification,
@@ -218,16 +220,11 @@ def test_send_inactive_notification_deliver_inactive_message(mobile_user: User, 
     assert message.data.get("title") == f"Resume your job for {opportunity.name}"
 
 
-@pytest.mark.parametrize(
-    "completed_count, expected_title",
-    [
-        (1, "Resume your learning journey for {}"),
-        (2, "Claim your job for {}"),
-    ],
-)
+@pytest.mark.parametrize("completed_count, expected_title", [(1, "Resume your learning journey for {}"), (2, None)])
 def test_send_inactive_notification_not_claimed_learn_message(
     mobile_user: User, opportunity: Opportunity, completed_count, expected_title
 ):
+    # Finishing learning no longer sends "Claim your job" from here: the claim reminder does (TestClaimReminder).
     learn_modules = LearnModuleFactory.create_batch(2, app=opportunity.learn_app)
     access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
     for learn_module in learn_modules[:completed_count]:
@@ -240,10 +237,122 @@ def test_send_inactive_notification_not_claimed_learn_message(
         )
     access.refresh_from_db()
     message = _get_inactive_message(access)
-    assert message is not None
+    if expected_title is None:
+        assert message is None
+        return
     assert message.usernames[0] == mobile_user.username
     assert message.data.get("action") == "ccc_learn_progress"
     assert message.data.get("title") == expected_title.format(opportunity.name)
+
+
+def _run_inactive_notifications():
+    with mock.patch("commcare_connect.opportunity.tasks.queue_message_bulk") as queue:
+        send_notification_inactive_users()
+    (messages,) = queue.call_args.args
+    return messages
+
+
+def _claim_reminders(messages):
+    return [message for message in messages if message.data["action"] == "ccc_claim_opportunity"]
+
+
+def _days_ago(days):
+    return now() - datetime.timedelta(days=days)
+
+
+@pytest.mark.django_db
+class TestClaimReminder:
+    @pytest.fixture
+    def learn_less_access(self, organization):
+        opportunity = OpportunityFactory(organization=organization, learn_app=None)
+        access = OpportunityAccessFactory(opportunity=opportunity)
+        return access
+
+    def _invited(self, access, days):
+        OpportunityAccess.objects.filter(pk=access.pk).update(invited_date=_days_ago(days))
+
+    @pytest.mark.parametrize("days, expect_reminder", [(2, False), (3, True), (6, True)])
+    def test_learn_less_reminder_after_invite(self, learn_less_access, days, expect_reminder):
+        self._invited(learn_less_access, days)
+
+        reminders = _claim_reminders(_run_inactive_notifications())
+
+        assert len(reminders) == int(expect_reminder)
+        if expect_reminder:
+            opportunity = learn_less_access.opportunity
+            assert reminders[0].usernames == [learn_less_access.user.username]
+            assert reminders[0].data["title"] == f"Claim your job for {opportunity.name}"
+            assert reminders[0].data["opportunity_id"] == str(opportunity.id)
+            assert reminders[0].data["opportunity_uuid"] == str(opportunity.opportunity_id)
+            assert "completed your learning" not in reminders[0].data["body"]
+
+    @pytest.mark.parametrize("days, expect_reminder", [(2, False), (3, True), (6, True)])
+    def test_learn_app_reminder_after_learning(self, mobile_user, opportunity, days, expect_reminder):
+        access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+        self._invited(access, 30)
+        OpportunityAccess.objects.filter(pk=access.pk).update(completed_learn_date=_days_ago(days))
+
+        reminders = _claim_reminders(_run_inactive_notifications())
+
+        assert len(reminders) == int(expect_reminder)
+        if expect_reminder:
+            assert "completed your learning" in reminders[0].data["body"]
+
+    def test_learn_app_no_reminder_before_learning_is_finished(self, mobile_user, opportunity):
+        access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+        self._invited(access, 30)
+
+        assert _claim_reminders(_run_inactive_notifications()) == []
+
+    def test_sent_at_most_once(self, learn_less_access):
+        self._invited(learn_less_access, 3)
+
+        assert len(_claim_reminders(_run_inactive_notifications())) == 1
+        learn_less_access.refresh_from_db()
+        assert learn_less_access.claim_reminder_sent_at is not None
+        assert _claim_reminders(_run_inactive_notifications()) == []
+
+    def test_failed_run_keeps_the_reminder_due(self, learn_less_access):
+        self._invited(learn_less_access, 3)
+
+        error = httpx.HTTPStatusError(
+            "boom",
+            request=httpx.Request("POST", "https://connectid.test/messaging/send_bulk/"),
+            response=httpx.Response(500),
+        )
+        with mock.patch("commcare_connect.opportunity.tasks.queue_message_bulk", side_effect=error):
+            with pytest.raises(httpx.HTTPStatusError):
+                send_notification_inactive_users()
+
+        learn_less_access.refresh_from_db()
+        assert learn_less_access.claim_reminder_sent_at is None
+        assert len(_claim_reminders(_run_inactive_notifications())) == 1
+
+    def test_no_reminder_once_claimed(self, learn_less_access):
+        self._invited(learn_less_access, 3)
+        OpportunityClaimFactory(opportunity_access=learn_less_access, end_date=learn_less_access.opportunity.end_date)
+
+        assert _claim_reminders(_run_inactive_notifications()) == []
+
+    def test_backfill_skips_workers_who_already_finished_learning(self, mobile_user, opportunity, learn_less_access):
+        from django.apps import apps
+
+        migration = importlib.import_module(
+            "commcare_connect.opportunity.migrations.0163_opportunityaccess_claim_reminder_sent_at"
+        )
+        finished = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+        OpportunityAccess.objects.filter(pk=finished.pk).update(completed_learn_date=_days_ago(10))
+        claimed = OpportunityAccessFactory(opportunity=opportunity, completed_learn_date=_days_ago(10))
+        OpportunityClaimFactory(opportunity_access=claimed, end_date=opportunity.end_date)
+        learning = OpportunityAccessFactory(opportunity=opportunity)
+
+        migration.mark_finished_learners_as_reminded(apps, None)
+
+        finished.refresh_from_db()
+        assert finished.claim_reminder_sent_at is not None
+        for untouched in (claimed, learning, learn_less_access):
+            untouched.refresh_from_db()
+            assert untouched.claim_reminder_sent_at is None
 
 
 def test_send_inactive_notification_active_user(mobile_user: User, opportunity: Opportunity):
