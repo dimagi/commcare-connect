@@ -21,7 +21,8 @@ class PaymentUnitItemSerializer(serializers.Serializer):
     max_total = serializers.IntegerField(min_value=1)
     # Required, but null opts the payment unit out of a daily limit when OPTIONAL_DAILY_LIMIT is on
     max_daily = serializers.IntegerField(min_value=1, allow_null=True)
-    required_deliver_units = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
+    # Without a required unit the payment unit never completes, and its visits have no limits
+    required_deliver_units = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
     optional_deliver_units = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     start_date = serializers.DateField(required=False, allow_null=True, default=None)
     end_date = serializers.DateField(required=False, allow_null=True, default=None)
@@ -39,6 +40,7 @@ class PaymentUnitItemSerializer(serializers.Serializer):
 
         if data["start_date"] and data["end_date"] and data["end_date"] < data["start_date"]:
             raise serializers.ValidationError({"end_date": _("End date cannot be earlier than start date.")})
+        opportunity.validate_payment_unit_dates(data["start_date"], data["end_date"])
 
         required = data.get("required_deliver_units", [])
         optional = data.get("optional_deliver_units", [])
@@ -190,3 +192,14 @@ class UserInviteSerializer(serializers.Serializer):
         if opportunity.has_ended:
             raise serializers.ValidationError(_("Opportunity has ended."))
         return data
+
+
+class WorkerUnsuspendSerializer(serializers.Serializer):
+    usernames = serializers.ListField(child=serializers.CharField(), min_length=1, max_length=100)
+
+    def validate_usernames(self, usernames):
+        return list(dict.fromkeys(usernames))
+
+
+class WorkerSuspendSerializer(WorkerUnsuspendSerializer):
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")

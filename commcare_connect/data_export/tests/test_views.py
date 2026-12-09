@@ -1,7 +1,10 @@
+import csv
 import datetime
+import io
 import itertools
 import json
 import uuid
+from decimal import Decimal
 from unittest import mock
 
 import pytest
@@ -15,7 +18,11 @@ from django.utils import timezone
 
 from commcare_connect.audit.tests.factories import AuditReportEntryFactory, AuditReportFactory
 from commcare_connect.data_export.const import OPPORTUNITY_ACCESS_CHECK_MAX_IDS
-from commcare_connect.data_export.tests.helpers import add_export_credentials, add_export_only_credentials
+from commcare_connect.data_export.tests.helpers import (
+    add_export_credentials,
+    add_export_only_credentials,
+    export_url,
+)
 from commcare_connect.data_export.views import ImplementationAreaBulkCreateView, WorkAreaBulkCreateView
 from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.flags.models import Flag
@@ -32,8 +39,11 @@ from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     AudioAttachmentFactory,
     BlobMetaFactory,
+    CompletedWorkInvoiceFactory,
+    ExchangeRateFactory,
     OpportunityAccessFactory,
     OpportunityFactory,
+    PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
     UserVisitFactory,
@@ -408,6 +418,125 @@ class TestProgramOpportunityOrganizationDataView:
         is_test_by_id = {opp["id"]: opp["is_test"] for opp in response.json()["opportunities"]}
         assert is_test_by_id[live_opp.id] is False
         assert is_test_by_id[test_opp.id] is True
+
+
+@pytest.fixture
+def invoice(opportunity):
+    """A KES invoice billing 3 visits of one payment unit: 300 FLW pay and 60 org pay."""
+    rate = ExchangeRateFactory(currency_code="KES", rate=Decimal("129.5"), rate_date=datetime.date(2026, 1, 31))
+    invoice = PaymentInvoiceFactory(
+        opportunity=opportunity,
+        amount=Decimal("360"),
+        amount_usd=Decimal("2.78"),
+        exchange_rate=rate,
+        start_date=datetime.date(2026, 1, 1),
+        end_date=datetime.date(2026, 1, 31),
+    )
+    payment_unit = PaymentUnitFactory(opportunity=opportunity, name="Household visit", amount=100, org_amount=20)
+    CompletedWorkInvoiceFactory(
+        invoice=invoice,
+        completed_work__payment_unit=payment_unit,
+        month=datetime.date(2026, 1, 1),
+        billed_count=3,
+        flw_amount_local=Decimal("300"),
+        flw_amount_usd=Decimal("2.32"),
+        org_amount_local=Decimal("60"),
+        org_amount_usd=Decimal("0.46"),
+        exchange_rate=rate,
+    )
+    return invoice
+
+
+@pytest.mark.django_db
+class TestInvoiceDataView:
+    def test_v2_adds_invoice_fields_but_not_line_items(self, v2_export_client, opportunity, invoice):
+        response = v2_export_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 200
+        (row,) = response.json()["results"]
+        assert row["invoice_id"] == str(invoice.payment_invoice_id)
+        assert (row["status"], row["start_date"], row["end_date"]) == (invoice.status, "2026-01-01", "2026-01-31")
+        assert row["exchange_rate"] == invoice.exchange_rate_id  # unchanged for existing callers
+        assert row["exchange_rate_value"] == "129.500000"
+        assert "line_items" not in row
+
+    def test_v1_csv_keeps_its_original_columns(self, api_client, org_user_member, opportunity, invoice):
+        add_export_credentials(api_client, org_user_member)
+
+        response = api_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 200
+        reader = csv.DictReader(io.StringIO(b"".join(response.streaming_content).decode()))
+        (row,) = reader
+        assert reader.fieldnames == [
+            "opportunity_id",
+            "amount",
+            "amount_usd",
+            "date",
+            "invoice_number",
+            "service_delivery",
+            "exchange_rate",
+        ]
+        assert row["exchange_rate"] == str(invoice.exchange_rate_id)
+
+    def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 404
+
+
+def invoice_detail_url(opp_id, invoice_id):
+    return reverse("data_export:invoice_detail_data", kwargs={"opp_id": opp_id, "invoice_id": invoice_id})
+
+
+@pytest.mark.django_db
+class TestInvoiceDetailDataView:
+    def test_returns_the_invoice_with_its_line_items(self, v2_export_client, opportunity, invoice):
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, invoice.payment_invoice_id))
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["invoice_id"] == str(invoice.payment_invoice_id)
+        assert data["exchange_rate_value"] == "129.500000"
+        (line_item,) = data["line_items"]
+        assert line_item == {
+            "month": "2026-01-01",
+            "payment_unit_id": str(invoice.work_items.get().completed_work.payment_unit.payment_unit_id),
+            "payment_unit_name": "Household visit",
+            "number_approved": 3,
+            "late_delta_units": 0,
+            "flw_amount_local": "300.00",
+            "flw_amount_usd": "2.32",
+            "org_amount_local": "60.00",
+            "org_amount_usd": "0.46",
+            "total_amount_local": "360.00",
+            "total_amount_usd": "2.78",
+            "exchange_rate_value": "129.500000",
+        }
+
+    def test_custom_invoice_has_no_line_items(self, v2_export_client, opportunity):
+        custom = PaymentInvoiceFactory(opportunity=opportunity, service_delivery=False)
+
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, custom.payment_invoice_id))
+
+        assert response.status_code == 200
+        assert response.json()["line_items"] == []
+
+    def test_returns_404_for_an_invoice_of_another_opportunity(self, v2_export_client, opportunity):
+        other = PaymentInvoiceFactory(opportunity=OpportunityFactory(organization=opportunity.organization))
+
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, other.payment_invoice_id))
+
+        assert response.status_code == 404
+
+    def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user, invoice):
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(invoice_detail_url(opportunity.id, invoice.payment_invoice_id))
+
+        assert response.status_code == 404
 
 
 @pytest.mark.django_db
@@ -1304,7 +1433,10 @@ class TestWorkAreaBulkCreateView(BaseMicroplanningFlagTest):
         self, sync_delay, v2_write_client, opportunity, django_capture_on_commit_callbacks
     ):
         group = WorkAreaGroupFactory(opportunity=opportunity, name="group-a", ward="ward-a")
-        WorkAreaFactory(opportunity=opportunity, work_area_group=group, boundary=square(36.0, -1.3, 0.02))
+        # An explicit slug: the factory's `area-{n}` sequence can produce the posted "area-1".
+        WorkAreaFactory(
+            opportunity=opportunity, work_area_group=group, slug="existing-area", boundary=square(36.0, -1.3, 0.02)
+        )
         group.update_centroid()
         payload = [self._item(work_area_group_name="group-a")]
 

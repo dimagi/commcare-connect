@@ -59,6 +59,14 @@ def test_my_reviews_sends_logged_out_visitors_to_log_in(client, organization):
     assert response.url.startswith(reverse("account_login"))
 
 
+@pytest.mark.usefixtures("solicitations_on")
+def test_my_reviews_is_not_found_for_non_members(client, user, organization):
+    assign(user, organization=organization)
+    client.force_login(user)
+
+    assert client.get(my_reviews_url(organization)).status_code == 404
+
+
 def test_has_reviews_in(org_user_member, org_user_admin, organization):
     assign(org_user_member, organization=organization)
 

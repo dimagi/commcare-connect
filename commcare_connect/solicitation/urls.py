@@ -2,7 +2,10 @@ from django.urls import path
 
 from commcare_connect.solicitation.views import (
     ApplicationPickUpView,
+    ApplicationRejectView,
     ApplicationReviewView,
+    ApplicationShortlistView,
+    ApplicationUnshortlistView,
     InvitedMarketplaceView,
     MarketplaceAttachmentView,
     MarketplaceDetailView,
@@ -65,6 +68,9 @@ marketplace_urlpatterns = [
 # The applications a posting organization's solicitations received.
 received_application_urlpatterns = [
     path("", view=ReceivedApplicationsView.as_view(), name="list"),
+    path("shortlist/", view=ApplicationShortlistView.as_view(), name="shortlist"),
+    path("unshortlist/", view=ApplicationUnshortlistView.as_view(), name="unshortlist"),
+    path("reject/", view=ApplicationRejectView.as_view(), name="reject"),
 ]
 
 # Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.

@@ -61,7 +61,7 @@ erDiagram
 | `amount`                  | Worker pay per completed unit, in the opportunity's currency (integer)                   |
 | `org_amount`              | Organization pay per completed unit (default 0). Applies to every opportunity            |
 | `max_total`               | Maximum units per worker. Required for setup to be complete                              |
-| `max_daily`               | Maximum visits per worker per day. Optional; blank means no daily limit                  |
+| `max_daily`               | Maximum visits per worker per day, per required deliver unit. Blank means no daily limit |
 | `parent_payment_unit`     | Optional parent. A parent unit can only complete as many times as its children completed |
 | `start_date` / `end_date` | Optional window. Visits before`start_date` are `trial`; `end_date` caps the claim limit  |
 
@@ -69,8 +69,8 @@ erDiagram
 
 A deliver block in the deliver app's forms (identified by `slug`). It belongs to an opportunity and to that opportunity's deliver app, and points at the `PaymentUnit` it pays toward. When a new opportunity reuses an app, it gets its own units, so setting up its payment units leaves the earlier opportunity's units alone. A unit's payment unit always belongs to the unit's own opportunity. Migrations 0156–0158 gave units from before this an owner, split the ones several opportunities had used, and deleted those no opportunity used (CCCT-3057). A `PaymentUnit` can have several deliver units:
 
-- **Required** (`optional=False`): every required unit must be submitted for the payment unit to count as completed.
-- **Optional** (`optional=True`): at least one optional unit must also be submitted, if any exist.
+- **Required** (`optional=False`): every required unit must be submitted for the payment unit to count as completed. A payment unit needs at least one; the payment unit form and the automation API both refuse one without.
+- **Optional** (`optional=True`): at least one optional unit must also be submitted, if any exist. Optional units don't count against `max_visits` or `max_daily` (see Visit processing).
 
 ### Claim limits and budget
 
@@ -81,6 +81,13 @@ When a worker claims an opportunity, `OpportunityClaimLimit.create_claim_limits(
 - A unit the budget cannot fund gets **no** claim limit row, and deliver forms for it are rejected with a 400.
 
 The opportunity budget counts both worker and organization pay: `claimed_budget = Σ max_visits × (amount + org_amount)`.
+
+- A claim is refused unless the remaining budget covers the worker's full allocation across all payment units.
+- `PaymentUnit.max_total` is the default for new claims only. Changing it, or the unit's `end_date`, leaves existing claim limits alone.
+- `max_daily` is read live from the payment unit, not copied to the claim limit.
+- A program manager can add or remove N visits, and move the claim and claim-limit `end_date`, for selected workers. An increase is allowed while the opportunity has remaining budget, so `max_visits` can exceed `max_total`. A decrease can't go below the visits the worker has already made.
+- Adding a payment unit to an opportunity with claims is refused unless `total_budget` covers every claimant's full `max_total` across all payment units. Each claimant then gets a claim limit for the new unit, funded as above.
+- Reports and the mobile app read the worker's `OpportunityClaimLimit`, not `PaymentUnit.max_total`.
 
 ## 2. UserVisits and CompletedWork
 
@@ -130,7 +137,13 @@ flowchart TD
 
 The claim limit row is locked with `select_for_update()` while this runs, so concurrent submissions for the same worker and payment unit cannot both pass the limit checks.
 
-Limits are counted **per deliver unit** and exclude `over_limit` and `trial` visits. Only auto-approved visits get `review_status=agree` here. Every other visit needs a PM to agree before it can be paid.
+Limits are counted **per deliver unit** and exclude `over_limit` and `trial` visits. `max_visits` and `max_daily` only apply to required deliver units: a payment unit is paid at most once per visit to each required unit, so those visits alone keep pay within the claim's budget. Counting optional visits too would bar deliveries the budget still has room for. The claim end dates apply to every visit. Only auto-approved visits get `review_status=agree` here. Every other visit needs a PM to agree before it can be paid.
+
+- **Duplicates**: a visit is a `duplicate` when the same worker already has a visit to the same deliver unit with the same `entity_id`. If the opportunity's `duplicate` verification flag is on, it keeps that status and is flagged. If the flag is off, it goes back to `pending` and is checked like any other visit. Under automatic verification the flag is always off and can't be turned on, so a duplicate with no other flags is approved and paid.
+- **Automatic verification**: every new opportunity gets `automatic_visit_verification` while the `automatic_visit_verification` switch is on, and there is no setting to turn it off. Approving or rejecting visits by hand is then disabled.
+- **Manual verification** remains on opportunities created without automatic verification. A flagged visit stays `pending` until the delivering organization approves it, with a justification, or rejects it. The PM then reviews the visits the organization approved, through `review_status`.
+- A visit with `review_status=agree` can't be rejected afterwards. Invoicing relies on this.
+- Limit and duplicate outcomes are fixed on arrival. Later limit changes don't re-evaluate them. Claim-end checks use the server's date on arrival, and the daily limit uses the form's `timeStart` date.
 
 ### CompletedWork
 

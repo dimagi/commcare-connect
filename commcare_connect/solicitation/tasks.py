@@ -86,6 +86,27 @@ def send_application_under_review_email(application_id):
     )
 
 
+APPLICATION_EMAIL_SUBJECTS = {
+    "shortlisted": "Your application to {title} has been shortlisted",
+    "unshortlisted": "Update on your application to {title}",
+    "rejected": "Update on your application to {title}",
+}
+
+
+def send_application_emails(application_ids, kind):
+    applications = SolicitationApplication.objects.select_related("solicitation__organization").filter(
+        pk__in=application_ids
+    )
+    for application in applications:
+        context = {"kind": kind, "application": application, "solicitation": application.solicitation}
+        send_mail_async.delay(
+            subject=APPLICATION_EMAIL_SUBJECTS[kind].format(title=application.solicitation.title),
+            message=render_to_string("solicitation/email/application_update.txt", context),
+            recipient_list=[application.submitter_email],
+            html_message=render_to_string("solicitation/email/application_update.html", context),
+        )
+
+
 @celery_app.task()
 def update_solicitation_statuses():
     """Runs hourly to move solicitations to the status their dates imply."""

@@ -227,9 +227,7 @@ A, B, OPTIONAL_1, OPTIONAL_2 = "a", "b", "optional_1", "optional_2"
         ([(A, YESTERDAY, V.pending), (A, YESTERDAY, V.pending), (B, TODAY, V.pending)], 1),
         # Over-limit and trial visits don't count toward the daily limit
         ([(A, TODAY, V.pending), (A, TODAY, V.over_limit), (A, TODAY, V.trial)], 1),
-        # A delivery needs a visit to only one optional deliver unit, so the least busy one is what the
-        # limit stops
-        ([(A, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending)], 1),
+        # The daily limit doesn't apply to optional deliver units, however busy they are
         (
             [
                 (A, TODAY, V.pending),
@@ -238,8 +236,9 @@ A, B, OPTIONAL_1, OPTIONAL_2 = "a", "b", "optional_1", "optional_2"
                 (OPTIONAL_2, TODAY, V.pending),
                 (OPTIONAL_2, TODAY, V.pending),
             ],
-            2,
+            1,
         ),
+        ([(OPTIONAL_1, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending)], 0),
     ],
 )
 def test_daily_limit_used(opportunity, visits, used):

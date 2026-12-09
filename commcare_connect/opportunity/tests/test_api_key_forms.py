@@ -110,6 +110,11 @@ class TestApiKeyOnChangeForm:
         form = OpportunityChangeForm(instance=opp, request=request)
         assert "api_key" not in form.fields
 
+    def test_admin_can_replace_key_without_learn_app(self, opp):
+        opp.learn_app = None
+        form = OpportunityChangeForm(instance=opp, request=request_for(opp.program.organization, opp))
+        assert "api_key" in form.fields
+
     def test_choices_are_current_key_then_own_keys_on_the_server(self, opp):
         request = request_for(opp.program.organization, opp)
         own = HQApiKeyFactory(user=request.user, hq_server=opp.hq_server)
@@ -201,6 +206,12 @@ class TestHQApiKeyCreateForm:
         )
         assert form.is_valid(), form.errors
         assert form.cleaned_data["hq_server"] == (server if pinned else other)
+
+    def test_rejects_a_key_with_a_non_ascii_character(self):
+        """A paste can bring an invisible character along, which HTTP headers can't carry."""
+        form = HQApiKeyCreateForm(data={"hq_server": HQServerFactory().id, "api_key": "a-new-api-key\u200b"})
+        assert not form.is_valid()
+        assert "api_key" in form.errors
 
 
 @pytest.mark.parametrize(

@@ -11,11 +11,14 @@ from tablib import Dataset
 
 from commcare_connect.connect_id_client.models import ConnectIdUser, Message
 from commcare_connect.microplanning.tests.factories import WorkAreaInaccessibilityRequestFactory
+from commcare_connect.opportunity.app_xml import DeliverUnit as AppDeliverUnit
 from commcare_connect.opportunity.models import (
     AudioAttachment,
+    BilledEntity,
     BlobMeta,
     CompletedWorkInvoice,
     CompletedWorkStatus,
+    DeliverUnit,
     ExchangeRate,
     InvoiceStatus,
     Opportunity,
@@ -45,10 +48,12 @@ from commcare_connect.opportunity.tasks import (
     send_payment_notification,
     send_task_assignment_notification,
     send_task_completion_notification,
+    sync_learn_modules_and_deliver_units,
 )
 from commcare_connect.opportunity.tests.factories import (
     AssessmentFactory,
     AssignedTaskFactory,
+    BilledEntityFactory,
     CompletedModuleFactory,
     CompletedWorkFactory,
     CompletedWorkInvoiceFactory,
@@ -438,6 +443,9 @@ class TestGenerateAutomatedServiceDeliveryInvoice:
             yield
 
     def test_generate_invoice_for_two_active_opportunities(self):
+        # The task saves invoices without choosing an entity, so they go to whichever entity is the default.
+        BilledEntity.objects.update(is_default=False)
+        bill_to = BilledEntityFactory(name="Dimagi South Africa", is_default=True)
         opportunity1 = OpportunityFactory(active=True, is_test=False, start_date=datetime.date(2026, 1, 1))
         opportunity2 = OpportunityFactory(active=True, is_test=False, start_date=datetime.date(2026, 12, 1))
 
@@ -468,6 +476,7 @@ class TestGenerateAutomatedServiceDeliveryInvoice:
 
         invoices = PaymentInvoice.objects.all()
         assert invoices.count() == 2
+        assert {invoice.bill_to for invoice in invoices} == {bill_to}
 
         completed_work1.refresh_from_db()
         completed_work2.refresh_from_db()
@@ -828,3 +837,22 @@ def test_send_payment_notification_queues_bulk_message():
     (messages,) = queue.call_args.args
     assert [message.usernames for message in messages] == [[access.user.username]]
     assert messages[0].data["payment_uuid"] == str(payment.payment_id)
+
+
+@pytest.mark.django_db
+def test_sync_skips_learn_half_without_learn_app(opportunity, monkeypatch):
+    opportunity.learn_app = None
+    opportunity.save()
+
+    def no_learn_app_fetch(app):
+        raise AssertionError("fetched a Learn app the opportunity doesn't have")
+
+    monkeypatch.setattr("commcare_connect.opportunity.tasks.get_connect_blocks_for_app", no_learn_app_fetch)
+    monkeypatch.setattr(
+        "commcare_connect.opportunity.tasks.get_deliver_units_for_app",
+        lambda app: [AppDeliverUnit(id="du1", name="Unit 1")],
+    )
+
+    sync_learn_modules_and_deliver_units(opportunity)
+
+    assert list(DeliverUnit.objects.filter(app=opportunity.deliver_app).values_list("slug", flat=True)) == ["du1"]

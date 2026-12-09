@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if record.shortlisted %}
+  <i class="fa-solid fa-star text-brand-deep-purple" aria-hidden="true"></i>
+  <span class="sr-only">{% translate "Shortlisted" %}</span>
+{% else %}
+  <i class="fa-regular fa-star text-gray-300" aria-hidden="true"></i>
+  <span class="sr-only">{% translate "Not shortlisted" %}</span>
+{% endif %}

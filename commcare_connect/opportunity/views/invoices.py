@@ -87,6 +87,7 @@ from commcare_connect.organization.decorators import (
     opportunity_pm_required,
     opportunity_required,
 )
+from commcare_connect.utils.security_log import log_data_export
 from commcare_connect.utils.tables import get_validated_page_size
 
 INVOICE_EXPORT_TASKS = {
@@ -727,4 +728,5 @@ def download_invoice_line_items(request, org_slug, opp_id):
     exporter = TableExport(export_format, table)
     filename = f"invoice_line_items_{start_date}_{end_date}.csv"
 
+    log_data_export("invoice_line_items", opportunity_id=request.opportunity.pk)
     return exporter.response(filename=filename)
