@@ -13,11 +13,11 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.text import slugify
-from django.utils.timezone import now
+from django.utils.timezone import localdate, now
 from django.utils.translation import gettext, ngettext
 from tablib import Dataset
 
@@ -446,18 +446,27 @@ def save_export_file(file_name: str, content: bytes):
     return get_export_storage().save(file_name, ContentFile(content))
 
 
+CLAIM_REMINDER_DAYS = 3
+
+
 @celery_app.task()
 def send_notification_inactive_users():
     opportunity_accesses = OpportunityAccess.objects.filter(
         opportunity__active=True,
         opportunity__end_date__gte=datetime.date.today(),
-    ).select_related("opportunity")
+    ).select_related("opportunity", "user")
+    claim_reminder_ids = set(_claim_reminder_due(opportunity_accesses).values_list("pk", flat=True))
     messages = []
     for access in opportunity_accesses:
-        message = _get_inactive_message(access)
+        if access.pk in claim_reminder_ids:
+            message = _get_claim_message(access)
+        else:
+            message = _get_inactive_message(access)
         if message:
             messages.append(message)
     queue_message_bulk(messages)
+    # Marked only once ConnectID has taken the messages, so a failed run leaves them due for the next one.
+    OpportunityAccess.objects.filter(pk__in=claim_reminder_ids).update(claim_reminder_sent_at=now())
 
 
 @celery_app.task()
@@ -485,30 +494,60 @@ def _get_inactive_message(access: OpportunityAccess):
     return message
 
 
+def _claim_reminder_due(opportunity_accesses):
+    """Unclaimed workers who haven't had the claim reminder, 3 or more days after they could first claim.
+
+    That is the invite on a learn-less opportunity and finishing learning on one with a Learn app. "Or more" means
+    a missed daily run sends it the next day instead of dropping it.
+    """
+    cutoff = localdate() - datetime.timedelta(days=CLAIM_REMINDER_DAYS)
+    return opportunity_accesses.filter(
+        Q(opportunity__learn_app__isnull=True, invited_date__date__lte=cutoff)
+        | Q(opportunity__learn_app__isnull=False, completed_learn_date__date__lte=cutoff),
+        claim_reminder_sent_at__isnull=True,
+        opportunityclaim__isnull=True,
+    )
+
+
+def _get_claim_message(access: OpportunityAccess):
+    name = access.opportunity.name
+    if access.opportunity.learn_app_id is None:
+        body = gettext("You have been invited to %(name)s. Please claim the opportunity to start delivering visits.")
+    else:
+        body = gettext(
+            "You have completed your learning for %(name)s. Please claim the opportunity to start delivering visits."
+        )
+    title = gettext("Claim your job for %(name)s") % {"name": name}
+    return _opportunity_message(access, "ccc_claim_opportunity", title, body % {"name": name})
+
+
 def _get_learn_message(access: OpportunityAccess):
     last_user_learn_module = access.completedmodule_set.order_by("date").last()
-    if last_user_learn_module and is_date_before(last_user_learn_module.date, days=3):
+    if (
+        last_user_learn_module
+        and is_date_before(last_user_learn_module.date, days=3)
+        # Workers who finished learning get the claim reminder instead (_claim_reminder_due).
+        and access.learn_progress != 100
+    ):
         title = gettext(f"Resume your learning journey for {access.opportunity.name}")
         body = gettext(
             f"You have not completed your learning for {access.opportunity.name}. "
             "Please complete the learning modules to start delivering visits."
         )
-        if access.learn_progress == 100:
-            title = gettext(f"Claim your job for {access.opportunity.name}")
-            body = gettext(
-                f"You have completed your learning for {access.opportunity.name}. "
-                "Please claim the opportunity to start delivering visits."
-            )
-        return Message(
-            usernames=[access.user.username],
-            data={
-                "action": "ccc_learn_progress",
-                "opportunity_id": str(access.opportunity.id),
-                "opportunity_uuid": str(access.opportunity.opportunity_id),
-                "title": title,
-                "body": body,
-            },
-        )
+        return _opportunity_message(access, "ccc_learn_progress", title, body)
+
+
+def _opportunity_message(access: OpportunityAccess, action: str, title: str, body: str):
+    return Message(
+        usernames=[access.user.username],
+        data={
+            "action": action,
+            "opportunity_id": str(access.opportunity.id),
+            "opportunity_uuid": str(access.opportunity.opportunity_id),
+            "title": title,
+            "body": body,
+        },
+    )
 
 
 def _check_deliver_inactive(access: OpportunityAccess):
