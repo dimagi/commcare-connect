@@ -26,8 +26,11 @@ def details_url(record, table):
 
 
 def applications_url(record, table):
-    url = reverse("received_applications:list", args=(table.request.org.slug,))
-    return f"{url}?solicitation={record.solicitation_id}"
+    return reverse(
+        "received_applications:list",
+        args=(table.request.org.slug,),
+        query={"solicitation": record.solicitation_id},
+    )
 
 
 def invitations_url(record, table):
@@ -80,8 +83,10 @@ class SolicitationTable(tables.Table):
     def render_actions(self, record):
         url_args = (self.request.org.slug, record.solicitation_id)
         actions = []
+        # Pages of their own, so they opt out of the menu's boost into the list page's modal.
+        if url := invitations_url(record, self):
+            actions.append({"title": _("Invite Organizations"), "url": url, "hx_boost": "false"})
         if url := reviewers_url(record, self):
-            # A page of its own, so it opts out of the menu's boost into the list page's modal.
             actions.append({"title": _("Manage Review Team"), "url": url, "hx_boost": "false"})
         if record.is_open:
             actions.append({"title": _("Close"), "url": reverse("solicitation:close", args=url_args)})
@@ -164,9 +169,9 @@ class SolicitationApplicationTable(tables.Table):
         template_name="solicitation/partials/application_status_badge.html",
         order_by=("status", "pk"),
     )
-    shortlisted = columns.BooleanColumn(
+    shortlisted = columns.TemplateColumn(
         verbose_name=_("Shortlisted"),
-        yesno=(_("Yes"), _("No")),
+        template_name="solicitation/partials/shortlisted_star.html",
         attrs=STAT_COLUMN_ATTRS,
         order_by=("shortlisted", "pk"),
     )

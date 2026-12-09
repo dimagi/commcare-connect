@@ -54,9 +54,11 @@ be one a shared scenario already uses.
 through `sim.browser(user)`, which fails with the errors the page showed if the page refuses it. Inbound
 integrations with no page, such as HQ forwarding a form, call the function their endpoint runs.
 
-The one exception is configuration records that have no UI path: the simulated `HQServer` and its OAuth
-application, and the `DeliveryType`s programs and solicitations use, are get-or-created. Waffle switches are not
-in that list: a step whose pages are behind a switch refuses with a clear error until you turn it on.
+The one exception is configuration records that have no UI path other than Django admin, which is plain ORM
+writes: the simulated `HQServer` and its OAuth application, and the `DeliveryType`s programs and solicitations use,
+are get-or-created, and `sim.enable_flag` turns a waffle flag on for the organizations it is given. Waffle switches
+are not in that list: a switch applies to every page of your local install, so a step whose pages are behind one
+refuses with a clear error until you turn it on.
 
 A scenario is done when it has run: build it with `run_scenario <name> --admin-email <your local user>` and open
 the pages it prints. For a shared scenario, also run `pytest commcare_connect/simulation/tests/test_scenarios.py`.

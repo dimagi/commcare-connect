@@ -362,6 +362,9 @@ or embed the beat service inside a worker with the `-B` option (not recommended 
 celery -A config.celery_app worker -B -l info
 ```
 
+`inv celery` runs that last command for you. Pass `--no-beat` to leave out the beat scheduler, or
+`--loglevel debug` for more output.
+
 ### Tests
 
 Run the test suite:

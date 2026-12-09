@@ -1,7 +1,10 @@
 from datetime import date
 
 import pytest
+from django.core.cache import cache
 
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
+from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.opportunity.tests.factories import (
     ExchangeRateFactory,
     OpportunityAccessFactory,
@@ -39,3 +42,17 @@ def unrelated_org_admin(db):
 @pytest.fixture
 def all_org_access_user(db):
     return grant_all_org_access(UserFactory())
+
+
+def clear_flag_cache():
+    # Waffle caches flags in Redis and invalidates on commit, which never happens in a test, so a flag from an
+    # earlier test can be served from the cache.
+    cache.clear()
+
+
+@pytest.fixture
+def learn_less_flag(clear_flag_cache, opportunity):
+    """The learn_less_opportunities flag, on for the organization that manages the `opportunity` fixture's program."""
+    flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None)
+    flag.organizations.add(opportunity.program.organization)
+    return flag

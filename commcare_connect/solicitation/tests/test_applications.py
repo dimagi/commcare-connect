@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPStatus
 
@@ -104,6 +105,21 @@ class TestReceivedApplicationsView:
         response = pm_client.get(received_url(program_manager_org))
 
         assert {row.record for row in response.context["table"].rows} == {submitted, under_review}
+
+    def test_lists_applications_under_review_first_then_newest(self, pm_client, program_manager_org, solicitation):
+        expected = [
+            SolicitationApplicationFactory(solicitation=solicitation, status=status, submitted_date=submitted_date)
+            for status, submitted_date in [
+                (Status.UNDER_REVIEW, datetime(2026, 3, 2, tzinfo=UTC)),
+                (Status.UNDER_REVIEW, datetime(2026, 3, 1, tzinfo=UTC)),
+                (Status.REJECTED, datetime(2026, 3, 4, tzinfo=UTC)),
+                (Status.AWARDED, datetime(2026, 3, 3, tzinfo=UTC)),
+            ]
+        ]
+
+        response = pm_client.get(received_url(program_manager_org))
+
+        assert [row.record for row in response.context["table"].rows] == expected
 
     def test_solicitation_filter_offers_only_the_organizations_solicitations(
         self, pm_client, program_manager_org, solicitation
@@ -227,6 +243,13 @@ class TestSolicitationApplicationTable:
         )
 
         assert table.data.data.query.order_by[-1] == f"{prefix}pk"
+
+    @pytest.mark.parametrize("shortlisted, expected", [(True, "Shortlisted"), (False, "Not shortlisted")])
+    def test_shortlisted_shows_a_star(self, shortlisted, expected):
+        SolicitationApplicationFactory(shortlisted=shortlisted)
+        table = SolicitationApplicationTable(SolicitationApplication.objects.with_review_summary())
+
+        assert f">{expected}<" in table.rows[0].get_cell("shortlisted")
 
     def test_only_applications_under_review_can_be_selected(self):
         under_review = SolicitationApplicationFactory(status=Status.UNDER_REVIEW)

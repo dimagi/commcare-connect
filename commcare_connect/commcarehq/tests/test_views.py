@@ -69,8 +69,17 @@ def test_application_options_when_space_has_no_apps(api_key):
         assert "No apps found" in _unavailable_message(application_options, api_key, "dom")
 
 
-def test_application_options_leaves_out_apps_used_by_active_opportunities(api_key):
-    OpportunityFactory(active=True, learn_app__cc_domain="dom", learn_app__cc_app_id="app1")
+@pytest.mark.parametrize(
+    "opportunity_kwargs",
+    [
+        {"learn_app__cc_domain": "dom", "learn_app__cc_app_id": "app1"},
+        # A learn-less opportunity has only its Deliver app to leave out.
+        {"learn_app": None, "deliver_app__cc_domain": "dom", "deliver_app__cc_app_id": "app1"},
+    ],
+    ids=["learn_app", "learn_less"],
+)
+def test_application_options_leaves_out_apps_used_by_active_opportunities(api_key, opportunity_kwargs):
+    OpportunityFactory(active=True, **opportunity_kwargs)
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
         assert application_options(api_key, "dom")[1:] == [(json.dumps(APP_2), "App 2")]
 

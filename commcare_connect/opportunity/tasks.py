@@ -88,7 +88,8 @@ def sync_learn_modules_and_deliver_units(opportunity):
     """Fetch learn modules and deliver units from CommCare HQ and upsert them for the opportunity's apps."""
     learn_app = opportunity.learn_app
     deliver_app = opportunity.deliver_app
-    learn_app_connect_blocks = get_connect_blocks_for_app(learn_app)
+    # Learn-less opportunities have no Learn app to read modules from.
+    learn_app_connect_blocks = get_connect_blocks_for_app(learn_app) if learn_app else []
     deliver_app_connect_blocks = get_deliver_units_for_app(deliver_app)
 
     for block in learn_app_connect_blocks:
