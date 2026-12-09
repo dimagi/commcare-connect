@@ -44,6 +44,7 @@ def all_org_access_user(db):
     return grant_all_org_access(UserFactory())
 
 
+@pytest.fixture
 def clear_flag_cache():
     # Waffle caches flags in Redis and invalidates on commit, which never happens in a test, so a flag from an
     # earlier test can be served from the cache.
