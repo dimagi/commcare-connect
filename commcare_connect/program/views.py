@@ -13,7 +13,9 @@ from django.utils.timezone import now
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, ListView, UpdateView
+from waffle import flag_is_active
 
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.opportunity.forms import (
     HQApiKeyCreateForm,
     OpportunityInitForm,
@@ -48,6 +50,7 @@ from commcare_connect.program.tasks import (
     send_program_invite_email,
 )
 from commcare_connect.utils.db import get_object_by_uuid_or_int
+from commcare_connect.utils.security_log import log_denied_as_not_found
 
 from .utils import AccessLevel, program_access_level_from_request, programs_accessible_to_org
 
@@ -180,6 +183,8 @@ class ProgramOpportunityInitMixin:
         kwargs["user"] = self.request.user
         kwargs["org_slug"] = self.request.org.slug
         kwargs["program"] = self.program
+        # On the edit page `get_object` has set `request.opportunity`, so the flag can be on for the opportunity.
+        kwargs["learn_less_enabled"] = flag_is_active(self.request, LEARN_LESS_OPPORTUNITIES)
         return kwargs
 
     def get_context_data(self, **kwargs):
@@ -259,6 +264,7 @@ def invite_organization(request, org_slug, pk):
 def manage_application(request, org_slug, application_id, action):
     application = get_object_or_404(ProgramApplication, id=application_id)
     if program_access_level_from_request(request, application.program) < AccessLevel.ADMIN:
+        log_denied_as_not_found()
         raise Http404()
 
     redirect_url = reverse("program:home", kwargs={"org_slug": org_slug})

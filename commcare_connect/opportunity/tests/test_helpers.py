@@ -8,6 +8,7 @@ from commcare_connect.microplanning.tests.factories import WorkAreaFactory, Work
 from commcare_connect.opportunity.filters import TasksFilterSet
 from commcare_connect.opportunity.helpers import (
     api_key_owner_has_left,
+    get_annotated_opportunity_access,
     get_annotated_opportunity_access_deliver_status,
     get_opportunity_delivery_progress,
     get_opportunity_funnel_progress,
@@ -933,3 +934,31 @@ def _opportunity_in_funded_program(**kwargs):
     return OpportunityFactory(
         program=ProgramFactory(funder=OrganizationFactory()), supervising_organization=OrganizationFactory(), **kwargs
     )
+
+
+def _invite_to_learn_less(opportunity):
+    """Make ``opportunity`` learn-less, with one invited worker who has accepted."""
+    access = OpportunityAccessFactory(opportunity=opportunity, accepted=True)
+    UserInviteFactory(opportunity=opportunity, opportunity_access=access)
+    opportunity.learn_app = None
+    opportunity.save()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("helper", [get_annotated_opportunity_access, get_worker_learn_table_data])
+def test_helpers_without_learn_app(helper, opportunity):
+    _invite_to_learn_less(opportunity)
+
+    rows = list(helper(opportunity))
+
+    assert len(rows) == 1
+
+
+@pytest.mark.django_db
+def test_learn_less_worker_has_not_completed_learning(opportunity):
+    """0 of 0 modules matches the "all modules completed" case, but with no completed modules the date is empty."""
+    _invite_to_learn_less(opportunity)
+
+    [row] = get_annotated_opportunity_access(opportunity)
+
+    assert row.date_learn_completed is None

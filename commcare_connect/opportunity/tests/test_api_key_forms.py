@@ -110,6 +110,11 @@ class TestApiKeyOnChangeForm:
         form = OpportunityChangeForm(instance=opp, request=request)
         assert "api_key" not in form.fields
 
+    def test_admin_can_replace_key_without_learn_app(self, opp):
+        opp.learn_app = None
+        form = OpportunityChangeForm(instance=opp, request=request_for(opp.program.organization, opp))
+        assert "api_key" in form.fields
+
     def test_choices_are_current_key_then_own_keys_on_the_server(self, opp):
         request = request_for(opp.program.organization, opp)
         own = HQApiKeyFactory(user=request.user, hq_server=opp.hq_server)

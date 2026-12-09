@@ -55,6 +55,15 @@ def build_js(c: Context, watch=False, prod=False):
 
 
 @task
+def celery(c: Context, beat=True, loglevel="info"):
+    """Run a Celery worker, with the beat scheduler unless --no-beat is given.
+
+    Set CELERY_TASK_ALWAYS_EAGER=False in .env, or tasks run inside the request and never reach the worker."""
+    beat_flag = " -B" if beat else ""
+    c.run(f"uv run celery -A config.celery_app worker{beat_flag} -l {loglevel}", pty=True)
+
+
+@task
 def duplicate_code_report(c: Context, base="origin/main"):
     """Report duplicate code this branch adds, compared with where it branched off BASE"""
     merge_base = c.run(f"git merge-base HEAD {base}", hide=True).stdout.strip()

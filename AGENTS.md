@@ -33,7 +33,7 @@ npm run build                       # production build (what CI runs)
 # Celery (local dev)
 # Tasks run eagerly inside the request by default, so no worker is needed -- but that blocks the
 # request and hides progress UIs. Set CELERY_TASK_ALWAYS_EAGER=False in .env and run a worker:
-celery -A config.celery_app worker -B -l info
+inv celery                          # worker + beat (--no-beat for worker only); same as: celery -A config.celery_app worker -B -l info
 
 # Tests
 pytest                              # run all tests
@@ -73,6 +73,7 @@ uv run --group docs zensical build  # strict build into ./site, as CI does
 - **Background tasks**: Celery with Redis broker; beat scheduler uses DB
 - **Feature flags**: django-waffle with a custom `Flag` model. Flag names in `flags/flag_names.py`, switch names in `flags/switch_names.py` — see Terminology below
 - **Audit trail**: django-pghistory stores `username` + `user_email` in context (survives user deletion). Read `docs/audit-history.md` before tracking a model or reading its events
+- **Security logging**: logins, refused requests, credential changes and exports of worker data are logged as `security_event event=...` lines by the `connect.security` logger. Log one with `log_security_event(EVENT, ...)` from `utils/security_log.py`; it finds the request itself. A view that answers 404 to hide something from a signed-in user calls `log_denied_as_not_found()` first, and a new export of worker data calls `log_data_export(...)`. Never pass a secret, an email or a phone number. See `docs/security-logging.md`
 - **Database**: PostgreSQL + PostGIS. `ATOMIC_REQUESTS = True` (all requests are transactions)
 - **Deployment**: Kamal (Docker-based) + Ansible on EC2. See `deploy/README.md`
 
@@ -137,7 +138,7 @@ Some words mean several unrelated things here. Work out which one you are in bef
 - **Newspaper metaphor**: Order functions top-down — high-level/public functions at the top, helpers/details below
 - **Code organization**: read `docs/code-organization.md` before adding code that writes another app's models, adding a utility, or moving existing code
 - **Refactoring code you touch**: when code you touch breaks the rules in `docs/code-organization.md`, or a module you change has grown large enough to split, ask the user whether to refactor it and say why you want to. If they agree and the fix is small, do it in its own `refactor:` commit; larger fixes get a separate PR
-- **Duplicate code (jscpd)**: before opening a PR, run the jscpd command under Commands. It fails when your branch adds a clone, meaning your change copied code; extract the shared part into one function or class that both callers use. Clones that were already on `main` don't fail it: if one is in code you touched, follow **Refactoring code you touch**. jscpd also flags code that only looks alike. Don't extract imports, `Meta` classes, single field declarations, crispy-form layouts, argparse options or other framework boilerplate; copies that differ in their details, so a shared version would need flags or parameters per caller; or a few lines that would read worse extracted. Do extract a field that brings its own queryset, widget setup or validation when a second form needs it: that is a field factory. Leave clones of these kinds in place and list them in the PR description
+- **Duplicate code (jscpd)**: before opening a PR, run the jscpd command under Commands. Leave code cleaner than you found it: every clone it reports in code your branch touches must be addressed, whether you wrote that code, changed it or moved it. A clone reported only because a move or rename changed its text still counts, because you touched that code. A clone where neither side was touched (for example, two existing functions that a deletion left next to each other) may be ignored. To address a clone, either extract the shared part into one function or class that both callers use, or leave it in place and list it in the PR description with the reason. If extracting it needs a larger refactor, follow **Refactoring code you touch**. jscpd also flags code that only looks alike. Don't extract imports, `Meta` classes, single field declarations, crispy-form layouts, argparse options or other framework boilerplate; copies that differ in their details, so a shared version would need flags or parameters per caller; or a few lines that would read worse extracted. Do extract a field that brings its own queryset, widget setup or validation when a second form needs it: that is a field factory. Leave clones of these kinds in place and list them in the PR description
 - **Prefer class-based views** for form handling and views that switch on request method. Use function views only for simple cases. Note that most existing views are function views (`opportunity/views/` is roughly 2:1 function to class) — they are legacy, not the pattern to copy
 - **API parity (ADR-0016)**: anything an organization member can see or do in the UI must also be possible through the API. When you add or change an organization-facing UI action, add or update the matching API endpoint in the same PR. Both must call the same service and visibility function (ADR-0015). This doesn't apply to worker mobile flows, staff-only pages or the Django admin.
 - **Use Django Forms** over raw HTML forms for validation and rendering
@@ -191,7 +192,7 @@ When you review a change locally (the working tree or a branch, rather than revi
 
 Local dev data (not test fixtures) comes from the `simulation` app, which builds it by driving the real forms, functions and APIs. See `commcare_connect/simulation/README.md`.
 
-- **Never seed with the ORM or factories.** Compose `Sim` steps. If a step is missing, add one that submits the page's request as the acting admin (`sim.browser(user)`); don't change production code to make a step possible
+- **Never seed with the ORM or factories.** Compose `Sim` steps. If a step is missing, add one that submits the page's request as the acting admin (`sim.browser(user)`); don't change production code to make a step possible. The exception is configuration that only Django admin edits, such as waffle flags (`sim.enable_flag`), which steps write directly
 - **Shared vs personal scenarios**: `simulation/scenarios/` holds a few shared scenarios that CI builds; one-off data (a feature in progress, a bug repro) goes in the gitignored `simulation/scenarios/local/` and is never committed. Prefer extending a shared scenario over adding one
 - **Changing a user flow means updating its step in the same PR.** If you change a form, view or function a step calls, update the step; `test_scenarios.py` usually fails otherwise. Scenarios only call steps, so they rarely need changing
 - **A fixed bug leaves a regression test, not a scenario**
@@ -234,4 +235,5 @@ The developer docs site (`zensical.toml`) publishes these and the app READMEs. M
 - `deploy/README.md` — Kamal + Ansible deployment
 - `commcare_connect/<app>/README.md` — per-app behaviour docs (opportunity, opportunity/PAYMENTS.md, form_receiver, flags, health, templates)
 - `docs/audit-history.md` — django-pghistory change tracking
+- `docs/security-logging.md` — security events (logins, refusals, exports): fields, the event list, and how to add one
 - `docs/design/` — design docs for larger changes

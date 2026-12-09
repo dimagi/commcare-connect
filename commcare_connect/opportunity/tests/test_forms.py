@@ -15,14 +15,17 @@ from django.utils.timezone import now
 from waffle.testutils import override_switch
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
+from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
 from commcare_connect.flags.switch_names import (
     AUTOMATIC_VISIT_VERIFICATION,
     ENABLE_PROGRAM_ACCESS_REDESIGN,
     OPPORTUNITY_CREDENTIALS,
     OPTIONAL_DAILY_LIMIT,
 )
+from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.opportunity.app_xml import TaskUnit
 from commcare_connect.opportunity.forms import (
+    LEARN_APP_FIELDS,
     AddBudgetNewUsersForm,
     OpportunityChangeForm,
     OpportunityInitForm,
@@ -71,6 +74,7 @@ from commcare_connect.opportunity.tests.factories import (
 from commcare_connect.opportunity.tests.form_helpers import (
     OpportunityInitFormTestBase,
     change_form,
+    learn_less_enabled_on_page,
     mock_hq_app,
     mock_hq_mobile_workers,
     request_for,
@@ -422,6 +426,38 @@ class TestOpportunityChangeForm:
 
 
 @pytest.mark.django_db
+class TestOpportunityChangeFormLearnLess:
+    @pytest.fixture(autouse=True)
+    def credentials_switch(self):
+        with override_switch(OPPORTUNITY_CREDENTIALS, active=True):
+            yield
+
+    def test_hides_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        assert "learn_level" not in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_keeps_learn_level_with_learn_app(self, opportunity):
+        assert "learn_level" in OpportunityChangeForm(instance=opportunity).fields
+
+    def test_saves_no_learn_level_without_learn_app(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save()
+        form = change_form(
+            opportunity,
+            None,
+            enable_credentials="on",
+            learn_level=UserCredential.LearnLevel.LEARN_PASSED,
+            delivery_level=UserCredential.DeliveryLevel.TWENTY_FIVE,
+        )
+        assert form.is_valid(), form.errors
+
+        form.save()
+
+        assert CredentialConfiguration.objects.get(opportunity=opportunity).learn_level is None
+
+
+@pytest.mark.django_db
 class TestOpportunityInitUpdateForm:
     @pytest.fixture
     def opportunity(self, organization):
@@ -505,13 +541,29 @@ class TestOpportunityInitUpdateForm:
             deliver_domain=opportunity.deliver_app.cc_domain,
         )
 
+    def _locked_fields_data(self, opportunity):
+        """What the edit form posts once workers have joined: the app fields are disabled, so they aren't sent."""
+        return self._build_form_data(
+            opportunity,
+            learn_payload=None,
+            learn_domain=None,
+            learn_description="updated learn description",
+            learn_score=91,
+            deliver_payload=None,
+            deliver_domain=None,
+            include_disabled_fields=False,
+            name="updated opportunity",
+        )
+
     def _get_form(self, *, opportunity, data, user=None):
+        user = user or opportunity.api_key.user
         return OpportunityInitUpdateForm(
             data=data,
             instance=opportunity,
-            user=user or opportunity.api_key.user,
+            user=user,
             org_slug=opportunity.organization.slug,
             program=opportunity.program,
+            learn_less_enabled=learn_less_enabled_on_page(user, opportunity.program, opportunity),
         )
 
     def test_keeping_the_key_and_apps_makes_no_hq_calls(self, opportunity, httpx_mock):
@@ -682,19 +734,7 @@ class TestOpportunityInitUpdateForm:
         OpportunityAccessFactory(opportunity=opportunity)
         learn_app = opportunity.learn_app
 
-        form_data = self._build_form_data(
-            opportunity,
-            learn_payload=None,
-            learn_domain=None,
-            learn_description="updated learn description",
-            learn_score=91,
-            deliver_payload=None,
-            deliver_domain=None,
-            include_disabled_fields=False,
-            name="updated opportunity",
-        )
-
-        form = self._get_form(opportunity=opportunity, data=form_data)
+        form = self._get_form(opportunity=opportunity, data=self._locked_fields_data(opportunity))
         assert form.is_valid(), form.errors
 
         updated_opportunity = form.save()
@@ -703,6 +743,145 @@ class TestOpportunityInitUpdateForm:
         assert updated_opportunity.learn_app_id == learn_app.id
         assert learn_app.description == "updated learn description"
         assert learn_app.passing_score == 91
+
+    def _make_learn_less(self, opportunity):
+        opportunity.learn_app = None
+        opportunity.save(update_fields=["learn_app"])
+
+    def _learn_less_data(self, opportunity, **overrides):
+        data = self._build_form_data(
+            opportunity,
+            learn_payload={},
+            learn_domain="",
+            learn_description="",
+            learn_score="",
+            deliver_payload={"id": opportunity.deliver_app.cc_app_id, "name": "deliver"},
+            deliver_domain=opportunity.deliver_app.cc_domain,
+        )
+        for field_name in LEARN_APP_FIELDS:
+            data.pop(field_name, None)
+        data.update(overrides)
+        return data
+
+    @pytest.mark.parametrize("has_learn_app", [True, False])
+    def test_toggle_initial_reflects_learn_app(self, opportunity, learn_less_flag, has_learn_app):
+        if not has_learn_app:
+            self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=None)
+        assert form.fields["uses_learn_app"].initial is has_learn_app
+
+    def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
+        assert "uses_learn_app" not in self._get_form(opportunity=opportunity, data=None).fields
+
+    @pytest.mark.parametrize("level", ["user", "organization", "opportunity"])
+    def test_flag_level_shows_toggle(self, opportunity, clear_flag_cache, level):
+        flag = FlagFactory(name=LEARN_LESS_OPPORTUNITIES, everyone=None)
+        targets = {
+            "user": (flag.users, opportunity.api_key.user),
+            "organization": (flag.organizations, opportunity.program.organization),
+            "opportunity": (flag.opportunities, opportunity),
+        }
+        relation, target = targets[level]
+        relation.add(target)
+        assert "uses_learn_app" in self._get_form(opportunity=opportunity, data=None).fields
+
+    def test_toggle_shown_for_learn_less_opportunity_with_flag_off(self, opportunity, clear_flag_cache):
+        self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        assert "uses_learn_app" in form.fields
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
+    def test_switch_to_learn_less_clears_learn_app_and_learn_level(self, opportunity, learn_less_flag):
+        CredentialConfiguration.objects.create(
+            opportunity=opportunity,
+            learn_level=UserCredential.LearnLevel.LEARN_PASSED,
+            delivery_level=UserCredential.DeliveryLevel.TWENTY_FIVE,
+        )
+        form = self._get_form(opportunity=opportunity, data=self._learn_less_data(opportunity))
+        assert form.is_valid(), form.errors
+
+        updated_opportunity = form.save()
+
+        assert updated_opportunity.learn_app is None
+        credential_config = CredentialConfiguration.objects.get(opportunity=updated_opportunity)
+        assert credential_config.learn_level is None
+        assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_switch_back_to_learn_app(self, opportunity, learn_less_flag):
+        learn_app = opportunity.learn_app
+        data = {**self._valid_data(opportunity), "uses_learn_app": "on"}
+        self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=data)
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app_id == learn_app.id
+
+    def test_disabled_toggle_keeps_learn_app_when_workers_joined(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        learn_app_id = opportunity.learn_app_id
+        form_data = self._locked_fields_data(opportunity)
+
+        form = self._get_form(opportunity=opportunity, data=form_data)
+
+        assert form.fields["uses_learn_app"].disabled
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app_id == learn_app_id
+
+    def test_locked_learn_opportunity_still_requires_learn_details(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        data = {**self._locked_fields_data(opportunity), "learn_app_description": "", "learn_app_passing_score": ""}
+
+        form = self._get_form(opportunity=opportunity, data=data)
+
+        assert "learn_app_description" in form.errors
+        assert "learn_app_passing_score" in form.errors
+        assert 'x-data="{ usesLearnApp: true }"' in render_crispy_form(form)
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    @pytest.mark.parametrize("change", ["remove", "add"])
+    def test_learn_app_change_rejected_when_worker_joined_after_page_load(self, opportunity, learn_less_flag, change):
+        if change == "remove":
+            data = self._learn_less_data(opportunity)
+        else:
+            data = {**self._valid_data(opportunity), "uses_learn_app": "on"}
+            self._make_learn_less(opportunity)
+        form = self._get_form(opportunity=opportunity, data=data)
+        OpportunityAccessFactory(opportunity=opportunity)  # joins after the form was built
+
+        assert "uses_learn_app" in form.errors
+
+    def test_learn_less_with_workers_joined_stays_learn_less(self, opportunity, learn_less_flag):
+        self._make_learn_less(opportunity)
+        OpportunityAccessFactory(opportunity=opportunity)
+        form_data = {
+            key: value for key, value in self._locked_fields_data(opportunity).items() if key not in LEARN_APP_FIELDS
+        }
+
+        form = self._get_form(opportunity=opportunity, data=form_data)
+
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    def test_posting_the_locked_toggle_is_rejected(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        form = self._get_form(opportunity=opportunity, data={**self._valid_data(opportunity), "uses_learn_app": ""})
+        assert "uses_learn_app" in form.errors
+
+    def test_locked_hint_for_learn_less_skips_learn_fields(self, opportunity, learn_less_flag):
+        self._make_learn_less(opportunity)
+        OpportunityAccessFactory(opportunity=opportunity)
+        html = render_crispy_form(self._get_form(opportunity=opportunity, data=None))
+        assert OpportunityInitUpdateForm.locked_learn_toggle_hint_text in html
+        assert OpportunityInitUpdateForm.editable_learn_details_hint_text.strip() not in html
+
+    def test_hint_mentions_learn_choice_when_locked(self, opportunity, learn_less_flag):
+        OpportunityAccessFactory(opportunity=opportunity)
+        html = render_crispy_form(self._get_form(opportunity=opportunity, data=None))
+        assert OpportunityInitUpdateForm.locked_learn_toggle_hint_text in html
+        assert OpportunityInitUpdateForm.editable_learn_details_hint_text.strip() in html
 
 
 @pytest.mark.django_db
@@ -741,6 +920,90 @@ class TestOpportunityInitForm(OpportunityInitFormTestBase):
             assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
         else:
             assert credential_config is None
+
+
+@pytest.mark.django_db
+class TestOpportunityInitFormLearnLess(OpportunityInitFormTestBase):
+    """The create form with the learn_less_opportunities flag. HQ is mocked for the Deliver app only, so any
+    request about a Learn app fails the test."""
+
+    @staticmethod
+    def _mock_deliver_app_only(httpx_mock, opportunity):
+        deliver_app = opportunity.deliver_app
+        mock_hq_app(httpx_mock, opportunity.hq_server, deliver_app.cc_domain, deliver_app.cc_app_id)
+        mock_hq_mobile_workers(httpx_mock, opportunity.hq_server, deliver_app.cc_domain)
+
+    def _learn_less_form(self, opportunity, **extra_data):
+        form = self._build_form(opportunity, extra_data=extra_data)
+        for field_name in LEARN_APP_FIELDS:
+            form.data.pop(field_name, None)
+        form.data.update(extra_data)
+        return form
+
+    def _valid_learn_less_form(self, httpx_mock, opportunity):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(opportunity)
+        assert form.is_valid(), form.errors
+        return form
+
+    def test_flag_off_has_no_toggle(self, opportunity, clear_flag_cache):
+        assert "uses_learn_app" not in self._build_form(opportunity).fields
+
+    def test_flag_on_toggle_defaults_on(self, opportunity, learn_less_flag):
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        assert form.fields["uses_learn_app"].initial is True
+
+    def test_toggle_renders_and_hides_learn_fields(self, opportunity, learn_less_flag):
+        html = render_crispy_form(OpportunityInitForm(**self._form_kwargs(opportunity)))
+        assert 'x-data="{ usesLearnApp: true }"' in html
+        assert 'x-model="usesLearnApp"' in html
+        assert 'x-show="usesLearnApp"' in html
+        assert "Without a Learn app, workers get no training" in html
+
+    def test_hidden_learn_fields_dont_block_browser_submit(self, opportunity, learn_less_flag):
+        """Hidden inputs marked `required` stop the browser submitting, so the server enforces them instead."""
+        form = OpportunityInitForm(**self._form_kwargs(opportunity))
+        for field_name in LEARN_APP_FIELDS:
+            assert "required" not in form[field_name].build_widget_attrs({})
+
+    def test_create_learn_less(self, opportunity, learn_less_flag, httpx_mock):
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
+
+        new_opportunity = form.save()
+
+        assert new_opportunity.learn_app is None
+        assert new_opportunity.deliver_app.cc_app_id == opportunity.deliver_app.cc_app_id
+
+    def test_toggle_off_ignores_posted_learn_fields(self, opportunity, learn_less_flag, httpx_mock):
+        self._mock_deliver_app_only(httpx_mock, opportunity)
+        form = self._learn_less_form(
+            opportunity,
+            learn_app_domain="../bad",
+            learn_app="not json",
+            learn_app_passing_score="abc",
+        )
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app is None
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_still_requires_learn_fields(self, opportunity, learn_less_flag):
+        form = self._learn_less_form(opportunity, uses_learn_app="on")
+        assert set(LEARN_APP_FIELDS) <= set(form.errors)
+
+    @pytest.mark.usefixtures("hq_grants_app_access")
+    def test_toggle_on_creates_learn_app(self, opportunity, learn_less_flag):
+        form = self._build_form(opportunity, extra_data={"uses_learn_app": "on"})
+        assert form.is_valid(), form.errors
+        assert form.save().learn_app.cc_app_id == opportunity.learn_app.cc_app_id
+
+    @override_switch(OPPORTUNITY_CREDENTIALS, active=True)
+    def test_learn_less_credentials_have_no_learn_level(self, opportunity, learn_less_flag, httpx_mock):
+        form = self._valid_learn_less_form(httpx_mock, opportunity)
+
+        credential_config = CredentialConfiguration.objects.get(opportunity=form.save())
+
+        assert credential_config.learn_level is None
+        assert credential_config.delivery_level == UserCredential.DeliveryLevel.TWENTY_FIVE
 
 
 class TestAddBudgetNewUsersForm:
@@ -891,7 +1154,7 @@ class TestAutomatedPaymentInvoiceForm:
         entities["other"].save()
         form = self._form(valid_opportunity, instance=invoice, read_only=True)
         assert form.fields["bill_to"].initial == f"Dimagi South Africa\n{entities['other'].address}"
-        assert form.fields["bill_to"].widget.attrs["readonly"] == "readonly"
+        assert form.fields["bill_to"].disabled
 
     def test_form_initialization(self, valid_opportunity):
         valid_opportunity.start_date = datetime.date(2025, 1, 15)
@@ -1221,10 +1484,7 @@ class TestAutomatedPaymentInvoiceForm:
         )
 
         for name, field in form.fields.items():
-            if name == "description":
-                assert field.widget.attrs.get("readonly") is None
-            else:
-                assert field.widget.attrs.get("readonly") == "readonly"
+            assert field.disabled is (name not in ("description", "usd_currency")), name
 
         assert form.fields["start_date"].initial == "2025-10-01"
         assert form.fields["end_date"].initial == "2025-10-31"

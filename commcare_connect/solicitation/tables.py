@@ -7,7 +7,12 @@ from django.utils.translation import gettext_lazy as _
 from django_tables2 import columns
 
 from commcare_connect.opportunity.tables import STAT_COLUMN_ATTRS
-from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationApplicationReview
+from commcare_connect.solicitation.models import (
+    Solicitation,
+    SolicitationApplication,
+    SolicitationApplicationReview,
+    SolicitationReviewer,
+)
 from commcare_connect.utils.tables import DMYTColumn, IndexColumn, order_empty_last, select_column
 
 
@@ -21,8 +26,11 @@ def details_url(record, table):
 
 
 def applications_url(record, table):
-    url = reverse("received_applications:list", args=(table.request.org.slug,))
-    return f"{url}?solicitation={record.solicitation_id}"
+    return reverse(
+        "received_applications:list",
+        args=(table.request.org.slug,),
+        query={"solicitation": record.solicitation_id},
+    )
 
 
 def invitations_url(record, table):
@@ -75,8 +83,10 @@ class SolicitationTable(tables.Table):
     def render_actions(self, record):
         url_args = (self.request.org.slug, record.solicitation_id)
         actions = []
+        # Pages of their own, so they opt out of the menu's boost into the list page's modal.
+        if url := invitations_url(record, self):
+            actions.append({"title": _("Invite Organizations"), "url": url, "hx_boost": "false"})
         if url := reviewers_url(record, self):
-            # A page of its own, so it opts out of the menu's boost into the list page's modal.
             actions.append({"title": _("Manage Review Team"), "url": url, "hx_boost": "false"})
         if record.is_open:
             actions.append({"title": _("Close"), "url": reverse("solicitation:close", args=url_args)})
@@ -84,6 +94,22 @@ class SolicitationTable(tables.Table):
             actions.append({"title": _("Cancel"), "url": reverse("solicitation:cancel", args=url_args)})
         # Cancelled solicitations are finished, so they get no menu.
         return render_to_string("solicitation/row_actions.html", {"actions": actions}) if actions else ""
+
+
+class SolicitationReviewsTable(tables.Table):
+    title = columns.Column(verbose_name=_("Title"))
+    type = columns.Column(verbose_name=_("Type"))
+    review_role = columns.Column(verbose_name=_("Your role"))
+    status = columns.TemplateColumn(verbose_name=_("Status"), template_name="solicitation/status_badge.html")
+    application_deadline = DMYTColumn(verbose_name=_("Deadline"))
+
+    class Meta:
+        model = Solicitation
+        fields = ("title", "type", "review_role", "status", "application_deadline")
+        empty_text = _("You are not on the review team of any of this organization's solicitations.")
+
+    def render_review_role(self, value):
+        return SolicitationReviewer.Role(value).label
 
 
 class SolicitationInvitationTable(tables.Table):
@@ -143,9 +169,9 @@ class SolicitationApplicationTable(tables.Table):
         template_name="solicitation/partials/application_status_badge.html",
         order_by=("status", "pk"),
     )
-    shortlisted = columns.BooleanColumn(
+    shortlisted = columns.TemplateColumn(
         verbose_name=_("Shortlisted"),
-        yesno=(_("Yes"), _("No")),
+        template_name="solicitation/partials/shortlisted_star.html",
         attrs=STAT_COLUMN_ATTRS,
         order_by=("shortlisted", "pk"),
     )
