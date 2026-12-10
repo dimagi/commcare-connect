@@ -10,7 +10,7 @@ from functools import partial
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.storage import storages
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Q, prefetch_related_objects
 from django.http import FileResponse, JsonResponse, StreamingHttpResponse
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -337,7 +337,9 @@ class SingleOpportunityDataView(RetrieveAPIView, BaseDataExportView):
     serializer_class = OpportunitySerializer
 
     def get_object(self):
-        return _get_opportunity_or_404(self.request.user, self.kwargs.get("opp_id"))
+        opportunity = _get_opportunity_or_404(self.request.user, self.kwargs.get("opp_id"))
+        prefetch_related_objects([opportunity], "paymentunit_set__pay_rates")
+        return opportunity
 
 
 class OpportunityAccessCheckView(BaseDataExportView):
@@ -748,7 +750,7 @@ class ProgramOpportunityDataView(BaseDataExportListView):
                 program__organization__memberships__user=self.request.user,
             )
             .select_related("learn_app", "deliver_app")
-            .prefetch_related("paymentunit_set", "opportunityverificationflags")
+            .prefetch_related("paymentunit_set__pay_rates", "opportunityverificationflags")
         )
 
 
