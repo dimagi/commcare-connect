@@ -151,14 +151,16 @@ def start_learn_app(request):
     except OpportunityAccess.DoesNotExist:
         return Response({"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS}, status=400)
     with transaction.atomic():
+        started_fields = []
         if access_object.date_learn_started is None:
             access_object.date_learn_started = now()
+            started_fields.append("date_learn_started")
 
             if not access_object.last_active or access_object.last_active < access_object.date_learn_started:
                 access_object.last_active = access_object.date_learn_started
+                started_fields.append("last_active")
 
-        access_object.save()
-        access_object.accept_invite()
+        access_object.accept_invite(also_save=started_fields)
     return Response()
 
 
