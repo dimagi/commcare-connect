@@ -213,6 +213,20 @@ def test_opportunity_with_several_payment_units_and_flags(sim, joined):
     assert rules == {DELIVER_UNIT_SLUGS[0]: 2}
 
 
+def test_payment_unit_with_optional_deliver_units(sim, joined):
+    program, nm_org = joined
+    unit = PaymentUnitSpec(deliver_units=[DELIVER_UNIT_SLUGS[0]], optional_deliver_units=[DELIVER_UNIT_SLUGS[1]])
+
+    opportunity = sim.opportunity(program, nm_org, name="Sim Opp", payment_units=[unit])
+
+    payment_unit = PaymentUnit.objects.get(opportunity=opportunity)
+    deliver_units = DeliverUnit.objects.filter(app=opportunity.deliver_app, payment_unit=payment_unit)
+    assert dict(deliver_units.values_list("slug", "optional")) == {
+        DELIVER_UNIT_SLUGS[0]: False,
+        DELIVER_UNIT_SLUGS[1]: True,
+    }
+
+
 def test_org_refused_for_a_taken_name_creates_nothing(sim, user):
     sim.org("Sim Org", admin=user)
 

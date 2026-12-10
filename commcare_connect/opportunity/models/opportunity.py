@@ -8,10 +8,10 @@ from uuid import uuid4
 import pghistory
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils.timezone import now
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext, gettext_lazy
 
 from commcare_connect.commcarehq.models import HQServer
 from commcare_connect.opportunity.models.commcare_app import CommCareApp, HQApiKey
@@ -176,16 +176,41 @@ class Opportunity(BaseModel):
         """
         # A unit without a max_total gives claimants no visits (see OpportunityClaimLimit.create_claim_limits)
         return sum(
-            (pu.max_total or 0) * (pu.amount + (pu.org_amount if include_org_pay else 0)) for pu in payment_units
+            (pu.max_total or 0) * (pu.budget_cost_per_delivery if include_org_pay else pu.current_flw_amount)
+            for pu in payment_units
         )
+
+    def validate_payment_unit_dates(self, unit_start_date, unit_end_date):
+        errors = {}
+        if unit_start_date:
+            if unit_start_date < self.start_date:
+                message = gettext("Start date can't be before the opportunity's start date (%(date)s).")
+                errors["start_date"] = message % {"date": self.start_date}
+            elif self.end_date and unit_start_date > self.end_date:
+                message = gettext("Start date can't be after the opportunity's end date (%(date)s).")
+                errors["start_date"] = message % {"date": self.end_date}
+        if unit_end_date:
+            if self.end_date and unit_end_date > self.end_date:
+                message = gettext("End date can't be after the opportunity's end date (%(date)s).")
+                errors["end_date"] = message % {"date": self.end_date}
+            elif unit_end_date < self.start_date:
+                message = gettext("End date can't be before the opportunity's start date (%(date)s).")
+                errors["end_date"] = message % {"date": self.start_date}
+        if errors:
+            raise ValidationError(errors)
+
+    def has_payable_visits(self):
+        from commcare_connect.opportunity.models.visits import UserVisit, VisitValidationStatus
+
+        # Trial visits get no completed work, so they are never paid
+        return UserVisit.objects.filter(opportunity=self).exclude(status=VisitValidationStatus.trial).exists()
 
     def validate_budget_for_payment_units(self, payment_units):
         """Validate that ``total_budget`` can give every existing claimant the full per-user
         limit for ``payment_units``, raising ``ValidationError`` if it can't.
 
         ``payment_units`` is the complete set of units that would exist after the proposed
-        change (each exposing ``max_total``/``amount``/``org_amount``; unsaved instances are
-        fine).
+        change: saved units are priced at their Active Pay Rate, and unsaved ones at the pay entered.
         """
         if not self.total_budget:
             return
@@ -246,8 +271,8 @@ class Opportunity(BaseModel):
         Cached, so it goes stale if the payment units, claims, budget or end date change afterwards;
         fetch the opportunity again to recalculate.
         """
-        payment_units = list(self.paymentunit_set.all())
-        claims_by_unit = self._claims_by_unit()
+        payment_units = list(self.paymentunit_set.prefetch_related("pay_rates"))
+        claims_by_unit = self._claims_by_unit(payment_units)
         unclaimed_workers = self._unclaimed_worker_count(payment_units, claims_by_unit)
         visits_by_unit = self._allotted_visits_by_unit(payment_units, claims_by_unit, unclaimed_workers)
         workers = None if unclaimed_workers is None else self._claimed_worker_count() + unclaimed_workers
@@ -268,8 +293,8 @@ class Opportunity(BaseModel):
         price but there is no budget, or when the units cost nothing and so have no budget limit.
         """
         if payment_units is None:
-            payment_units = self.paymentunit_set.all()
-        claims_by_unit = self._claims_by_unit()
+            payment_units = self.paymentunit_set.prefetch_related("pay_rates")
+        claims_by_unit = self._claims_by_unit(payment_units)
         unclaimed_workers = self._unclaimed_worker_count(payment_units, claims_by_unit)
         # None (no limit) becomes {} here, the same as "priced units, no budget". Callers show both as
         # no limit. That's safe because the dashboard requires a truthy total_budget (is_setup_complete),
@@ -315,19 +340,41 @@ class Opportunity(BaseModel):
             return None if remaining_budget >= 0 else 0
         return max(remaining_budget, 0) // budget_per_worker
 
-    def _claims_by_unit(self):
+    def per_visit_cost_by_claim(self, claims):
+        """What one visit of each payment unit in a claim costs the budget, for each claim with claim limits.
+
+        ``claims`` is anything ``opportunity_claim__in`` takes: claims or their ids.
+        """
         from commcare_connect.opportunity.models.access import OpportunityClaimLimit
 
+        cost_per_delivery_by_unit = {
+            pu.pk: pu.budget_cost_per_delivery for pu in self.paymentunit_set.prefetch_related("pay_rates")
+        }
+        costs = {}
+        claim_limits = OpportunityClaimLimit.objects.filter(opportunity_claim__in=claims)
+        for claim_id, payment_unit_id in claim_limits.values_list("opportunity_claim_id", "payment_unit_id"):
+            costs[claim_id] = costs.get(claim_id, 0) + cost_per_delivery_by_unit[payment_unit_id]
+        return costs
+
+    def _claims_by_unit(self, payment_units=None):
+        """For each payment unit, how many deliveries workers' claim limits allow, and what they cost the budget."""
+        from commcare_connect.opportunity.models.access import OpportunityClaimLimit
+
+        if payment_units is None:
+            payment_units = self.paymentunit_set.prefetch_related("pay_rates")
+        cost_per_delivery_by_unit = {pu.pk: pu.budget_cost_per_delivery for pu in payment_units}
         rows = (
             OpportunityClaimLimit.objects.filter(opportunity_claim__opportunity_access__opportunity=self)
             .values("payment_unit_id")
-            .annotate(
-                visits=Sum("max_visits"),
-                cost=Sum(F("max_visits") * (F("payment_unit__amount") + F("payment_unit__org_amount"))),
-            )
+            .annotate(visits=Sum("max_visits"))
             .order_by()
         )
-        return {row["payment_unit_id"]: UnitClaims(row["visits"], row["cost"]) for row in rows}
+        return {
+            row["payment_unit_id"]: UnitClaims(
+                row["visits"], row["visits"] * cost_per_delivery_by_unit[row["payment_unit_id"]]
+            )
+            for row in rows
+        }
 
     @property
     def max_visits_per_user(self):
@@ -352,8 +399,8 @@ class Opportunity(BaseModel):
         return limits["daily_total"]
 
     @property
-    def budget_per_visit(self):
-        return self.paymentunit_set.aggregate(amount=Sum("amount")).get("amount", 0) or 0
+    def flw_budget_per_visit(self):
+        return sum(pu.current_flw_amount for pu in self.paymentunit_set.all())
 
     def budget_per_user(self, include_org_pay=True):
         return self.budget_per_user_for_units(

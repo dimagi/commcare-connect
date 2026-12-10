@@ -1,7 +1,10 @@
+import csv
 import datetime
+import io
 import itertools
 import json
 import uuid
+from decimal import Decimal
 from unittest import mock
 
 import pytest
@@ -15,7 +18,12 @@ from django.utils import timezone
 
 from commcare_connect.audit.tests.factories import AuditReportEntryFactory, AuditReportFactory
 from commcare_connect.data_export.const import OPPORTUNITY_ACCESS_CHECK_MAX_IDS
-from commcare_connect.data_export.tests.helpers import add_export_credentials, add_export_only_credentials
+from commcare_connect.data_export.serializer import WorkAreaBulkUpdateListSerializer
+from commcare_connect.data_export.tests.helpers import (
+    add_export_credentials,
+    add_export_only_credentials,
+    export_url,
+)
 from commcare_connect.data_export.views import ImplementationAreaBulkCreateView, WorkAreaBulkCreateView
 from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.flags.models import Flag
@@ -27,13 +35,27 @@ from commcare_connect.microplanning.tests.factories import (
     square,
 )
 from commcare_connect.microplanning.tests.test_views import BaseMicroplanningFlagTest
-from commcare_connect.opportunity.models import AssignedTask, AssignedTaskStatus, LabsRecord, TaskTypeModeChoices
+from commcare_connect.microplanning.tests.utils import (
+    build_blocked_scenario,
+    build_reassignment_scenario,
+    patch_pushes,
+)
+from commcare_connect.opportunity.models import (
+    AssignedTask,
+    AssignedTaskStatus,
+    LabsRecord,
+    TaskTypeModeChoices,
+    VisitValidationStatus,
+)
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     AudioAttachmentFactory,
     BlobMetaFactory,
+    CompletedWorkInvoiceFactory,
+    ExchangeRateFactory,
     OpportunityAccessFactory,
     OpportunityFactory,
+    PaymentInvoiceFactory,
     PaymentUnitFactory,
     TaskTypeFactory,
     UserVisitFactory,
@@ -47,6 +69,16 @@ from commcare_connect.utils.tests.api import add_token_credentials
 
 def _patch_json(client, url, payload):
     return client.patch(url, data=json.dumps(payload), content_type="application/json")
+
+
+def _assignment_items(assignments):
+    """``{work area id: access}`` as bulk update items."""
+    return [{"id": wa_id, "opportunity_access": access.id} for wa_id, access in assignments.items()]
+
+
+def _assert_held(area, access, status):
+    area.refresh_from_db()
+    assert (area.opportunity_access_id, area.status) == (access.id, status)
 
 
 def _post_json(client, url, payload):
@@ -409,15 +441,165 @@ class TestProgramOpportunityOrganizationDataView:
         assert is_test_by_id[live_opp.id] is False
         assert is_test_by_id[test_opp.id] is True
 
+    def test_includes_learn_less_opportunities(self, api_client, organization, org_user_member):
+        learn_less_opp = OpportunityFactory(organization=organization, learn_app=None)
+        add_export_credentials(api_client, org_user_member)
+        response = api_client.get(reverse("data_export:opp_org_program_list"))
+        assert response.status_code == 200
+        assert learn_less_opp.id in {opp["id"] for opp in response.json()["opportunities"]}
+
+
+@pytest.fixture
+def invoice(opportunity):
+    """A KES invoice billing 3 visits of one payment unit: 300 FLW pay and 60 org pay."""
+    rate = ExchangeRateFactory(currency_code="KES", rate=Decimal("129.5"), rate_date=datetime.date(2026, 1, 31))
+    invoice = PaymentInvoiceFactory(
+        opportunity=opportunity,
+        amount=Decimal("360"),
+        amount_usd=Decimal("2.78"),
+        exchange_rate=rate,
+        start_date=datetime.date(2026, 1, 1),
+        end_date=datetime.date(2026, 1, 31),
+    )
+    payment_unit = PaymentUnitFactory(opportunity=opportunity, name="Household visit", amount=100, org_amount=20)
+    CompletedWorkInvoiceFactory(
+        invoice=invoice,
+        completed_work__payment_unit=payment_unit,
+        month=datetime.date(2026, 1, 1),
+        billed_count=3,
+        flw_amount_local=Decimal("300"),
+        flw_amount_usd=Decimal("2.32"),
+        org_amount_local=Decimal("60"),
+        org_amount_usd=Decimal("0.46"),
+        exchange_rate=rate,
+    )
+    return invoice
+
+
+@pytest.mark.django_db
+class TestInvoiceDataView:
+    def test_v2_adds_invoice_fields_but_not_line_items(self, v2_export_client, opportunity, invoice):
+        response = v2_export_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 200
+        (row,) = response.json()["results"]
+        assert row["invoice_id"] == str(invoice.payment_invoice_id)
+        assert (row["status"], row["start_date"], row["end_date"]) == (invoice.status, "2026-01-01", "2026-01-31")
+        assert row["exchange_rate"] == invoice.exchange_rate_id  # unchanged for existing callers
+        assert row["exchange_rate_value"] == "129.500000"
+        assert "line_items" not in row
+
+    def test_v1_csv_keeps_its_original_columns(self, api_client, org_user_member, opportunity, invoice):
+        add_export_credentials(api_client, org_user_member)
+
+        response = api_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 200
+        reader = csv.DictReader(io.StringIO(b"".join(response.streaming_content).decode()))
+        (row,) = reader
+        assert reader.fieldnames == [
+            "opportunity_id",
+            "amount",
+            "amount_usd",
+            "date",
+            "invoice_number",
+            "service_delivery",
+            "exchange_rate",
+        ]
+        assert row["exchange_rate"] == str(invoice.exchange_rate_id)
+
+    def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(export_url("invoice_data", opportunity.id))
+
+        assert response.status_code == 404
+
+
+def invoice_detail_url(opp_id, invoice_id):
+    return reverse("data_export:invoice_detail_data", kwargs={"opp_id": opp_id, "invoice_id": invoice_id})
+
+
+@pytest.mark.django_db
+class TestInvoiceDetailDataView:
+    def test_returns_the_invoice_with_its_line_items(self, v2_export_client, opportunity, invoice):
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, invoice.payment_invoice_id))
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["invoice_id"] == str(invoice.payment_invoice_id)
+        assert data["exchange_rate_value"] == "129.500000"
+        (line_item,) = data["line_items"]
+        assert line_item == {
+            "month": "2026-01-01",
+            "payment_unit_id": str(invoice.work_items.get().completed_work.payment_unit.payment_unit_id),
+            "payment_unit_name": "Household visit",
+            "number_approved": 3,
+            "late_delta_units": 0,
+            "flw_amount_local": "300.00",
+            "flw_amount_usd": "2.32",
+            "org_amount_local": "60.00",
+            "org_amount_usd": "0.46",
+            "total_amount_local": "360.00",
+            "total_amount_usd": "2.78",
+            "exchange_rate_value": "129.500000",
+        }
+
+    def test_custom_invoice_has_no_line_items(self, v2_export_client, opportunity):
+        custom = PaymentInvoiceFactory(opportunity=opportunity, service_delivery=False)
+
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, custom.payment_invoice_id))
+
+        assert response.status_code == 200
+        assert response.json()["line_items"] == []
+
+    def test_returns_404_for_an_invoice_of_another_opportunity(self, v2_export_client, opportunity):
+        other = PaymentInvoiceFactory(opportunity=OpportunityFactory(organization=opportunity.organization))
+
+        response = v2_export_client.get(invoice_detail_url(opportunity.id, other.payment_invoice_id))
+
+        assert response.status_code == 404
+
+    def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user, invoice):
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(invoice_detail_url(opportunity.id, invoice.payment_invoice_id))
+
+        assert response.status_code == 404
+
 
 @pytest.mark.django_db
 class TestSingleOpportunityDataView:
-    def test_includes_payment_units(self, api_client, opportunity, org_user_member):
-        payment_units = PaymentUnitFactory.create_batch(2, opportunity=opportunity)
-        add_export_credentials(api_client, org_user_member)
+    def _get(self, api_client, opportunity, user):
+        add_export_credentials(api_client, user)
         response = api_client.get(reverse("data_export:opportunity_data", kwargs={"opp_id": opportunity.id}))
         assert response.status_code == 200
-        assert {unit["id"] for unit in response.json()["payment_units"]} == {unit.id for unit in payment_units}
+        return response.json()
+
+    def test_includes_payment_units(self, api_client, opportunity, org_user_member):
+        payment_units = PaymentUnitFactory.create_batch(2, opportunity=opportunity)
+        data = self._get(api_client, opportunity, org_user_member)
+        assert {unit["id"] for unit in data["payment_units"]} == {unit.id for unit in payment_units}
+
+    def test_learn_less_opportunity_has_null_learn_app(self, api_client, organization, org_user_member):
+        opportunity = OpportunityFactory(organization=organization, learn_app=None)
+        data = self._get(api_client, opportunity, org_user_member)
+        assert data["learn_app"] is None
+        assert data["deliver_app"]["cc_app_id"] == opportunity.deliver_app.cc_app_id
+
+    def test_reads_pay_rates_once_however_many_units(self, api_client, opportunity, org_user_member):
+        add_export_credentials(api_client, org_user_member)
+        url = reverse("data_export:opportunity_data", kwargs={"opp_id": opportunity.id})
+        PaymentUnitFactory(opportunity=opportunity)
+
+        def query_count():
+            with CaptureQueriesContext(connection) as queries:
+                assert api_client.get(url).status_code == 200
+            return len(queries)
+
+        with_one_unit = query_count()
+        PaymentUnitFactory.create_batch(2, opportunity=opportunity)
+        assert query_count() == with_one_unit
 
 
 @pytest.mark.django_db
@@ -863,8 +1045,14 @@ class TestAttachmentSignedUrlView:
         attachment = attach(UserVisitFactory(opportunity=opportunity))
         add_export_credentials(api_client, org_user_member)
         with (
-            mock.patch("commcare_connect.data_export.views._default_storage_supports_signed_urls", return_value=True),
-            mock.patch("commcare_connect.data_export.views._get_attachment_signed_url", return_value="https://signed"),
+            mock.patch(
+                "commcare_connect.data_export.views.attachments._default_storage_supports_signed_urls",
+                return_value=True,
+            ),
+            mock.patch(
+                "commcare_connect.data_export.views.attachments._get_attachment_signed_url",
+                return_value="https://signed",
+            ),
         ):
             response = api_client.get(self._url(opportunity), {"blob_id": attachment.blob_id})
         assert response.status_code == 200
@@ -890,11 +1078,11 @@ class _FakeSignedStorage:
 
 
 def test_get_attachment_signed_url_preserves_resolved_storage_config():
-    from commcare_connect.data_export.views import _get_attachment_signed_url
+    from commcare_connect.data_export.views.attachments import _get_attachment_signed_url
 
     storage = _FakeSignedStorage()
     storage.location = "configured/prefix"  # instance-level config, e.g. a STORAGES OPTIONS override
-    with mock.patch("commcare_connect.data_export.views.storages", {"default": storage}):
+    with mock.patch("commcare_connect.data_export.views.attachments.storages", {"default": storage}):
         url = _get_attachment_signed_url("blob123")
     # The signed URL reflects the resolved instance's config (not the class default), opts
     # querystring_auth in, and is scoped to GET; the original instance is left untouched.
@@ -1082,36 +1270,6 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
         area.refresh_from_db()
         assert area.target_population == 99
 
-    @mock.patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases_by_work_areas")
-    def test_pm_admin_assign_flips_status_syncs_hq_and_notifies(
-        self,
-        mock_hq_sync,
-        api_client,
-        pm_opportunity,
-        program_manager_org_user_admin,
-        django_capture_on_commit_callbacks,
-    ):
-        add_export_credentials(api_client, program_manager_org_user_admin)
-        _add_v2_header(api_client)
-        access = OpportunityAccessFactory(opportunity=pm_opportunity)
-        area = WorkAreaFactory(opportunity=pm_opportunity, status=WorkAreaStatus.UNASSIGNED)
-
-        payload = [{"id": area.id, "opportunity_access": access.id}]
-        with (
-            mock.patch(
-                "commcare_connect.data_export.serializer.send_work_area_assignment_notification.delay"
-            ) as mock_notify,
-            django_capture_on_commit_callbacks(execute=True),
-        ):
-            response = _patch_json(api_client, self.url(pm_opportunity.id), payload)
-
-        assert response.status_code == 200
-        area.refresh_from_db()
-        assert area.opportunity_access_id == access.id
-        assert area.status == WorkAreaStatus.NOT_VISITED
-        mock_hq_sync.assert_called_once()
-        mock_notify.assert_called_once_with(access.id)
-
     @pytest.mark.parametrize(
         "org_role,expected",
         [
@@ -1123,7 +1281,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
         ],
     )
     def test_assign_access_by_org_role(
-        self, api_client, pm_opportunity, program_manager_org_user_admin, org_role, expected
+        self, api_client, pm_opportunity, program_manager_org_user_admin, org_role, expected, mock_assign_hq, mock_push
     ):
         """Every org relationship that grants ADMIN access to the opportunity from the program
         side (program owner, supervising, funder) can assign work areas; the delivery org and an
@@ -1148,11 +1306,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
         area = WorkAreaFactory(opportunity=pm_opportunity, status=WorkAreaStatus.UNASSIGNED)
 
         payload = [{"id": area.id, "opportunity_access": access.id}]
-        with (
-            mock.patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases_by_work_areas"),
-            mock.patch("commcare_connect.data_export.serializer.send_work_area_assignment_notification.delay"),
-        ):
-            response = _patch_json(api_client, self.url(pm_opportunity.id), payload)
+        response = _patch_json(api_client, self.url(pm_opportunity.id), payload)
 
         area.refresh_from_db()
         if expected:
@@ -1162,23 +1316,209 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
             assert response.status_code == 404
             assert area.opportunity_access_id is None
 
-    @mock.patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases_by_work_areas")
-    def test_hq_failure_during_assignment_rolls_back(
-        self, mock_hq_sync, api_client, pm_opportunity, program_manager_org_user_admin
+    @pytest.mark.parametrize("hq_fails", [False, True], ids=["hq_ok", "hq_fails"])
+    def test_first_assignment(
+        self, patch_as_pm, pm_opportunity, area_held_by, worker_b, mock_assign_hq, mock_push, hq_fails
     ):
-        mock_hq_sync.side_effect = CommCareHQAPIException("HQ unavailable")
+        """Saved, synced to HQ and pushed to the worker; or, if HQ fails, rolled back with no push.
+
+        The area already has a visit, unsent when its last worker was unassigned, and the request
+        also changes its target: its status is recalculated only if the assignment is saved.
+        """
+        if hq_fails:
+            mock_assign_hq.side_effect = CommCareHQAPIException("HQ unavailable")
+        area = area_held_by(None, WorkAreaStatus.UNASSIGNED)
+        UserVisitFactory(opportunity=pm_opportunity, work_area=area)
+
+        response = patch_as_pm([{"id": area.id, "opportunity_access": worker_b.id, "expected_visit_count": 5}])
+
+        mock_assign_hq.assert_called_once()
+        area.refresh_from_db()
+        assert area.expected_visit_count == 5
+        if hq_fails:
+            assert response.status_code == 502
+            assert (area.opportunity_access_id, area.status) == (None, WorkAreaStatus.UNASSIGNED)
+            assert mock_push.mock_calls == []
+        else:
+            assert response.status_code == 200
+            assert (area.opportunity_access_id, area.status) == (worker_b.id, WorkAreaStatus.VISITED)
+            assert mock_push.mock_calls == [mock.call.assigned(worker_b.id)]
+
+    @pytest.mark.parametrize("reassigned", [False, True], ids=["edited", "reassigned"])
+    def test_hq_gets_the_recalculated_status(
+        self, patch_as_pm, pm_opportunity, area_held_by, worker_a, worker_b, mock_assign_hq, mock_resync_hq, reassigned
+    ):
+        """Lowering the target to the approved visits reaches the status HQ is sent, not just Connect's."""
+        area = area_held_by(worker_a, WorkAreaStatus.VISITED)
+        UserVisitFactory(opportunity=pm_opportunity, work_area=area, status=VisitValidationStatus.approved)
+        sent = []
+        hq = mock_assign_hq if reassigned else mock_resync_hq
+        hq.side_effect = lambda work_areas, opportunity: sent.extend(wa.status for wa in work_areas)
+
+        item = {"id": area.id, "expected_visit_count": 1}
+        if reassigned:
+            item["opportunity_access"] = worker_b.id
+        with patch_pushes():
+            response = patch_as_pm([item])
+
+        assert response.status_code == 200
+        area.refresh_from_db()
+        assert area.status == sent[0] == WorkAreaStatus.EXPECTED_VISIT_REACHED
+
+    def test_every_area_in_the_request_is_locked_first(
+        self, patch_as_pm, area_held_by, worker_b, mock_assign_hq, mock_push
+    ):
+        """In one query, in id order, so two requests editing each other's areas can't deadlock."""
+        assigned = area_held_by(None, WorkAreaStatus.UNASSIGNED)
+        edited = area_held_by(None, WorkAreaStatus.UNASSIGNED)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = patch_as_pm(
+                [{"id": assigned.id, "opportunity_access": worker_b.id}, {"id": edited.id, "target_population": 9}]
+            )
+
+        assert response.status_code == 200
+        first_lock = next(q["sql"] for q in queries if "FOR UPDATE" in q["sql"])
+        assert f"IN ({assigned.id}, {edited.id})" in first_lock
+        assert 'ORDER BY "microplanning_workarea"."id"' in first_lock
+
+    @pytest.fixture
+    def patch_as_pm(
+        self, api_client, program_manager_org_user_admin, pm_opportunity, django_capture_on_commit_callbacks
+    ):
+        """PATCH as a program manager admin and run the after-commit callbacks."""
         add_export_credentials(api_client, program_manager_org_user_admin)
         _add_v2_header(api_client)
-        access = OpportunityAccessFactory(opportunity=pm_opportunity)
+
+        def patch(payload):
+            with django_capture_on_commit_callbacks(execute=True):
+                return _patch_json(api_client, self.url(pm_opportunity.id), payload)
+
+        return patch
+
+    @pytest.fixture
+    def mock_assign_hq(self):
+        with mock.patch("commcare_connect.microplanning.services.bulk_create_or_update_cases_by_work_areas") as m:
+            yield m
+
+    @pytest.fixture
+    def mock_resync_hq(self):
+        with mock.patch("commcare_connect.data_export.serializer.bulk_create_or_update_cases_by_work_areas") as m:
+            yield m
+
+    @pytest.fixture
+    def mock_push(self):
+        with patch_pushes() as m:
+            yield m
+
+    @pytest.fixture
+    def worker_a(self, pm_opportunity):
+        return OpportunityAccessFactory(opportunity=pm_opportunity)
+
+    @pytest.fixture
+    def area_held_by(self, pm_opportunity):
+        def make(access, status, **kwargs):
+            return WorkAreaFactory(opportunity=pm_opportunity, opportunity_access=access, status=status, **kwargs)
+
+        return make
+
+    @pytest.fixture
+    def worker_b(self, pm_opportunity):
+        return OpportunityAccessFactory(opportunity=pm_opportunity)
+
+    def test_reassignment(self, patch_as_pm, pm_opportunity, mock_assign_hq, mock_push):
+        scenario = build_reassignment_scenario(pm_opportunity)
+
+        response = patch_as_pm(_assignment_items(scenario.assignments))
+
+        scenario.assert_saved(response, mock_assign_hq, mock_push)
+
+    @mock.patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases")
+    def test_blocked_area_saves_nothing_including_other_edits(
+        self, mock_unassign_hq, patch_as_pm, pm_opportunity, mock_assign_hq, mock_push
+    ):
+        scenario = build_blocked_scenario(pm_opportunity)
+        edited = WorkAreaFactory(opportunity=pm_opportunity, target_population=1)
+        to_unassign = WorkAreaFactory(
+            opportunity=pm_opportunity, opportunity_access=scenario.worker_b, status=WorkAreaStatus.NOT_VISITED
+        )
+
+        response = patch_as_pm(
+            [
+                *_assignment_items(scenario.assignments),
+                {"id": edited.id, "target_population": 99},
+                {"id": to_unassign.id, "opportunity_access": None},
+            ]
+        )
+
+        scenario.assert_rejected(response, mock_assign_hq, mock_push)
+        mock_unassign_hq.assert_not_called()
+        edited.refresh_from_db()
+        assert edited.target_population == 1
+        to_unassign.refresh_from_db()
+        assert to_unassign.opportunity_access_id == scenario.worker_b.id
+
+    def test_duplicate_work_area_ids_are_rejected(self, patch_as_pm, pm_opportunity, worker_b, mock_assign_hq):
         area = WorkAreaFactory(opportunity=pm_opportunity, status=WorkAreaStatus.UNASSIGNED)
 
-        payload = [{"id": area.id, "opportunity_access": access.id}]
-        response = _patch_json(api_client, self.url(pm_opportunity.id), payload)
+        response = patch_as_pm(
+            [{"id": area.id, "opportunity_access": worker_b.id}, {"id": area.id, "opportunity_access": None}]
+        )
 
-        assert response.status_code == 502
+        assert response.status_code == 400
+        assert response.json() == {"non_field_errors": [f"Duplicate work area IDs in request: [{area.id}]"]}
         area.refresh_from_db()
         assert area.opportunity_access_id is None
-        assert area.status == WorkAreaStatus.UNASSIGNED
+        mock_assign_hq.assert_not_called()
+
+    def test_same_worker_with_other_edits_resyncs_hq_without_a_push(
+        self, patch_as_pm, area_held_by, worker_a, mock_assign_hq, mock_resync_hq, mock_push
+    ):
+        area = area_held_by(worker_a, WorkAreaStatus.VISITED, target_population=1)
+
+        response = patch_as_pm([{"id": area.id, "opportunity_access": worker_a.id, "target_population": 99}])
+
+        assert response.status_code == 200
+        _assert_held(area, worker_a, WorkAreaStatus.VISITED)
+        assert area.target_population == 99
+        mock_assign_hq.assert_not_called()
+        assert [wa.id for wa in mock_resync_hq.call_args.args[0]] == [area.id]
+        assert mock_push.mock_calls == []
+
+    def test_recalculated_status_survives_reassignment_in_the_same_request(
+        self, patch_as_pm, pm_opportunity, area_held_by, worker_a, worker_b, mock_assign_hq, mock_push
+    ):
+        area = area_held_by(worker_a, WorkAreaStatus.VISITED, expected_visit_count=5)
+        UserVisitFactory.create_batch(
+            2,
+            opportunity=pm_opportunity,
+            opportunity_access=worker_a,
+            work_area=area,
+            status=VisitValidationStatus.approved,
+        )
+
+        # Lowering the target to the two approved visits completes the area as it is handed over.
+        response = patch_as_pm([{"id": area.id, "opportunity_access": worker_b.id, "expected_visit_count": 2}])
+
+        assert response.status_code == 200
+        _assert_held(area, worker_b, WorkAreaStatus.EXPECTED_VISIT_REACHED)
+
+    def test_status_is_reread_after_validation(
+        self, patch_as_pm, area_held_by, worker_a, worker_b, mock_assign_hq, mock_push
+    ):
+        area = area_held_by(worker_a, WorkAreaStatus.NOT_VISITED)
+        create = WorkAreaBulkUpdateListSerializer.create
+
+        def create_after_a_visit_arrives(serializer, validated_data):
+            # The request validated with NOT_VISITED; a visit moves the area on before it saves.
+            WorkArea.objects.filter(pk=area.pk).update(status=WorkAreaStatus.VISITED)
+            return create(serializer, validated_data)
+
+        with mock.patch.object(WorkAreaBulkUpdateListSerializer, "create", create_after_a_visit_arrives):
+            response = patch_as_pm([{"id": area.id, "opportunity_access": worker_b.id}])
+
+        assert response.status_code == 200
+        _assert_held(area, worker_b, WorkAreaStatus.VISITED)
 
     @mock.patch("commcare_connect.microplanning.helpers.bulk_create_or_update_cases")
     def test_explicit_null_opportunity_access_unassigns(
@@ -1304,7 +1644,10 @@ class TestWorkAreaBulkCreateView(BaseMicroplanningFlagTest):
         self, sync_delay, v2_write_client, opportunity, django_capture_on_commit_callbacks
     ):
         group = WorkAreaGroupFactory(opportunity=opportunity, name="group-a", ward="ward-a")
-        WorkAreaFactory(opportunity=opportunity, work_area_group=group, boundary=square(36.0, -1.3, 0.02))
+        # An explicit slug: the factory's `area-{n}` sequence can produce the posted "area-1".
+        WorkAreaFactory(
+            opportunity=opportunity, work_area_group=group, slug="existing-area", boundary=square(36.0, -1.3, 0.02)
+        )
         group.update_centroid()
         payload = [self._item(work_area_group_name="group-a")]
 

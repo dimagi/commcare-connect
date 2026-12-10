@@ -8,8 +8,9 @@ from crispy_forms.helper import FormHelper
 from crispy_forms.layout import HTML, Column, Div, Field, Fieldset, Layout, Row, Submit
 from django import forms
 from django.core.exceptions import ValidationError
-from django.db.models import Count, F, Sum, TextChoices
+from django.db.models import Count, F, Max, Min, Sum, TextChoices
 from django.urls import reverse
+from django.utils.formats import date_format
 from django.utils.html import format_html
 from django.utils.timezone import now
 from django.utils.translation import gettext
@@ -17,6 +18,11 @@ from django.utils.translation import gettext_lazy as _
 from jsonpath_ng.exceptions import JSONPathError
 from waffle import switch_is_active
 
+from commcare_connect.commcarehq.const import (
+    APP_DOMAIN_PLACEHOLDER_CHOICE,
+    APP_PLACEHOLDER_CHOICE,
+    DOMAIN_PLACEHOLDER_CHOICE,
+)
 from commcare_connect.flags.switch_names import (
     AUTOMATIC_VISIT_VERIFICATION,
     ENABLE_PROGRAM_ACCESS_REDESIGN,
@@ -25,6 +31,7 @@ from commcare_connect.flags.switch_names import (
 )
 from commcare_connect.opportunity.models import (
     AudioAttachment,
+    BilledEntity,
     CommCareApp,
     Country,
     CredentialConfiguration,
@@ -57,7 +64,7 @@ from commcare_connect.utils.commcarehq_api import (
     is_valid_hq_domain_name,
     mobile_workers_path,
 )
-from commcare_connect.utils.forms import ManagedOptionForm
+from commcare_connect.utils.forms import DATE_INPUT, ManagedOptionForm
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +72,10 @@ FILTER_COUNTRIES = [("+276", "Malawi"), ("+234", "Nigeria"), ("+27", "South Afri
 
 CHECKBOX_CLASS = "simple-toggle"
 
-DOMAIN_PLACEHOLDER_CHOICE = ("", "Select an API key to load domains.")
-APP_PLACEHOLDER_CHOICE = ("", "Select an Application")
 API_KEY_PLACEHOLDER_CHOICE = ("", "Select a HQ Server to load API Keys.")
+# The fields a learn-less opportunity doesn't ask for.
+LEARN_APP_FIELDS = ("learn_app_domain", "learn_app", "learn_app_description", "learn_app_passing_score")
+USES_LEARN_APP_FIELD = "uses_learn_app"
 API_KEY_FIELD_TEMPLATE = "opportunity/partials/api_key_field.html"
 
 
@@ -93,6 +101,16 @@ class HQApiKeyCreateForm(forms.ModelForm):
     class Meta:
         model = HQApiKey
         fields = ("hq_server", "api_key")
+
+    def clean_api_key(self):
+        # The key is sent in an HTTP header, which can only carry ASCII. A paste can bring along an invisible
+        # character, such as a zero-width space, that would make every request with the key fail.
+        api_key = self.cleaned_data["api_key"]
+        if not api_key.isascii():
+            raise forms.ValidationError(
+                _("The API key has a character that isn't in CommCare HQ API keys. Copy it from HQ again.")
+            )
+        return api_key
 
 
 class OpportunityUserInviteForm(forms.Form):
@@ -149,6 +167,11 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         queryset=Country.objects.order_by("name"),
         widget=forms.Select(attrs={"data-tomselect": "1"}),
         empty_label=_("Select a country"),
+    )
+    end_date = forms.DateField(
+        widget=DATE_INPUT,
+        required=False,
+        help_text=_("Extends opportunity end date for all users."),
     )
 
     class Meta:
@@ -284,10 +307,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
                             ),
                         )
                     ),
-                    Column(
-                        Field("learn_level"),
-                        **{"x-show": "credentialsEnabled"},
-                    ),
+                    *self._learn_level_columns(),
                     Column(
                         Field("delivery_level"),
                         **{"x-show": "credentialsEnabled"},
@@ -308,28 +328,44 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         self.fields["currency"].disabled = True
         self.fields["country"].disabled = True
 
-        self.fields["end_date"] = forms.DateField(
-            widget=forms.DateInput(attrs={"type": "date", "class": "form-input"}),
-            required=False,
-            help_text=_("Extends opportunity end date for all users."),
-        )
         if self.instance:
             if self.instance.end_date:
-                self.initial["end_date"] = self.instance.end_date.isoformat()
+                self.initial["end_date"] = self.instance.end_date
             self.currently_active = self.instance.active
+        if self.instance.pk:
+            self._set_end_date_limits()
+
+    def _set_end_date_limits(self):
+        _first_unit_date, last_unit_date = payment_unit_date_bounds(self.instance)
+        today = now().date()
+        set_date_limits(
+            field=self.fields["end_date"],
+            earliest=max(today, last_unit_date or today),
+            saved=self.instance.end_date,
+        )
+        if last_unit_date:
+            end_help_text = cover_units_help_text(on_or_after=last_unit_date)
+            self.fields["end_date"].help_text = f"{self.fields['end_date'].help_text} {end_help_text}"
+
+    def _learn_level_columns(self):
+        # Learn-less opportunities have no learning to credential.
+        if not self.instance.learn_app_id:
+            return []
+        return [Column(Field("learn_level"), **{"x-show": "credentialsEnabled"})]
 
     def add_credential_fields(self, credential_config=None):
         self.fields["enable_credentials"] = forms.BooleanField(
             required=False,
             initial=credential_config is not None,
         )
-        self.fields["learn_level"] = forms.ChoiceField(
-            choices=[("", _("None"))] + UserCredential.LearnLevel.choices,
-            required=False,
-            label=_("Learn Level"),
-            help_text=_("Credential level required for completing the learning phase."),
-            initial=credential_config.learn_level if credential_config else "",
-        )
+        if self.instance.learn_app_id:
+            self.fields["learn_level"] = forms.ChoiceField(
+                choices=[("", _("None"))] + UserCredential.LearnLevel.choices,
+                required=False,
+                label=_("Learn Level"),
+                help_text=_("Credential level required for completing the learning phase."),
+                initial=credential_config.learn_level if credential_config else "",
+            )
         self.fields["delivery_level"] = forms.ChoiceField(
             choices=[("", _("None"))] + UserCredential.DeliveryLevel.choices,
             required=False,
@@ -338,13 +374,36 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
             initial=credential_config.delivery_level if credential_config else "",
         )
 
+    def clean(self):
+        cleaned_data = super().clean()
+        _verify_api_key_access(self, cleaned_data.get("api_key"), _stored_apps(self.instance))
+        end_date = cleaned_data.get("end_date")
+        if end_date and "end_date" in self.changed_data:
+            self._validate_end_date(end_date)
+        if cleaned_data.get("users") and self._stays_ended(end_date):
+            self.add_error("users", gettext("This opportunity has ended. You cannot invite more workers."))
+        return cleaned_data
+
+    def _validate_end_date(self, end_date):
+        if end_date < now().date():
+            self.add_error("end_date", gettext("End date can't be in the past."))
+            return
+        if end_date <= self.instance.start_date:
+            self.add_error("end_date", gettext("End date must be after start date"))
+            return
+        try:
+            validate_payment_unit_end_date(self.instance, end_date)
+        except ValidationError as e:
+            self.add_error(None, e)
+
+    def _stays_ended(self, end_date):
+        if not self.opportunity.has_ended:
+            return False
+        return not end_date or end_date < now().date()
+
     def clean_users(self):
-        user_data = self.cleaned_data.get("users")
-        if user_data and self.opportunity and self.opportunity.has_ended:
-            submitted_end_date = self.cleaned_data.get("end_date")
-            if not submitted_end_date or datetime.date.fromisoformat(submitted_end_date) < now().date():
-                raise ValidationError(gettext("This opportunity has ended. You cannot invite more workers."))
-        return self._validate_and_parse_users(user_data)
+        # Overrides the invite form's check for an ended opportunity, which clean() does with the new end date
+        return self._validate_and_parse_users(self.cleaned_data.get("users"))
 
     def _can_edit_supervising_organization(self):
         """Only an org with PM-level oversight may reassign it.
@@ -380,7 +439,7 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
         opportunity has the HQ server and apps it checks."""
         if self.request is None or not self.instance.pk:
             return False
-        if not (self.instance.hq_server_id and self.instance.learn_app_id and self.instance.deliver_app_id):
+        if not (self.instance.hq_server_id and self.instance.deliver_app_id):
             return False
         return program_access_level_from_request(self.request, self.instance.program).has_admin
 
@@ -417,11 +476,6 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
             opportunity=self.instance,
         )
 
-    def clean(self):
-        cleaned_data = super().clean()
-        _verify_api_key_access(self, cleaned_data.get("api_key"), _stored_apps(self.instance))
-        return cleaned_data
-
     def save(self, commit=True):
         # Attached at runtime, so absent from Meta.fields and skipped by construct_instance.
         if "supervising_organization" in self.cleaned_data:
@@ -450,6 +504,9 @@ class OpportunityChangeForm(OpportunityUserInviteForm, forms.ModelForm):
 
 class OpportunityInitForm(forms.ModelForm):
     app_hint_text = "Add required apps to the opportunity. All fields are mandatory."
+    # The edit form sets these from its opportunity before calling this form's `__init__`.
+    _has_existing_accesses = False
+    _is_learn_less = False
     currency = forms.ModelChoiceField(
         label=_("Currency"),
         queryset=Currency.objects.order_by("code"),
@@ -478,7 +535,13 @@ class OpportunityInitForm(forms.ModelForm):
         self.user = kwargs.pop("user", {})
         self.org_slug = kwargs.pop("org_slug", "")
         self.program = kwargs.pop("program", None)
+        # Whether the learn_less_opportunities flag is on for the page's request (user, org or opportunity)
+        self.learn_less_enabled = kwargs.pop("learn_less_enabled", False)
         super().__init__(*args, **kwargs)
+        # An opportunity that is already learn-less keeps the toggle after the flag is turned off, so it stays
+        # editable and can be given a Learn app.
+        if self.learn_less_enabled or self._is_learn_less:
+            self._add_uses_learn_app_field()
 
         self.fields["short_description"].label = format_html(
             "{} <i class='fa-solid fa-circle-info text-gray-400' x-tooltip.raw='{}'></i>",
@@ -519,22 +582,17 @@ class OpportunityInitForm(forms.ModelForm):
                 HTML(
                     "<div class='col-span-2'>"
                     "<h6 class='title-sm'>Apps</h6>"
-                    f"<span class='hint'>{self.app_hint_text}</span>"
+                    f"<span class='hint'>{self._app_hint_text()}</span>"
                     "</div>"
                 ),
-                Column(
-                    Field("learn_app_domain"),
-                    Field("learn_app"),
-                    Field("learn_app_description"),
-                    Field("learn_app_passing_score"),
-                    data_loading_states=True,
-                ),
+                self._learn_app_column(),
                 Column(
                     Field("deliver_app_domain"),
                     Field("deliver_app"),
                     data_loading_states=True,
                 ),
                 css_class="grid grid-cols-2 gap-4 card_bg my-4",
+                **self._apps_row_attrs(),
             ),
             Row(Submit("submit", "Submit", css_class="button button-md primary-dark"), css_class="flex justify-end"),
         )
@@ -577,7 +635,7 @@ class OpportunityInitForm(forms.ModelForm):
             ),
         )
         self.fields["learn_app"] = forms.Field(
-            widget=forms.Select(choices=[(None, "Loading...")], attrs=get_app_select_attrs("learn"))
+            widget=forms.Select(choices=[APP_DOMAIN_PLACEHOLDER_CHOICE], attrs=get_app_select_attrs("learn"))
         )
         self.fields["learn_app_description"] = forms.CharField(widget=forms.Textarea(attrs={"rows": 3}))
         self.fields["learn_app_passing_score"] = forms.IntegerField(max_value=100, min_value=0)
@@ -589,7 +647,7 @@ class OpportunityInitForm(forms.ModelForm):
             ),
         )
         self.fields["deliver_app"] = forms.Field(
-            widget=forms.Select(choices=[(None, "Loading...")], attrs=get_app_select_attrs("deliver"))
+            widget=forms.Select(choices=[APP_DOMAIN_PLACEHOLDER_CHOICE], attrs=get_app_select_attrs("deliver"))
         )
 
         self.fields["api_key"] = forms.Field(
@@ -622,6 +680,53 @@ class OpportunityInitForm(forms.ModelForm):
         opportunity_details_row = self.helper.layout[0]
         opportunity_details_row.fields.insert(1, Column(Field("organization"), css_class="col-span-2"))
 
+        if USES_LEARN_APP_FIELD in self.fields:
+            # The toggle hides these fields, and a hidden input marked `required` stops the browser submitting.
+            # `clean()` requires them when the toggle is on.
+            for field_name in LEARN_APP_FIELDS:
+                self.fields[field_name].required = False
+
+    def uses_learn_app(self):
+        """Whether the opportunity being set up has a Learn app: the toggle's posted value, or its initial value
+        when the form is unbound or the toggle is disabled. Always true when the toggle isn't shown."""
+        if USES_LEARN_APP_FIELD not in self.fields:
+            return True
+        return bool(self[USES_LEARN_APP_FIELD].value())
+
+    def _app_hint_text(self):
+        return self.app_hint_text
+
+    def _add_uses_learn_app_field(self):
+        self.fields[USES_LEARN_APP_FIELD] = forms.BooleanField(
+            required=False,
+            initial=not self._is_learn_less,
+            label=_("This opportunity uses a Learn app"),
+            # Disabled from the start: a disabled checkbox isn't posted, and until it is disabled its absence reads
+            # as "off", which the layout and the required Learn fields would act on.
+            disabled=self._has_existing_accesses,
+        )
+
+    def _apps_row_attrs(self):
+        if USES_LEARN_APP_FIELD not in self.fields:
+            return {}
+        return {"x-data": f"{{ usesLearnApp: {'true' if self.uses_learn_app() else 'false'} }}"}
+
+    def _learn_app_column(self):
+        learn_fields = [Field(field_name) for field_name in LEARN_APP_FIELDS]
+        if USES_LEARN_APP_FIELD not in self.fields:
+            return Column(*learn_fields, data_loading_states=True)
+        return Column(
+            HTML('{% include "opportunity/partials/learn_app_toggle_label.html" %}'),
+            Field(
+                USES_LEARN_APP_FIELD,
+                css_class=CHECKBOX_CLASS,
+                wrapper_class="bg-slate-100 flex items-center justify-between p-4 rounded-lg",
+                **{"x-model": "usesLearnApp"},
+            ),
+            Div(*learn_fields, **{"x-show": "usesLearnApp"}),
+            data_loading_states=True,
+        )
+
     def _add_supervising_organization_field(self):
         """The supervising organization oversees the work; it does not replace the
         delivering organization chosen in `organization`. Both roles can coexist on the
@@ -645,32 +750,59 @@ class OpportunityInitForm(forms.ModelForm):
         )
 
     def clean_learn_app_domain(self):
-        return _clean_app_domain(self.cleaned_data["learn_app_domain"])
+        domain = self.cleaned_data["learn_app_domain"]
+        if not self.uses_learn_app():
+            return None
+        if not domain and USES_LEARN_APP_FIELD in self.fields:
+            return domain  # reported as missing by clean()
+        return _clean_app_domain(domain)
 
     def clean_deliver_app_domain(self):
         return _clean_app_domain(self.cleaned_data["deliver_app_domain"])
 
     def clean(self):
         cleaned_data = super().clean()
+        self._clean_learn_fields(cleaned_data)
         if cleaned_data:
             try:
-                cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
-                cleaned_data["deliver_app"] = json.loads(cleaned_data["deliver_app"])
-
-                if cleaned_data["learn_app"]["id"] == cleaned_data["deliver_app"]["id"]:
-                    self.add_error("learn_app", "Learn app and Deliver app cannot be same")
-                    self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
+                self._parse_app_choices(cleaned_data)
             except KeyError:
                 raise forms.ValidationError("Invalid app data")
             if not self.errors:
                 _verify_api_key_access(self, cleaned_data.get("api_key"), self._posted_apps())
             return cleaned_data
 
+    def _clean_learn_fields(self, cleaned_data):
+        """Require the Learn fields when the toggle is on. When it is off, the hidden Learn inputs still post
+        whatever they held, and a learn-less opportunity ignores them."""
+        if self.uses_learn_app():
+            if USES_LEARN_APP_FIELD in self.fields:
+                self._require_learn_fields(cleaned_data)
+            return
+        for field_name in LEARN_APP_FIELDS:
+            self.errors.pop(field_name, None)
+            cleaned_data[field_name] = None
+
+    def _parse_app_choices(self, cleaned_data):
+        """Decode the posted app choices, which the selects post as JSON. Raises KeyError when one is missing."""
+        if self.uses_learn_app():
+            cleaned_data["learn_app"] = json.loads(cleaned_data["learn_app"])
+        cleaned_data["deliver_app"] = json.loads(cleaned_data["deliver_app"])
+        learn_app = cleaned_data["learn_app"]
+        if learn_app and learn_app["id"] == cleaned_data["deliver_app"]["id"]:
+            self.add_error("learn_app", "Learn app and Deliver app cannot be same")
+            self.add_error("deliver_app", "Learn app and Deliver app cannot be same")
+
+    def _require_learn_fields(self, cleaned_data):
+        for field_name in LEARN_APP_FIELDS:
+            if field_name not in self.errors and cleaned_data.get(field_name) in (None, ""):
+                self.add_error(field_name, self.fields[field_name].error_messages["required"])
+
     def _posted_apps(self):
         """The chosen apps as `(app_type, cc_domain, cc_app_id)`, the shape `_verify_api_key_access` takes."""
         return [
             (app_type, self.cleaned_data[f"{app_type}_app_domain"], self.cleaned_data[f"{app_type}_app"]["id"])
-            for app_type in ("learn", "deliver")
+            for app_type in (("learn", "deliver") if self.uses_learn_app() else ("deliver",))
         ]
 
     def _build_commcare_app(self, *, app_type, organization, hq_server, created_by, update_existing=False):
@@ -712,13 +844,15 @@ class OpportunityInitForm(forms.ModelForm):
         organization = Organization.objects.get(slug=self.org_slug)
         hq_server = self.cleaned_data["hq_server"]
 
-        learn_app = self._build_commcare_app(
-            app_type="learn",
-            organization=organization,
-            hq_server=hq_server,
-            created_by=self.user.email,
-            update_existing=False,
-        )
+        learn_app = None
+        if self.uses_learn_app():
+            learn_app = self._build_commcare_app(
+                app_type="learn",
+                organization=organization,
+                hq_server=hq_server,
+                created_by=self.user.email,
+                update_existing=False,
+            )
         deliver_app = self._build_commcare_app(
             app_type="deliver",
             organization=organization,
@@ -755,7 +889,8 @@ class OpportunityInitForm(forms.ModelForm):
                 CredentialConfiguration.objects.get_or_create(
                     opportunity=opportunity,
                     defaults={
-                        "learn_level": UserCredential.LearnLevel.LEARN_PASSED,
+                        # Learn-less opportunities have no learning to credential.
+                        "learn_level": UserCredential.LearnLevel.LEARN_PASSED if opportunity.learn_app else None,
                         "delivery_level": UserCredential.DeliveryLevel.TWENTY_FIVE,
                     },
                 )
@@ -768,12 +903,17 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         "Learn and Deliver apps and the API key cannot be changed after Connect Workers have joined. "
         "You can still edit the learn app description and passing score."
     )
+    locked_learn_toggle_hint_text = (
+        "Learn and Deliver apps, whether the opportunity uses a Learn app, and the API key cannot be changed after "
+        "Connect Workers have joined."
+    )
+    editable_learn_details_hint_text = " You can still edit the learn app description and passing score."
 
     def __init__(self, *args, **kwargs):
         opportunity = kwargs.get("instance")
-        self._has_existing_accesses = False
         self._disabled_fields = ()
         if opportunity and getattr(opportunity, "pk", None):
+            self._is_learn_less = opportunity.learn_app_id is None
             self._has_existing_accesses = OpportunityAccess.objects.filter(opportunity=opportunity).exists()
             if self._has_existing_accesses:
                 self.app_hint_text = self.disabled_app_hint_text
@@ -800,6 +940,7 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
             self._disabled_fields = (
                 "hq_server",
                 "api_key",
+                USES_LEARN_APP_FIELD,
                 "learn_app_domain",
                 "learn_app",
                 "deliver_app_domain",
@@ -808,6 +949,13 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
             for field_name in self._disabled_fields:
                 if field_name in self.fields:
                     self.fields[field_name].disabled = True
+
+    def _app_hint_text(self):
+        if self._has_existing_accesses and USES_LEARN_APP_FIELD in self.fields:
+            if self.uses_learn_app():
+                return self.locked_learn_toggle_hint_text + self.editable_learn_details_hint_text
+            return self.locked_learn_toggle_hint_text
+        return self.app_hint_text
 
     def _set_initial_api_key(self, api_key):
         choices = [API_KEY_PLACEHOLDER_CHOICE]
@@ -846,7 +994,17 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
                         field_name,
                         "This field cannot be edited after Connect Workers have joined the opportunity.",
                     )
+        elif self._changes_learn_app() and OpportunityAccess.objects.filter(opportunity=self.instance).exists():
+            # A worker joined after the page loaded, so the toggle wasn't locked when it was posted.
+            self.add_error(
+                USES_LEARN_APP_FIELD,
+                "This field cannot be edited after Connect Workers have joined the opportunity.",
+            )
         return cleaned_data
+
+    def _changes_learn_app(self):
+        had_learn_app = not self._is_learn_less
+        return self.uses_learn_app() != had_learn_app
 
     def save(self, commit=True):
         opportunity = self.instance
@@ -861,13 +1019,16 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         created_by = opportunity.created_by or self.user.email
         hq_server = self.cleaned_data["hq_server"]
 
-        opportunity.learn_app = self._build_commcare_app(
-            app_type="learn",
-            organization=opportunity.organization,
-            hq_server=hq_server,
-            created_by=created_by,
-            update_existing=True,
-        )
+        had_learn_app = opportunity.learn_app_id is not None
+        opportunity.learn_app = None
+        if self.uses_learn_app():
+            opportunity.learn_app = self._build_commcare_app(
+                app_type="learn",
+                organization=opportunity.organization,
+                hq_server=hq_server,
+                created_by=created_by,
+                update_existing=True,
+            )
         opportunity.deliver_app = self._build_commcare_app(
             app_type="deliver",
             organization=opportunity.organization,
@@ -881,6 +1042,9 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
 
         if commit:
             opportunity.save()
+            if had_learn_app and opportunity.learn_app is None:
+                # Learn-less opportunities have no learning to credential.
+                CredentialConfiguration.objects.filter(opportunity=opportunity).update(learn_level=None)
         return opportunity
 
 
@@ -1028,14 +1192,14 @@ class OpportunityFinalizeForm(forms.ModelForm):
             "total_budget",
         ]
         widgets = {
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "start_date": DATE_INPUT,
+            "end_date": DATE_INPUT,
         }
 
     def __init__(self, *args, **kwargs):
         self.opportunity = kwargs.pop("opportunity")
         self.current_start_date = kwargs.pop("current_start_date")
-        self.is_start_date_readonly = self.current_start_date < datetime.date.today()
+        self.is_start_date_readonly = self._is_start_date_locked()
         super().__init__(*args, **kwargs)
 
         payment_calculation_string = (
@@ -1045,11 +1209,7 @@ class OpportunityFinalizeForm(forms.ModelForm):
         self.helper = FormHelper(self)
         self.helper.layout = Layout(
             Row(
-                Field(
-                    "start_date",
-                    help="Start date can't be edited if it was set in past" if self.is_start_date_readonly else None,
-                    wrapper_class="flex-1",
-                ),
+                Field("start_date", wrapper_class="flex-1"),
                 Field("end_date", wrapper_class="flex-1"),
                 Field(
                     "max_users",
@@ -1064,7 +1224,29 @@ class OpportunityFinalizeForm(forms.ModelForm):
         self.fields["max_users"] = forms.IntegerField(
             label="Max Connect Workers", initial=self.instance.budgeted_workers
         )
+        # The opportunity's dates must cover every payment unit: it starts on or before the first unit date and
+        # ends on or after the last
+        first_unit_date, last_unit_date = payment_unit_date_bounds(self.opportunity)
         self.fields["start_date"].disabled = self.is_start_date_readonly
+        if self.is_start_date_readonly:
+            self.fields["start_date"].help_text = gettext(
+                "Start date can't be changed once it has passed, or once the opportunity has visits."
+            )
+        else:
+            set_date_limits(
+                field=self.fields["start_date"],
+                earliest=now().date(),
+                latest=first_unit_date,
+                saved=self.current_start_date,
+            )
+            self.fields["start_date"].help_text = cover_units_help_text(on_or_before=first_unit_date)
+        today = now().date()
+        set_date_limits(
+            field=self.fields["end_date"],
+            earliest=max(today, last_unit_date or today),
+            saved=self.instance.end_date,
+        )
+        self.fields["end_date"].help_text = cover_units_help_text(on_or_after=last_unit_date)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -1074,18 +1256,18 @@ class OpportunityFinalizeForm(forms.ModelForm):
             start_date = cleaned_data["start_date"]
             end_date = cleaned_data["end_date"]
             if end_date < now().date():
-                self.add_error("end_date", "Please enter the correct end date for this opportunity")
+                self.add_error("end_date", gettext("Please enter the correct end date for this opportunity"))
             if not self.is_start_date_readonly and start_date < now().date():
-                self.add_error("start_date", "Start date should be today or latter")
+                self.add_error("start_date", gettext("Start date can't be in the past."))
             if start_date >= end_date:
-                self.add_error("end_date", "End date must be after start date")
+                self.add_error("end_date", gettext("End date must be after start date"))
 
             program = self.opportunity.program
             if not (program.start_date <= start_date <= program.end_date):
-                self.add_error("start_date", "Start date must be within the program's start and end dates.")
+                self.add_error("start_date", gettext("Start date must be within the program's start and end dates."))
 
             if not (program.start_date <= end_date <= program.end_date):
-                self.add_error("end_date", "End date must be within the program's start and end dates.")
+                self.add_error("end_date", gettext("End date must be within the program's start and end dates."))
 
             total_budget_sum = (
                 Opportunity.objects.filter(program=program)
@@ -1094,9 +1276,36 @@ class OpportunityFinalizeForm(forms.ModelForm):
                 or 0
             )
             if total_budget_sum + cleaned_data["total_budget"] > program.budget:
-                self.add_error("total_budget", "Budget exceeds the program budget.")
+                self.add_error("total_budget", gettext("Budget exceeds the program budget."))
 
+            self._validate_dates_cover_payment_units(start_date, end_date)
             return cleaned_data
+
+    def _is_start_date_locked(self):
+        today = now().date()
+        if self.current_start_date < today:
+            return True
+        # On its start day, once a visit may already be paid, moving the start later would leave it before the start
+        return self.current_start_date == today and self.opportunity.has_payable_visits()
+
+    def _validate_dates_cover_payment_units(self, start_date, end_date):
+        if "start_date" in self.changed_data:
+            self._validate_start_date_covers_payment_units(start_date)
+        if "end_date" in self.changed_data:
+            try:
+                validate_payment_unit_end_date(self.opportunity, end_date)
+            except ValidationError as e:
+                self.add_error(None, e)
+
+    def _validate_start_date_covers_payment_units(self, start_date):
+        # A unit's blank date takes the opportunity's, so the start is checked against both of a unit's dates
+        units = self.opportunity.paymentunit_set
+        if unit := units.filter(start_date__lt=start_date).order_by("start_date").first():
+            message = gettext("Start date can't be after the start date of payment unit %(name)s (%(date)s).")
+            self.add_error("start_date", message % {"name": unit.name, "date": unit.start_date})
+        elif unit := units.filter(end_date__lt=start_date).order_by("end_date").first():
+            message = gettext("Start date can't be after the end date of payment unit %(name)s (%(date)s).")
+            self.add_error("start_date", message % {"name": unit.name, "date": unit.end_date})
 
 
 class VisitExportForm(forms.Form):
@@ -1314,31 +1523,34 @@ class AddBudgetExistingUsersForm(forms.Form):
             )
 
     def _get_completed_visits_map(self, claim_limits_list):
+        """Visits used of each claim limit, as (worker, payment unit) -> visits to the busiest required deliver unit.
+
+        The form receiver applies max_visits to each required deliver unit separately, and not to optional ones.
+        """
         access_ids = {cl.opportunity_claim.opportunity_access.id for cl in claim_limits_list}
         payment_unit_ids = {cl.payment_unit.id for cl in claim_limits_list}
         visits_qs = (
             UserVisit.objects.filter(
                 opportunity_access_id__in=access_ids,
                 deliver_unit__payment_unit_id__in=payment_unit_ids,
+                deliver_unit__optional=False,
             )
             .exclude(status__in=[VisitValidationStatus.over_limit, VisitValidationStatus.trial])
-            .values("opportunity_access_id", "deliver_unit__payment_unit_id")
+            .values("opportunity_access_id", "deliver_unit__payment_unit_id", "deliver_unit_id")
             .annotate(visit_count=Count("id"))
+            .order_by()
         )
-        visit_counts = {
-            (visit["opportunity_access_id"], visit["deliver_unit__payment_unit_id"]): visit["visit_count"]
-            for visit in visits_qs
-        }
+        visit_counts = {}
+        for visit in visits_qs:
+            key = (visit["opportunity_access_id"], visit["deliver_unit__payment_unit_id"])
+            visit_counts[key] = max(visit_counts.get(key, 0), visit["visit_count"])
         return visit_counts
 
     def _get_budget_change(self, number_of_visits):
         if self.cleaned_data.get("adjustment_type") == self.AdjustmentType.DECREASE_VISITS:
             number_of_visits = -number_of_visits
-        budget_change = 0
-        for claim in self.claim_limits:
-            org_amount = claim.payment_unit.org_amount
-            budget_change += (claim.payment_unit.amount + org_amount) * number_of_visits
-        return budget_change
+        selected_claims = self.cleaned_data.get("selected_users", [])
+        return sum(self.opportunity.per_visit_cost_by_claim(selected_claims).values()) * number_of_visits
 
     def clean_end_date(self):
         end_date = self.cleaned_data.get("end_date")
@@ -1483,11 +1695,13 @@ class PaymentUnitForm(forms.ModelForm):
             "display_name": _("Optional. Shown to workers in the Connect app. If blank, workers see the name."),
             "start_date": "Optional. If not specified opportunity start date applies to form submissions.",
             "end_date": "Optional. If not specified opportunity end date applies to form submissions.",
+            "max_total": _("Required deliver units only."),
+            "max_daily": _("Required deliver units only."),
         }
         widgets = {
             "max_daily": forms.NumberInput(attrs={"min": 1}),
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "start_date": DATE_INPUT,
+            "end_date": DATE_INPUT,
         }
         labels = {
             "display_name": _("Display name"),
@@ -1506,12 +1720,21 @@ class PaymentUnitForm(forms.ModelForm):
 
         super().__init__(*args, **kwargs)
 
+        self._prefill_pay_from_active_rate()
         self.fields["org_amount"].required = bool(self.opportunity)
         if not switch_is_active(OPTIONAL_DAILY_LIMIT):
             del self.fields["no_daily_limit"]
             self.fields["max_daily"].required = True
         elif self.instance.pk:
             self.fields["no_daily_limit"].initial = self.instance.max_daily is None
+        # A paid visit could fall before any new start date, so the field is locked rather than left to fail
+        if self.instance.pk and self.instance.has_payable_visits():
+            self.fields["start_date"].disabled = True
+            self.fields["start_date"].help_text = gettext(
+                "Start date can't be changed because this payment unit already has visits."
+            )
+        if self.opportunity:
+            self._set_date_limits()
 
         self.helper = FormHelper(self)
         self.helper.form_tag = False
@@ -1522,6 +1745,13 @@ class PaymentUnitForm(forms.ModelForm):
             self._set_initial_units(payment_units)
         for field_name in ("required_deliver_units", "optional_deliver_units"):
             self.fields[field_name].deliver_unit_rows = self._deliver_unit_rows(field_name)
+
+    def _prefill_pay_from_active_rate(self):
+        if not self.instance.pk:
+            return
+        rate = self.instance.active_pay_rate()
+        self.initial["amount"] = rate.flw_amount
+        self.initial["org_amount"] = rate.org_amount
 
     def save(self, commit=True):
         payment_unit = super().save(commit)
@@ -1692,6 +1922,15 @@ class PaymentUnitForm(forms.ModelForm):
         end_date = cleaned_data.get("end_date")
         if start_date and end_date and end_date < start_date:
             raise ValidationError({"end_date": "End date cannot be earlier than start date."})
+        if self.opportunity:
+            # Only new or changed dates, so units made before this rule can still be edited
+            try:
+                self.opportunity.validate_payment_unit_dates(
+                    start_date if "start_date" in self.changed_data else None,
+                    end_date if "end_date" in self.changed_data else None,
+                )
+            except ValidationError as e:
+                self.add_error(None, e)
 
         required_deliver_units = set(cleaned_data.get("required_deliver_units", []))
         if required_deliver_units & set(cleaned_data.get("optional_deliver_units", [])):
@@ -1706,6 +1945,43 @@ class PaymentUnitForm(forms.ModelForm):
 
         return cleaned_data
 
+    def clean_start_date(self):
+        # Once a visit may be paid the field is locked (see __init__). Before that, a start date can't be cleared
+        # or moved into the past
+        start_date = self.cleaned_data.get("start_date")
+        if not self.instance.pk or "start_date" not in self.changed_data:
+            return start_date
+        if not start_date:
+            raise ValidationError(_("Start date can't be cleared once it has been set."))
+        today = now().date()
+        if start_date < today:
+            raise ValidationError(_("Start date can't be in the past."))
+        return start_date
+
+    def _set_date_limits(self):
+        opportunity = self.opportunity
+        help_text = format_date_range(opportunity.start_date, opportunity.end_date)
+        set_date_limits(
+            field=self.fields["end_date"],
+            earliest=opportunity.start_date,
+            latest=opportunity.end_date,
+            saved=self.instance.end_date,
+        )
+        self.fields["end_date"].help_text = help_text
+        if self.fields["start_date"].disabled:
+            return
+        earliest = opportunity.start_date
+        # Only an edit is held to today or later (see clean_start_date)
+        if self.instance.pk:
+            earliest = max(earliest, now().date())
+        set_date_limits(
+            field=self.fields["start_date"],
+            earliest=earliest,
+            latest=opportunity.end_date,
+            saved=self.instance.start_date,
+        )
+        self.fields["start_date"].help_text = help_text
+
     def _validate_budget_covers_claimants(self, cleaned_data):
         """
         Reject the create/edit if the budget can't give every existing claimant the full limit.
@@ -1716,9 +1992,69 @@ class PaymentUnitForm(forms.ModelForm):
             return
 
         proposed_unit = PaymentUnit(max_total=max_total, amount=amount, org_amount=cleaned_data.get("org_amount") or 0)
-        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk)
+        other_units = self.opportunity.paymentunit_set.exclude(pk=self.instance.pk).prefetch_related("pay_rates")
 
         self.opportunity.validate_budget_for_payment_units([proposed_unit, *other_units])
+
+
+def set_date_limits(field, earliest=None, latest=None, saved=None):
+    # Greys out dates the server would reject; the server checks still apply.
+    # The server accepts an unchanged saved date, and the browser won't submit a form whose value is out of range
+    if saved:
+        earliest = earliest and min(earliest, saved)
+        latest = latest and max(latest, saved)
+    if earliest:
+        field.widget.attrs["min"] = earliest.isoformat()
+    if latest:
+        field.widget.attrs["max"] = latest.isoformat()
+
+
+def validate_payment_unit_end_date(opportunity, end_date):
+    # A unit's blank date takes the opportunity's, so the end is checked against both of a unit's dates
+    units = opportunity.paymentunit_set
+    if unit := units.filter(end_date__gt=end_date).order_by("-end_date").first():
+        message = gettext("End date can't be before the end date of payment unit %(name)s (%(date)s).")
+        raise ValidationError({"end_date": message % {"name": unit.name, "date": unit.end_date}})
+    if unit := units.filter(start_date__gt=end_date).order_by("-start_date").first():
+        message = gettext("End date can't be before the start date of payment unit %(name)s (%(date)s).")
+        raise ValidationError({"end_date": message % {"name": unit.name, "date": unit.start_date}})
+
+
+def payment_unit_date_bounds(opportunity):
+    dates = opportunity.paymentunit_set.aggregate(
+        min_start=Min("start_date"),
+        min_end=Min("end_date"),
+        max_start=Max("start_date"),
+        max_end=Max("end_date"),
+    )
+
+    earliest = min(
+        (d for d in (dates["min_start"], dates["min_end"]) if d),
+        default=None,
+    )
+    latest = max(
+        (d for d in (dates["max_start"], dates["max_end"]) if d),
+        default=None,
+    )
+
+    return earliest, latest
+
+
+def cover_units_help_text(on_or_before=None, on_or_after=None):
+    if on_or_before:
+        return gettext("Today to %(date)s (first payment unit start).") % {"date": date_format(on_or_before)}
+    if on_or_after:
+        return gettext("%(date)s or later (last payment unit end).") % {"date": date_format(on_or_after)}
+    return ""
+
+
+def format_date_range(start_date, end_date):
+    if end_date:
+        return gettext("Within the opportunity's dates: %(start)s – %(end)s.") % {
+            "start": date_format(start_date),
+            "end": date_format(end_date),
+        }
+    return gettext("From the opportunity's start date: %(start)s.") % {"start": date_format(start_date)}
 
 
 class SendMessageMobileUsersForm(forms.Form):
@@ -1950,3 +2286,55 @@ class DeliveryTypeForm(ManagedOptionForm):
 
     class Meta(ManagedOptionForm.Meta):
         model = DeliveryType
+
+
+class BilledEntityForm(forms.ModelForm):
+    slug_autofill = False
+
+    class Meta:
+        model = BilledEntity
+        fields = ("name", "address", "is_active")
+        widgets = {"address": forms.Textarea(attrs={"rows": 4})}
+        help_texts = {
+            "address": _('Printed line by line under the entity name in the invoice\'s "Bill to" section.'),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        has_invoices = self.instance.pk and self.instance.has_invoices()
+        if has_invoices:
+            self.fields["name"].disabled = True
+            self.fields["address"].disabled = True
+            self.fields["address"].help_text = _(
+                "Used by invoices, so the name and address can't change. To correct them, add a new entity and "
+                "deactivate this one."
+            )
+        if self.instance.is_default:
+            self.fields["is_active"].disabled = True
+            self.fields["is_active"].help_text = _(
+                "The default entity can't be deactivated. Make another entity the default first."
+            )
+        self.helper = FormHelper(self)
+        self.helper.form_tag = False
+        self.helper.disable_csrf = True
+        self.helper.layout = Layout(
+            Field("name"),
+            Field("address"),
+            Field("is_active", css_class=CHECKBOX_CLASS),
+        )
+
+    def clean(self):
+        # Django ignores a disabled field's posted value, so without this a rename on a page opened before the
+        # entity was used would be dropped while the save still reports success.
+        cleaned_data = super().clean()
+        for name in ("name", "address"):
+            if self.fields[name].disabled and self._posted_change(name):
+                self.add_error(name, _("Used by an invoice since you opened this page, so it can't change."))
+        return cleaned_data
+
+    def _posted_change(self, name):
+        # A browser leaves disabled fields out of the POST, so a posted value means the page was opened while the
+        # field was still editable. Textareas post \r\n line endings.
+        posted = self.data.get(self.add_prefix(name))
+        saved = getattr(self.instance, name) or ""
+        return posted is not None and posted.replace("\r\n", "\n").strip() != saved.strip()

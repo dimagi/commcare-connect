@@ -2,6 +2,7 @@ import datetime
 import logging
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
+from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Exists, F, Max, OuterRef, Q, Sum
@@ -45,6 +46,7 @@ def get_billable_completed_works_qs(opportunity, start_date, end_date):
             | Q(status_modified_date__date__gte=start_date, status_modified_date__date__lte=end_date)
         )
         .select_related("payment_unit__opportunity", "opportunity_access__user")
+        .prefetch_related("payment_unit__pay_rates")
         .order_by("id")
     )
 
@@ -118,13 +120,15 @@ def _build_billable_rows(works, currency_code, end_date):
 
         billed_count = work.saved_approved_count - work.invoiced_approved_count
         rate = exchange_rate.rate
+        # TODO(CCCT-3018): bill at the rate in effect when the work was approved, to match accrual
+        pay_rate = work.payment_unit.active_pay_rate()
         rows.append(
             WorkPayRow(
                 completed_work=work,
                 billed_count=billed_count,
                 month=month,
-                flw_pay=Money.from_local_amount(Decimal(billed_count * work.payment_unit.amount), rate),
-                org_pay=Money.from_local_amount(Decimal(billed_count * work.payment_unit.org_amount), rate),
+                flw_pay=Money.from_local_amount(Decimal(billed_count * pay_rate.flw_amount), rate),
+                org_pay=Money.from_local_amount(Decimal(billed_count * pay_rate.org_amount), rate),
                 exchange_rate=exchange_rate,
                 is_delta=work.has_first_billing,
             )
@@ -135,6 +139,7 @@ def _build_billable_rows(works, currency_code, end_date):
 @dataclass(frozen=True)
 class LineItem:
     month: datetime.date
+    payment_unit_id: UUID
     payment_unit_name: str
     number_approved: int
     late_delta_units: int
@@ -156,6 +161,7 @@ def group_line_items(rows):
         group = groups.setdefault(
             (row.month, payment_unit.id),
             {
+                "payment_unit_id": payment_unit.payment_unit_id,
                 "payment_unit_name": payment_unit.name,
                 "number_approved": 0,
                 "late_delta_units": 0,
@@ -193,6 +199,7 @@ def get_invoice_line_items(invoice):
     records = (
         invoice.work_items.values("completed_work__payment_unit", "month")
         .annotate(
+            payment_unit_uuid=F("completed_work__payment_unit__payment_unit_id"),
             payment_unit_name=F("completed_work__payment_unit__name"),
             number_approved=Sum("billed_count"),
             late_delta_units=Coalesce(Sum("billed_count", filter=Q(is_delta=True)), 0),
@@ -211,6 +218,7 @@ def get_invoice_line_items(invoice):
     return [
         LineItem(
             month=record["month"],
+            payment_unit_id=record["payment_unit_uuid"],
             payment_unit_name=record["payment_unit_name"],
             number_approved=record["number_approved"],
             late_delta_units=record["late_delta_units"],

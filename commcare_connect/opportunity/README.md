@@ -4,10 +4,11 @@ The opportunity app is the core domain of Connect. It manages paid programs wher
 
 ## Key Concepts
 
-- **Opportunity** — A paid program created by an organization. It has a learn app (training), a deliver app (fieldwork), a budget, and a time window.
+- **Opportunity** — A paid program created by an organization. It has a learn app (training), a deliver app (fieldwork), a budget, and a time window. Behind the `learn_less_opportunities` flag a Program Manager can leave out the learn app; a learn-less opportunity gets no learning credential, and its Learn app choice locks once a Connect Worker joins.
 - **OpportunityAccess** — Links a user to an opportunity. Tracks their journey: invited → accepted → learning → claimed → delivering → paid.
 - **OpportunityClaim** — Created when a user commits to delivering work. Allocates visit limits per payment unit.
-- **PaymentUnit** — Defines what a user gets paid for and how much. Can be hierarchical (parent/child).
+- **PaymentUnit** — Defines what a user gets paid for and how much. Can be hierarchical (parent/child). A unit's start date locks once it has payable visits; before that it can't move to a past date or be cleared. A unit's dates must fall within its opportunity's dates. An opportunity's start date can't move to a past date, and locks once it has passed, or on the day itself once a non-trial visit exists. Its end date can't move to a past date either.
+- **PaymentUnitRate** — Pay rate history of a payment unit, one row per pay rate. Rows are never deleted except with their opportunity. Every unit gets an Initial Pay Rate row when created.
 - **DeliverUnit** — A type of form submission within a delivery app (e.g., "household visit", "follow-up").
 - **Task** — A named task within a learn/deliver app, distinct from a LearnModule.
 - **TaskUnit** — A task module from the delivery app XML. A task unit links to a task.
@@ -16,6 +17,7 @@ The opportunity app is the core domain of Connect. It manages paid programs wher
 - **AssignedTask** — Tracks completion of individual tasks by a user (assigned → completed).
 - **Payment** — A confirmed payment to a user for approved work.
 - **PaymentInvoice** — An invoice for an opportunity. Tracks status through NM/PM review workflow and links to completed work and payments.
+- **BilledEntity** — An entity invoices are billed to (`PaymentInvoice.bill_to`, `PROTECT`). Exactly one active default always exists (seeded as Dimagi, Inc.), and new invoices without a choice get it. Once an invoice uses an entity, its name and address are frozen. Managed on Internal Features: used entities can only be deactivated, unused ones can be edited or deleted, and the default can't be deactivated or deleted. The default moves with the list's Make default button.
 
 ## User Journey
 
@@ -82,12 +84,12 @@ Organization
   │     └── DeliverUnit → PaymentUnit
   └── Opportunity (refs learn_app, deliver_app)
         ├── DeliverUnit (its own units of deliver_app)
-        ├── PaymentUnit (amount, limits)
+        ├── PaymentUnit (limits; pay from PaymentUnitRate)
         │     └── PaymentUnit (child, optional)
         ├── OpportunityVerificationFlags (1:1)
         ├── DeliverUnitFlagRules (per DeliverUnit)
         ├── FormJsonValidationRules (per DeliverUnit, M2M)
-        ├── PaymentInvoice
+        ├── PaymentInvoice (refs BilledEntity)
         │     └── Payment (1:1)
         └── OpportunityAccess (per user)
               ├── OpportunityClaim (1:1)

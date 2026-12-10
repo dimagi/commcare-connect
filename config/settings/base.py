@@ -152,6 +152,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # MIDDLEWARE
 # ------------------------------------------------------------------------------
 MIDDLEWARE = [
+    # First, so that a refusal from any middleware below it is logged too.
+    "commcare_connect.utils.middleware.SecurityLogMiddleware",
     "commcare_connect.utils.middleware.SecurityHeadersMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -366,7 +368,8 @@ REST_FRAMEWORK = {
     "LIST_SERIALIZER_ERRORS_AS_DICT": False,
     "DEFAULT_VERSION": "1.0",
     "ALLOWED_VERSIONS": ["1.0", "2.0"],
-    "EXCEPTION_HANDLER": "commcare_connect.utils.exceptions.drf_permission_denied_handler",
+    # DRF's handler, plus a security event for each refused request (utils.security_log).
+    "EXCEPTION_HANDLER": "commcare_connect.utils.exceptions.exception_handler",
 }
 
 CORS_URLS_REGEX = r"^/api/.*$"

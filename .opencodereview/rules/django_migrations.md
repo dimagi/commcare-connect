@@ -2,7 +2,7 @@
 
 #### Deploy Compatibility
 
-Each new container runs `migrate_multi` on start (`docker/start_migrate`) while the previous release is still serving requests, so every operation must be correct against both the old and the new code.
+Each deploy runs `migrate_multi` once, from the Kamal `pre-deploy` hook (`deploy/.kamal/hooks/pre-deploy`), before the new containers start. The previous release keeps serving requests against the migrated schema until they are up, so every operation must be correct against both the old and the new code.
 
 - A `NOT NULL` column added without a DB-level default. Django's `AddField` drops the default afterwards, and the running release's inserts omit the column. Add it `null=True` or keep a DB default
 - A column or table removed, or renamed, in the same deploy as the code that stopped using it. The old release still selects it; this needs two deploys

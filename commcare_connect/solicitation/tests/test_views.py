@@ -30,6 +30,7 @@ from commcare_connect.solicitation.tests.factories import (
 )
 from commcare_connect.solicitation.views import SolicitationListView
 from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory, UserFactory
+from commcare_connect.utils.test_utils import grant_all_org_access
 
 Status = SolicitationApplication.Status
 
@@ -57,18 +58,25 @@ def test_queryset_counts(rf, program_manager_org):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "status, items",
+    "status, items, page_steps",
     [
-        (Solicitation.Status.DRAFT, ["Manage Review Team", "Cancel"]),
-        (Solicitation.Status.ACTIVE, ["Manage Review Team", "Close", "Cancel"]),
-        (Solicitation.Status.CLOSED, ["Manage Review Team"]),
-        (Solicitation.Status.CANCELLED, []),
+        (Solicitation.Status.DRAFT, ["Manage Review Team", "Cancel"], ["reviewers"]),
+        (Solicitation.Status.SCHEDULED, ["Invite Organizations", "Manage Review Team"], ["invitations", "reviewers"]),
+        (
+            Solicitation.Status.ACTIVE,
+            ["Invite Organizations", "Manage Review Team", "Close", "Cancel"],
+            ["invitations", "reviewers"],
+        ),
+        (Solicitation.Status.CLOSED, ["Manage Review Team"], ["reviewers"]),
+        (Solicitation.Status.CANCELLED, [], []),
     ],
 )
-def test_row_menu(rf, program_manager_org, status, items):
+def test_row_menu(rf, program_manager_org, status, items, page_steps):
     request = rf.get("/")
     request.org = program_manager_org
-    solicitation = SolicitationFactory(organization=program_manager_org, status=status)
+    solicitation = SolicitationFactory(
+        organization=program_manager_org, status=status, scheduled=status == Solicitation.Status.SCHEDULED
+    )
     table = SolicitationTable([solicitation])
     table.request = request
 
@@ -77,10 +85,8 @@ def test_row_menu(rf, program_manager_org, status, items):
     )
 
     assert [title for _url, _boost, title in links] == items
-    # Only the reviewers page navigates; close and cancel load their form into the list page's modal.
-    assert [(url, boost) for url, boost, title in links if boost] == (
-        [(step_url("reviewers", solicitation), 'hx-boost="false"')] if items else []
-    )
+    # Invitations and reviewers are pages that navigate; close and cancel load their form into the list page's modal.
+    assert [url for url, boost, _title in links if boost] == [step_url(step, solicitation) for step in page_steps]
 
 
 @pytest.mark.django_db
@@ -139,6 +145,27 @@ def test_llo_directory_staff_manage_program_manager_orgs_solicitations(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("program_manager", [True, False])
+def test_llo_directory_staff_shortlist_program_manager_orgs_applications(
+    client, user_with_directory_access, program_manager
+):
+    application = SolicitationApplicationFactory(
+        solicitation__organization__program_manager=program_manager,
+        status=SolicitationApplication.Status.UNDER_REVIEW,
+    )
+    client.force_login(user_with_directory_access)
+    url = reverse("received_applications:shortlist", args=[application.solicitation.organization.slug])
+
+    with override_switch(SOLICITATIONS, active=True):
+        response = client.post(url, {"ids": [application.pk]})
+
+    application.refresh_from_db()
+    assert application.shortlisted == program_manager
+    if not program_manager:
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.django_db
 class TestSolicitationNavItem:
     @pytest.mark.parametrize(
         "switch_active, program_manager, role, shown",
@@ -158,6 +185,31 @@ class TestSolicitationNavItem:
             response = client.get(reverse("opportunity:list", args=(org.slug,)))
 
         assert (reverse("solicitation:list", args=(org.slug,)) in response.content.decode()) is shown
+
+    @pytest.mark.parametrize("program_manager", [True, False])
+    def test_staff_see_it_only_in_program_manager_orgs(self, client, program_manager):
+        # Only program manager orgs post solicitations, so staff who can open any org don't get it in the others.
+        org = OrganizationFactory(program_manager=program_manager)
+        client.force_login(grant_all_org_access(UserFactory()))
+
+        with override_switch(SOLICITATIONS, active=True):
+            content = client.get(reverse("opportunity:list", args=(org.slug,))).content.decode()
+
+        assert (reverse("solicitation:list", args=(org.slug,)) in content) is program_manager
+        assert (reverse("received_applications:list", args=(org.slug,)) in content) is program_manager
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url_name", ["solicitation:list", "solicitation:create", "received_applications:list"])
+@pytest.mark.parametrize("program_manager, status", [(True, HTTPStatus.OK), (False, HTTPStatus.NOT_FOUND)])
+def test_staff_manage_solicitations_only_in_program_manager_orgs(client, url_name, program_manager, status):
+    org = OrganizationFactory(program_manager=program_manager)
+    client.force_login(grant_all_org_access(UserFactory()))
+
+    with override_switch(SOLICITATIONS, active=True):
+        response = client.get(reverse(url_name, args=(org.slug,)))
+
+    assert response.status_code == status
 
 
 STEPS = ("details", "criteria", "questions", "publish")
@@ -748,6 +800,13 @@ class TestSolicitationReviewers:
         subjects = [call.kwargs["subject"] for call in mock_send_mail.delay.call_args_list]
         assert subjects == ([subject] if subject else [])
         assert sent_to(mock_send_mail) == ([[email]] if subject else [])
+        if subject:
+            reviews_url = build_absolute_uri(
+                None, reverse("solicitation_reviews:list", args=[assignment.solicitation.organization.slug])
+            )
+            sent = mock_send_mail.delay.call_args.kwargs
+            assert reviews_url in sent["message"]
+            assert reviews_url in sent["html_message"]
 
 
 @pytest.mark.django_db

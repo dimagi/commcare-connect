@@ -5,11 +5,65 @@
   {% translate "Applications" %}
 {% endblock title %}
 {% block content %}
-  <div id="application-list" class="flex flex-col gap-2 w-full">
+  <div id="application-list"
+       class="flex flex-col gap-2 w-full"
+       hx-swap="outerHTML"
+       x-data="selectableTable({ selector: 'input[name=ids]' })">
     <div class="flex flex-wrap items-center justify-between gap-3 w-full px-4 py-2 bg-slate-50 rounded-lg shadow-sm min-h-14">
       <h1 class="text-sm text-brand-deep-purple">{% translate "Applications" %}</h1>
-      {% include "solicitation/partials/table_filter.html" with target="#application-list" %}
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2"
+             hx-include="#application-list input[name=ids]"
+             hx-target="#application-list"
+             hx-select="#application-list"
+             hx-select-oob="#messages"
+             hx-swap="outerHTML"
+             @click="const button = $event.target.closest('button'); if (button) $store.confirmModal.show({ title: button.dataset.title, message: button.dataset.message.replace('__count__', selected.length), confirmBtnText: button.dataset.confirm, confirmBtnRed: 'danger' in button.dataset, onConfirm: () => htmx.trigger(button, 'confirmed') })">
+          <button type="button"
+                  class="button button-sm outline-style"
+                  hx-post="{% url 'received_applications:shortlist' request.org.slug %}"
+                  hx-trigger="confirmed"
+                  data-title="{% translate "Shortlist applications" %}"
+                  data-message="{% translate "Shortlist __count__ application(s)? Each newly shortlisted applicant is emailed to say so." %}"
+                  data-confirm="{% translate "Shortlist" %}"
+                  :disabled="selected.length === 0">
+            <i class="fa-solid fa-star text-brand-deep-purple"></i>
+            {% translate "Shortlist" %}
+          </button>
+          <button type="button"
+                  class="button button-sm outline-style"
+                  hx-post="{% url 'received_applications:unshortlist' request.org.slug %}"
+                  hx-trigger="confirmed"
+                  data-title="{% translate "Remove from shortlist" %}"
+                  data-message="{% translate "Take __count__ application(s) off the shortlist? Each applicant taken off is emailed to say so." %}"
+                  data-confirm="{% translate "Unshortlist" %}"
+                  :disabled="selected.length === 0">
+            <i class="fa-regular fa-star text-brand-deep-purple"></i>
+            {% translate "Unshortlist" %}
+          </button>
+          <button type="button"
+                  class="button button-sm negative-outline"
+                  hx-post="{% url 'received_applications:reject' request.org.slug %}"
+                  hx-trigger="confirmed"
+                  data-title="{% translate "Reject applications" %}"
+                  data-message="{% translate "Reject __count__ application(s)? Each applicant is emailed, and their reviews close." %}"
+                  data-confirm="{% translate "Reject" %}"
+                  data-danger
+                  :disabled="selected.length === 0">
+            <i class="fa-solid fa-ban"></i>
+            {% translate "Reject" %}
+          </button>
+        </div>
+        {% if filters_applied %}
+          <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
+        {% endif %}
+        {% include "components/filter_modal.html" with form_id="applicationFilterForm" hx_target="#application-list" %}
+      </div>
     </div>
     <div class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
   </div>
+  {% include "components/confirm_modal.html" %}
 {% endblock content %}
+{% block inline_javascript %}
+  {% include "components/tables/selectable_table.html" %}
+{% endblock inline_javascript %}

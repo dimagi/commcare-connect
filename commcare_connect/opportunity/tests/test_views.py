@@ -41,6 +41,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
     OpportunityAccess,
     OpportunityActiveEvent,
+    OpportunityClaim,
     OpportunityClaimLimit,
     Payment,
     PaymentInvoice,
@@ -282,6 +283,32 @@ def test_add_budget_existing_users_per_visit_cost_includes_org_amount(
 
 
 @pytest.mark.django_db
+def test_add_budget_costs_read_the_pay_rate_history(opportunity: Opportunity):
+    opportunity.total_budget = 1000
+    opportunity.save(update_fields=["total_budget"])
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=3, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=2)
+    claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
+    OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=unit, max_visits=5)
+    OpportunityClaimFactory(opportunity_access__opportunity=opportunity)  # no claim limits, so not listed
+    claims = OpportunityClaim.objects.filter(opportunity_access__opportunity=opportunity)
+
+    assert opportunity.per_visit_cost_by_claim(claims) == {claim.id: 9}
+
+    form = AddBudgetExistingUsersForm(
+        opportunity_claims=claims,
+        opportunity=opportunity,
+        data={
+            "selected_users": [claim.id],
+            "number_of_visits": 2,
+            "adjustment_type": AddBudgetExistingUsersForm.AdjustmentType.INCREASE_VISITS,
+        },
+    )
+    assert form.is_valid(), form.errors
+    assert form.budget_change == 18
+
+
+@pytest.mark.django_db
 def test_decrease_budget_existing_users(
     organization: Organization, org_user_member: User, opportunity: Opportunity, mobile_user: User, client: Client
 ):
@@ -440,6 +467,54 @@ def test_decrease_budget_validation_error_completed_visits(
     error_message = form.errors["number_of_visits"][0]
     assert "Cannot decrease the number of visits" in error_message
     assert "The visit count cannot be reduced below the number of already completed visits" in error_message
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "required_visits, optional_visits, max_decrease",
+    [
+        pytest.param([4], [8], 6, id="optional_visits_ignored"),
+        pytest.param([6, 4], [], 4, id="busiest_required_unit_counts"),
+        pytest.param([], [8], 10, id="no_required_visits"),
+    ],
+)
+def test_decrease_budget_counts_visits_like_the_receiver(
+    program_manager_org, organization, mobile_user, required_visits, optional_visits, max_decrease
+):
+    opportunity, claim, claim_limit = _create_opportunity_with_claim(
+        program_manager_org=program_manager_org,
+        organization=organization,
+        mobile_user=mobile_user,
+        total_budget=100,
+        payment_per_visit=5,
+        org_pay_per_visit=1,
+        max_visits_per_user=10,
+    )
+    visits_by_unit = [(False, visits) for visits in required_visits] + [(True, visits) for visits in optional_visits]
+    for optional, visits in visits_by_unit:
+        deliver_unit = DeliverUnitFactory(payment_unit=claim_limit.payment_unit, optional=optional)
+        UserVisitFactory.create_batch(
+            visits,
+            opportunity=opportunity,
+            opportunity_access=claim.opportunity_access,
+            deliver_unit=deliver_unit,
+            status=VisitValidationStatus.approved,
+        )
+
+    def decrease_form(number_of_visits):
+        return AddBudgetExistingUsersForm(
+            data={
+                "selected_users": [claim.id],
+                "number_of_visits": number_of_visits,
+                "adjustment_type": AddBudgetExistingUsersForm.AdjustmentType.DECREASE_VISITS,
+            },
+            opportunity_claims=[claim],
+            opportunity=opportunity,
+        )
+
+    form = decrease_form(max_decrease)
+    assert form.is_valid(), form.errors
+    assert "number_of_visits" in decrease_form(max_decrease + 1).errors
 
 
 @pytest.mark.django_db
@@ -605,6 +680,23 @@ def test_reject_visit(client: Client, opportunity):
     accept_visit.refresh_from_db()
     assert accept_visit.status == VisitValidationStatus.approved
     assert accept_visit.reason is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("post_data", [{}, {"reason": ""}, {"reason": "   "}])
+def test_reject_visit_requires_reason(client: Client, opportunity, post_data):
+    visit = UserVisitFactory.create(opportunity=opportunity, status=VisitValidationStatus.pending)
+    user = MembershipFactory.create(organization=opportunity.organization).user
+    client.force_login(user)
+    reject_url = reverse("opportunity:reject_visits", args=(opportunity.organization.slug, opportunity.id))
+
+    response = client.post(reject_url, {**post_data, "visit_ids[]": [visit.id]})
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.headers["HX-Trigger"] == "form_error"
+    visit.refresh_from_db()
+    assert visit.status == VisitValidationStatus.pending
+    assert visit.reason is None
 
 
 @pytest.mark.django_db
@@ -1818,10 +1910,10 @@ class TestInvoiceReviewView(BaseTestInvoiceView):
             form = response.context["form"]
             assert form.read_only is True
             for field_name, field in form.fields.items():
-                if field_name == "description":
-                    assert field.widget.attrs.get("readonly") is None, f"Field {field_name} should be editable"
+                if field_name in ("description", "usd_currency"):
+                    assert not field.disabled, f"Field {field_name} should not be disabled"
                 else:
-                    assert field.widget.attrs.get("readonly") == "readonly", f"Field {field_name} should be readonly"
+                    assert field.disabled, f"Field {field_name} should be disabled"
 
         response = client.get(url)
         assert_readonly_form(response)
@@ -2277,6 +2369,13 @@ class TestInvoiceCreateView:
         response = client.post(self._url(pm_organization, opportunity), data={})
         assert response.status_code == HTTPStatus.NOT_FOUND
         assert not opportunity.paymentinvoice_set.exists()
+
+    @pytest.mark.parametrize("invoice_type", ["service_delivery", "custom"])
+    def test_create_invoice_page_has_bill_to(self, client, nm_user_admin, nm_organization, opportunity, invoice_type):
+        client.force_login(nm_user_admin)
+        response = client.get(self._url(nm_organization, opportunity), {"invoice_type": invoice_type})
+        assert response.status_code == HTTPStatus.OK
+        assert 'name="bill_to"' in response.content.decode()
 
 
 @pytest.mark.django_db

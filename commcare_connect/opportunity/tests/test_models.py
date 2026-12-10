@@ -4,15 +4,19 @@ from unittest import mock
 
 import pghistory
 import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from django.db.models import ProtectedError, Sum
 from django.db.utils import IntegrityError
 from django.utils.timezone import now
 
 from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError
 from commcare_connect.opportunity.models import (
+    SYSTEM_USER,
     AssignedTask,
     AssignedTaskStatus,
     AudioAttachment,
+    BilledEntity,
     HQApiKey,
     InvoiceStatus,
     Opportunity,
@@ -28,6 +32,7 @@ from commcare_connect.opportunity.models import (
 from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
+    BilledEntityFactory,
     CompletedModuleFactory,
     CompletedWorkFactory,
     DeliverUnitFactory,
@@ -39,6 +44,7 @@ from commcare_connect.opportunity.tests.factories import (
     OpportunityFactory,
     PaymentInvoiceFactory,
     PaymentUnitFactory,
+    PaymentUnitRateFactory,
     TaskTypeFactory,
     UserVisitFactory,
 )
@@ -85,6 +91,7 @@ class TestPaymentInvoice:
                     amount=10,
                     date=datetime.date.today(),
                     invoice_number=generate_invoice_number(),
+                    bill_to=BilledEntity.get_default(),  # bulk_create skips save(), which fills the default
                 )
             )
 
@@ -215,6 +222,66 @@ class TestPaymentInvoice:
 
         assert invoice.pm_certification["name"] == expected_name
 
+    def test_new_invoice_gets_default_bill_to(self, default_entity):
+        assert PaymentInvoiceFactory().bill_to == default_entity
+
+    def test_later_save_keeps_bill_to(self, default_entity):
+        invoice = PaymentInvoiceFactory()
+        BilledEntity.objects.update(is_default=False)
+        BilledEntityFactory(is_default=True)
+        invoice.save()  # e.g. a status change must not move the invoice to the new default
+        invoice.refresh_from_db()
+        assert invoice.bill_to == default_entity
+
+    def test_used_bill_to_cannot_be_deleted(self):
+        # The database backstop for any delete path.
+        entity = BilledEntityFactory()
+        PaymentInvoiceFactory(bill_to=entity)
+        with pytest.raises(ProtectedError):
+            entity.delete()
+
+
+@pytest.fixture
+def default_entity(db):
+    # Seeded by migration 0160 and restored by the ensure_default_billed_entity autouse fixture.
+    return BilledEntity.objects.get(is_default=True)
+
+
+@pytest.mark.django_db
+class TestBilledEntity:
+    @pytest.mark.parametrize(
+        "target, changes, constraint",
+        [
+            ("other", {"is_default": True}, "unique_default_billed_entity"),
+            ("default", {"is_active": False}, "default_billed_entity_is_active"),
+        ],
+    )
+    def test_constraints(self, default_entity, target, changes, constraint):
+        entity = default_entity if target == "default" else BilledEntityFactory()
+        with pytest.raises(IntegrityError, match=constraint), transaction.atomic():
+            BilledEntity.objects.filter(pk=entity.pk).update(**changes)
+
+    def test_get_default_without_default_fails_clearly(self, default_entity):
+        BilledEntity.objects.update(is_default=False)
+        with pytest.raises(ImproperlyConfigured, match="No default billed entity"):
+            BilledEntity.get_default()
+
+    @pytest.mark.parametrize("which, expected", [("unused", False), ("used", True), ("default", True)])
+    def test_is_in_use(self, default_entity, which, expected):
+        entity = default_entity if which == "default" else BilledEntityFactory()
+        if which == "used":
+            PaymentInvoiceFactory(bill_to=entity)
+        assert entity.is_in_use() is expected
+
+    def test_make_default_moves_the_flag(self, default_entity):
+        entity = BilledEntityFactory()
+        entity.make_default(modified_by="admin@example.com")
+        assert entity.modified_by == "admin@example.com"  # the instance matches what was written
+        default_entity.refresh_from_db()
+        entity.refresh_from_db()
+        assert entity.is_default and not default_entity.is_default
+        assert entity.modified_by == default_entity.modified_by == "admin@example.com"
+
 
 @pytest.mark.django_db
 def test_learn_progress(opportunity: Opportunity):
@@ -256,7 +323,7 @@ def test_opportunity_stats(opportunity: Opportunity, user: User):
     assert opportunity.allotted_visits == sum([pu.max_total for pu in payment_units]) * opportunity.budgeted_workers
     assert opportunity.max_visits_per_user == sum([pu.max_total for pu in payment_units])
     assert opportunity.daily_max_visits_per_user == sum([pu.max_daily for pu in payment_units])
-    assert opportunity.budget_per_visit == sum([pu.amount for pu in payment_units])
+    assert opportunity.flw_budget_per_visit == sum([pu.amount for pu in payment_units])
 
     access = OpportunityAccessFactory(user=user, opportunity=opportunity)
     claim = OpportunityClaimFactory(opportunity_access=access)
@@ -454,11 +521,32 @@ def test_units_that_cost_nothing_put_no_limit_on_claims(
 
 
 @pytest.mark.django_db
+def test_budget_reads_the_pay_rate_history(opportunity: Opportunity):
+    opportunity.total_budget = 100
+    opportunity.save(update_fields=["total_budget"])
+    unit = _budget_unit(opportunity, amount=10, org_amount=0, max_total=10)
+    # The fields say 10 a delivery; the Active Pay Rate says 15 + 5 = 20
+    unit.pay_rates.update(flw_amount=15, org_amount=5)
+
+    claim = _claim(opportunity)
+    opportunity = Opportunity.objects.get(pk=opportunity.pk)
+
+    # 100 // 20 = 5 visits, where the fields would have funded all 10
+    assert claim.opportunityclaimlimit_set.get().max_visits == 5
+    assert (opportunity.claimed_budget, opportunity.remaining_budget) == (100, 0)
+    # A full limit costs 10 × 20; the budget of 100 only funded 5 of them
+    assert opportunity.budget_per_user() == 200
+    assert opportunity.budget_per_user(include_org_pay=False) == 150
+    assert opportunity.flw_budget_per_visit == 15
+    assert opportunity.max_workers == 1
+
+
+@pytest.mark.django_db
 def test_budget_capacity_reads_units_and_claims_once(opportunity: Opportunity, django_assert_num_queries):
     _claimed_two_unit_opportunity(opportunity, claims=3)
 
-    # Payment units, claim limits by unit, claim count: shared by both figures
-    with django_assert_num_queries(3):
+    # Payment units, their pay rates, claim limits by unit, claim count: shared by both figures
+    with django_assert_num_queries(4):
         workers, visits = opportunity.max_workers, opportunity.allotted_visits
 
     assert (workers, visits) == (3 + 7, 30 + 70 + 30 + 70)
@@ -1161,3 +1249,92 @@ def test_resolve_time_estimate(hours, minutes, expected):
 def test_resolve_time_estimate_warns_on_mismatch(caplog, hours, warns):
     resolve_time_estimate(hours, "150", "module_1")
     assert ("module_1" in caplog.text) == warns
+
+
+@pytest.mark.parametrize(
+    "status, link, has_payable_visits",
+    [
+        (None, "unit", False),
+        (VisitValidationStatus.trial, "unit", False),
+        (VisitValidationStatus.over_limit, "unit", True),
+        (VisitValidationStatus.approved, "unit", True),
+        # A deliver unit can move to a new opportunity's unit, keeping its visits from the old opportunity
+        (VisitValidationStatus.approved, "other_opportunity", False),
+        # The deliver unit was removed from the unit after the visit was paid through it
+        (VisitValidationStatus.approved, "removed", True),
+    ],
+)
+def test_payment_unit_has_payable_visits(status, link, has_payable_visits):
+    unit = PaymentUnitFactory()
+    if status:
+        removed = link == "removed"
+        UserVisitFactory(
+            opportunity=OpportunityFactory() if link == "other_opportunity" else unit.opportunity,
+            deliver_unit=DeliverUnitFactory(payment_unit=None if removed else unit),
+            status=status,
+            completed_work=CompletedWorkFactory(payment_unit=unit) if removed else None,
+        )
+    assert unit.has_payable_visits() is has_payable_visits
+
+
+@pytest.mark.django_db
+class TestPaymentUnitRateLookups:
+    @pytest.fixture
+    def unit(self):
+        return PaymentUnitFactory()
+
+    def test_pay_rate_on_skips_cancelled_and_later_rows(self, unit):
+        jan = PaymentUnitRateFactory(payment_unit=unit, flw_amount=4, effective_from=date(2026, 1, 1))
+        PaymentUnitRateFactory(payment_unit=unit, flw_amount=5, effective_from=date(2026, 2, 1), cancelled_on=now())
+        mar = PaymentUnitRateFactory(payment_unit=unit, flw_amount=6, effective_from=date(2026, 3, 1))
+        assert unit.pay_rate_on(date(2026, 2, 15)) == jan
+        assert unit.pay_rate_on(date(2026, 3, 1)) == mar
+        assert unit.pay_rate_on(date(2025, 12, 31)) is None
+
+    def test_one_live_rate_per_date(self, unit):
+        PaymentUnitRateFactory(payment_unit=unit, flw_amount=4, effective_from=date(2026, 3, 1), cancelled_on=now())
+        PaymentUnitRateFactory(payment_unit=unit, flw_amount=5, effective_from=date(2026, 3, 1))
+        with pytest.raises(IntegrityError), transaction.atomic():
+            PaymentUnitRateFactory(payment_unit=unit, flw_amount=6, effective_from=date(2026, 3, 1))
+
+
+@pytest.mark.django_db
+def test_current_pay_falls_back_to_the_unit_fields_without_an_active_pay_rate(caplog):
+    unit = PaymentUnitFactory(amount=4, org_amount=1)
+    unit.pay_rates.all().delete()
+
+    assert (unit.current_flw_amount, unit.current_org_amount) == (4, 1)
+    assert f"Payment unit {unit.pk} has no Active Pay Rate" in caplog.text
+
+
+@pytest.mark.django_db
+class TestInitialPayRate:
+    @pytest.mark.parametrize("unit_start", [None, -5, +5])
+    def test_created_with_payment_unit_dated_today(self, unit_start):
+        today = now().date()
+        unit = PaymentUnitFactory(
+            amount=4,
+            org_amount=1,
+            start_date=None if unit_start is None else today + timedelta(days=unit_start),
+        )
+        rate = unit.pay_rates.get()
+        assert (rate.flw_amount, rate.org_amount) == (4, 1)
+        # The unit's dates don't decide the pay rate; trial visits before its start are never paid
+        assert rate.effective_from == today
+        assert unit.current_pay_rate == rate
+        assert rate.workers_notified_on is None
+        assert rate.created_by == SYSTEM_USER
+
+    def test_editing_pay_updates_the_active_pay_rate(self):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        unit.amount = 8
+        unit.save()
+        rate = unit.pay_rates.get()
+        assert (rate.flw_amount, rate.org_amount) == (8, 1)
+        assert unit.current_pay_rate == rate
+
+    def test_resaving_does_not_add_a_row(self):
+        unit = PaymentUnitFactory(amount=4)
+        unit.name = "Renamed"
+        unit.save()
+        assert unit.pay_rates.count() == 1

@@ -11,7 +11,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
@@ -52,6 +59,8 @@ from commcare_connect.solicitation.filters import SolicitationDirectoryFilterSet
 from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
 from commcare_connect.users.models import User
 from commcare_connect.utils.celery import download_export_file, render_export_status
+from commcare_connect.utils.middleware import is_safe_redirect_url
+from commcare_connect.utils.security_log import log_denied_as_not_found
 from commcare_connect.utils.tables import get_validated_page_size
 
 MANAGING_API_KEYS_URL = (
@@ -69,6 +78,11 @@ def organization_create(request):
         if form.cleaned_data.get("skip_membership"):
             return redirect("organization:home", org.slug)
         org.members.add(request.user, through_defaults={"role": UserOrganizationMembership.Role.ADMIN})
+        # Set when another flow sent the user here to create an organization, such as applying to a solicitation.
+        next_url = request.GET.get("next", "")
+        # A path only: redirect() would try a bare word as a URL pattern name.
+        if next_url.startswith("/") and is_safe_redirect_url(request=request, url=next_url):
+            return HttpResponseRedirect(next_url)
         return redirect("opportunity:list", org.slug)
 
     return render(request, "organization/organization_create.html", context={"form": form})
@@ -572,4 +586,5 @@ class ContactExportDownloadView(LLODirectoryAccessMixin, View):
 def _check_export_requester(request, task_args):
     """Raises 404 unless the export task's arguments name the requesting user."""
     if len(task_args) < 2 or task_args[1] != request.user.pk:
+        log_denied_as_not_found()
         raise Http404()

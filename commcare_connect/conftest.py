@@ -6,6 +6,7 @@ from django.apps import apps as django_apps
 from django.contrib.auth.models import AnonymousUser, Permission
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
@@ -31,6 +32,7 @@ from commcare_connect.users.tests.factories import (
     ProgramManagerOrgWithUsersFactory,
     UserFactory,
 )
+from commcare_connect.utils.permission_const import ORG_MANAGEMENT_SETTINGS_ACCESS
 
 
 @pytest.fixture(autouse=True)
@@ -118,7 +120,7 @@ def mobile_user_with_connect_link(db, opportunity, paymentunit_options) -> User:
     payment_units = PaymentUnitFactory.create_batch(
         2, opportunity=opportunity, parent_payment_unit=None, **(paymentunit_options)
     )
-    budget_per_user = sum(p.max_total * (p.amount + p.org_amount) for p in payment_units)
+    budget_per_user = sum(p.max_total * p.budget_cost_per_delivery for p in payment_units)
     opportunity.total_budget = budget_per_user
     opportunity.save(update_fields=["total_budget"])
     OpportunityClaimLimit.create_claim_limits(opportunity, claim)
@@ -226,6 +228,20 @@ def ensure_currency_country_data(db):
     migration_module.load_currency_and_country_data(django_apps, schema_editor=None)
 
 
+@pytest.fixture(autouse=True)
+def ensure_default_billed_entity(db):
+    # transaction=True tests flush the row migration 0160 seeds, and invoices can't be created without a default.
+    # Same text as the seed, so the PDF still matches the old hardcoded address after a flush.
+    BilledEntity = django_apps.get_model("opportunity", "BilledEntity")
+    BilledEntity.objects.get_or_create(
+        is_default=True,
+        defaults={
+            "name": "Dimagi, Inc.",
+            "address": "245 Main Street, 2nd Floor\nCambridge, MA 02142, USA\n+1 617.649.2214",
+        },
+    )
+
+
 @pytest.fixture
 def anonymous_request(rf):
     """Builds a RequestFactory request with the user, session and messages that templates and allauth expect."""
@@ -241,8 +257,24 @@ def anonymous_request(rf):
 
 
 @pytest.fixture
+def settings_admin(user):
+    app_label, codename = ORG_MANAGEMENT_SETTINGS_ACCESS.split(".")
+    user.user_permissions.add(
+        user.user_permissions.model.objects.get(content_type__app_label=app_label, codename=codename)
+    )
+    return user
+
+
+@pytest.fixture
 def hq_grants_app_access(monkeypatch):
     """HQ lets every key fetch every app and create mobile workers everywhere, for tests of the opportunity forms
     and the managed opportunity API that aren't about the key check."""
     for module in ("commcare_connect.opportunity.forms", "commcare_connect.program.api.serializers"):
         monkeypatch.setattr(f"{module}.check_api_key_access", lambda api_key, paths: [None for _path in paths])
+
+
+@pytest.fixture
+def clear_flag_cache():
+    # Waffle caches flags in Redis and invalidates on commit, which never happens in a test, so a flag from an
+    # earlier test can be served from the cache.
+    cache.clear()

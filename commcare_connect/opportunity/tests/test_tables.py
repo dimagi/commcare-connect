@@ -34,6 +34,7 @@ from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     OpportunityAccessFactory,
     PaymentInvoiceFactory,
+    PaymentUnitFactory,
     TaskTypeFactory,
     UserInviteFactory,
 )
@@ -66,9 +67,20 @@ def test_payment_unit_table_shows_pay_columns_to_everyone(is_program_manager):
     assert "org_amount" in visible
 
 
+@pytest.mark.django_db
+def test_payment_unit_table_shows_the_active_pay_rate():
+    unit = PaymentUnitFactory(amount=4, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=3)
+
+    (row,) = PaymentUnitTable([unit], org_slug="org").rows
+
+    assert (row.get_cell_value("amount"), row.get_cell_value("org_amount")) == (7, 3)
+
+
 def test_invoice_line_items_table_reads_money_off_line_items():
     line_item = LineItem(
         month=datetime.date(2026, 1, 1),
+        payment_unit_id=uuid4(),
         payment_unit_name="Household visit",
         number_approved=2,
         late_delta_units=0,

@@ -1,10 +1,12 @@
 from datetime import UTC, date, timedelta
 
+from django.utils.timezone import now
 from factory import DictFactory, Faker, LazyAttribute, LazyFunction, SelfAttribute, SubFactory
 from factory.django import DjangoModelFactory
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
 from commcare_connect.opportunity.models import (
+    SYSTEM_USER,
     AssignedTaskStatus,
     Country,
     Currency,
@@ -117,6 +119,19 @@ class PaymentUnitFactory(DjangoModelFactory):
 
     class Meta:
         model = "opportunity.PaymentUnit"
+
+
+class PaymentUnitRateFactory(DjangoModelFactory):
+    payment_unit = SubFactory(PaymentUnitFactory)
+    flw_amount = Faker("pyint", min_value=1, max_value=10)
+    org_amount = 0
+    # The day after the unit's Initial Pay Rate, so the default row doesn't clash with it
+    effective_from = LazyFunction(lambda: now().date() + timedelta(days=1))
+    created_by = SYSTEM_USER
+    modified_by = SYSTEM_USER
+
+    class Meta:
+        model = "opportunity.PaymentUnitRate"
 
 
 def _deliver_unit_opportunity(unit):
@@ -275,6 +290,16 @@ class PaymentInvoiceFactory(DjangoModelFactory):
 
     class Meta:
         model = "opportunity.PaymentInvoice"
+
+
+class BilledEntityFactory(DjangoModelFactory):
+    name = Faker("company")
+    address = Faker("address")
+    is_active = True
+    is_default = False
+
+    class Meta:
+        model = "opportunity.BilledEntity"
 
 
 class InvoiceFinanceRequestFactory(DjangoModelFactory):

@@ -21,6 +21,7 @@ from commcare_connect.opportunity.models import (
     OpportunityClaimLimit,
     Payment,
     PaymentUnit,
+    PaymentUnitRate,
     VisitReviewStatus,
     VisitValidationStatus,
 )
@@ -281,6 +282,22 @@ def test_opportunity_list_endpoint(
 
 
 @pytest.mark.django_db
+def test_opportunity_list_endpoint_serves_the_active_pay_rate(
+    mobile_user_with_connect_link: User, api_client: APIClient, opportunity: Opportunity
+):
+    units = list(opportunity.paymentunit_set.order_by("pk"))
+    for unit in units:
+        unit.pay_rates.update(flw_amount=unit.amount + 7)
+    api_client.force_authenticate(mobile_user_with_connect_link)
+
+    (data,) = api_client.get("/api/opportunity/").data
+
+    assert [unit["amount"] for unit in data["payment_units"]] == [unit.amount + 7 for unit in units]
+    assert data["budget_per_visit"] == sum(unit.amount + 7 for unit in units)
+    assert data["budget_per_user"] == sum(unit.max_total * (unit.amount + 7) for unit in units)
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "headers, expected_max_daily, expected_daily_max_visits_per_user",
     [
@@ -328,6 +345,7 @@ def test_opportunity_list_endpoint_v2_daily_max(
 ):
     units = opportunity.paymentunit_set.order_by("pk")
     if not max_dailies:
+        PaymentUnitRate.objects.filter(payment_unit__in=units).delete()
         units.delete()
     for unit, max_daily in zip(units, max_dailies):
         PaymentUnit.objects.filter(pk=unit.pk).update(max_daily=max_daily)
@@ -345,6 +363,15 @@ def test_payment_unit_serializer_keeps_null_daily_limit(opportunity):
     unit = PaymentUnitFactory(opportunity=opportunity, max_daily=None, max_total=1)
 
     assert PaymentUnitSerializer(unit).data["max_daily"] is None
+
+
+@pytest.mark.django_db
+def test_commcare_app_serializer_install_url_fetches_latest_version(opportunity):
+    app = opportunity.learn_app
+
+    assert CommCareAppSerializer(app).data["install_url"] == (
+        f"{app.hq_server.url}/a/{app.cc_domain}/apps/download/{app.cc_app_id}/media_profile.ccpr?latest=true"
+    )
 
 
 @pytest.mark.django_db

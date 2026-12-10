@@ -1040,10 +1040,12 @@
   display: none; /* https://github.com/django-crispy-forms/crispy-tailwind/issues/124 */
 }
 
+/* Readonly fields look disabled too, but unlike disabled fields they are still submitted. */
 select:disabled,
-.textinput:disabled,
-.numberinput:disabled,
-.textarea:disabled {
+.textinput:is(:disabled, [readonly]),
+.numberinput:is(:disabled, [readonly]),
+.dateinput:is(:disabled, [readonly]),
+.textarea:is(:disabled, [readonly]) {
   @apply pointer-events-none opacity-50;
   @apply bg-gray-200;
 }

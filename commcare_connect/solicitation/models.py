@@ -3,7 +3,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Avg, Count, Exists, F, OuterRef, Q, Subquery
+from django.db.models import Avg, Case, Count, Exists, F, OuterRef, Q, Subquery, When
 from django.db.models.functions import Coalesce
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
@@ -26,9 +26,24 @@ class SolicitationQuerySet(models.QuerySet):
         """Public solicitations, and private ones that ``user``'s organization posted or was invited to."""
         if not user.is_authenticated:
             return self.filter(public=True)
-        invited = SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user)
         posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
-        return self.filter(Q(public=True) | Q(Exists(invited)) | Q(Exists(posted)))
+        return self.filter(Q(public=True) | Q(self._invited(user)) | Q(Exists(posted)))
+
+    def invited_to(self, user):
+        if not user.is_authenticated:
+            return self.none()
+        return self.filter(self._invited(user), status=Solicitation.Status.ACTIVE)
+
+    @staticmethod
+    def _invited(user):
+        return Exists(SolicitationInvitation.objects.filter(solicitation=OuterRef("pk"), organization__members=user))
+
+    def reviewed_by(self, user):
+        return (
+            self.filter(reviewer_assignments__user=user)
+            .exclude(status=Solicitation.Status.CANCELLED)
+            .annotate(review_role=F("reviewer_assignments__role"))
+        )
 
 
 # An open solicitation with fewer days than this left before its deadline is closing soon.
@@ -199,9 +214,14 @@ class SolicitationInvitation(BaseModel):
 
 
 class SolicitationApplicationQuerySet(models.QuerySet):
-    def newest_first(self):
-        """Most recently submitted first; pk breaks ties so rows don't move between pages."""
-        return self.order_by(F("submitted_date").desc(nulls_last=True), "pk")
+    def under_review_first(self):
+        """Applications still to be decided first, then most recently submitted; pk breaks ties so rows don't move
+        between pages."""
+        return self.order_by(
+            Case(When(status=SolicitationApplication.Status.UNDER_REVIEW, then=0), default=1),
+            F("submitted_date").desc(nulls_last=True),
+            "pk",
+        )
 
     def responses(self):
         return self.exclude(status__in=SolicitationApplication.NON_RESPONSE_STATUSES)
