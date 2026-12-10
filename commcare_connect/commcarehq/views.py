@@ -1,6 +1,7 @@
 import datetime
 import json
 import logging
+import uuid
 
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -59,7 +60,11 @@ def get_application(request):
     if not hq_server or not api_key_id or not domain:
         return render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
     try:
-        options = application_options(get_users_api_key(request, hq_server, api_key_id), domain)
+        options = application_options(
+            get_users_api_key(request, hq_server, api_key_id),
+            domain,
+            editing_opportunity_id=request.GET.get("opportunity"),
+        )
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
@@ -108,9 +113,10 @@ def domain_options(api_key):
     return [("", _("Select a Domain.")), *((domain, domain) for domain in domains)]
 
 
-def application_options(api_key, domain):
+def application_options(api_key, domain, editing_opportunity_id=None):
     """Return the `(value, label)` options for an app select, leaving out apps that active opportunities already
-    use."""
+    use. The opportunity being edited (`editing_opportunity_id`, its UUID) doesn't count, so its own apps stay on
+    offer when the selects reload."""
     # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
     if not is_valid_hq_domain_name(domain):
         raise OptionsUnavailable(_("This isn't a valid project space name. Select another domain."))
@@ -129,19 +135,26 @@ def application_options(api_key, domain):
     if not applications:
         raise OptionsUnavailable(_("No apps found in this project space."))
 
-    used_app_ids = _app_ids_used_by_active_opportunities(domain)
+    used_app_ids = _app_ids_used_by_active_opportunities(domain, exclude_opportunity_id=editing_opportunity_id)
     available = [(json.dumps(app), app["name"]) for app in applications if app["id"] not in used_app_ids]
     if not available:
         raise OptionsUnavailable(_("All apps in this project space are already used by active opportunities."))
     return [APP_PLACEHOLDER_CHOICE, *available]
 
 
-def _app_ids_used_by_active_opportunities(domain):
-    active_opp_apps = Opportunity.objects.filter(
+def _app_ids_used_by_active_opportunities(domain, exclude_opportunity_id=None):
+    active_opps = Opportunity.objects.filter(
         Q(learn_app__cc_domain=domain) | Q(deliver_app__cc_domain=domain),
         active=True,
         end_date__gte=datetime.date.today(),
-    ).values_list("learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id")
+    )
+    try:
+        active_opps = active_opps.exclude(opportunity_id=uuid.UUID(exclude_opportunity_id))
+    except (TypeError, ValueError):
+        pass  # nothing being edited, or not a UUID
+    active_opp_apps = active_opps.values_list(
+        "learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id"
+    )
     used_app_ids = set()
     for learn_domain, learn_app_id, deliver_domain, deliver_app_id in active_opp_apps:
         if learn_domain == domain:
