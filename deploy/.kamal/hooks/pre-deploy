@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs the migrations once, on the primary web host, before Kamal boots the new containers.
+# If they fail, Kamal stops the deploy and the running release keeps serving requests.
+set -euo pipefail
+
+kamal app exec --primary --roles=web \
+  --version="$KAMAL_VERSION" \
+  ${KAMAL_DESTINATION:+--destination="$KAMAL_DESTINATION"} \
+  "python manage.py migrate_multi --noinput"

@@ -142,6 +142,13 @@ Deploys run through the `Deploy` GitHub Actions workflow also create a
 environment, pointing at the deployed commit, so the repository's Environments page shows what is running where. Local
 `inv deploy` runs do not create one.
 
+Migrations run once per deploy, in the Kamal `pre-deploy` hook (`.kamal/hooks/pre-deploy`). It runs
+`migrate_multi` in a one-off container from the new image on the primary web host, before any new container starts.
+If the migrations fail, the deploy stops and the running release keeps serving requests. The web containers
+themselves run the image's default command, `/start`, which does not migrate. `kamal redeploy` and `kamal rollback`
+also run the hook, and `kamal deploy --skip-hooks` skips it, so that deploy runs no migrations. A rollback runs the
+older image's migrations, which are already applied, so it changes nothing: rollbacks never reverse migrations.
+
 A deploy restarts the app containers only. Changes to Traefik's own arguments (`traefik.args` in
 `config/deploy.yml`, such as the forwarded-header range it trusts) need the proxy restarted as well:
 
