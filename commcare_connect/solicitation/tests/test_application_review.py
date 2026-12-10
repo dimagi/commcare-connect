@@ -1,3 +1,4 @@
+from collections import namedtuple
 from decimal import Decimal
 
 import pytest
@@ -134,31 +135,34 @@ def test_reviews_only_change_while_the_application_is_under_review(application, 
     assert not application.reviews.exists()
 
 
+ReviewFormCase = namedtuple("ReviewFormCase", "first_score first_comment submit error")
+
+
 @pytest.mark.parametrize(
-    "first_score, first_comment, submit, error",
+    "case",
     [
-        ("8", "", False, None),
-        ("", "", False, None),
-        ("", "", True, "Score every criterion before submitting."),
-        ("", "Too vague", False, "Score this criterion to keep its comment."),
-        ("11", "", False, "Select a valid choice. 11 is not one of the available choices."),
-        ("0", "", False, "Select a valid choice. 0 is not one of the available choices."),
+        ReviewFormCase("8", "", False, None),
+        ReviewFormCase("", "", False, None),
+        ReviewFormCase("", "", True, "Score every criterion before submitting."),
+        ReviewFormCase("", "Too vague", False, "Score this criterion to keep its comment."),
+        ReviewFormCase("11", "", False, "Select a valid choice. 11 is not one of the available choices."),
+        ReviewFormCase("0", "", False, "Select a valid choice. 0 is not one of the available choices."),
     ],
 )
-def test_review_form(criteria, first_score, first_comment, submit, error):
+def test_review_form(criteria, case):
     first, second = criteria
     data = {
-        f"score_{first.pk}": first_score,
-        f"comment_{first.pk}": first_comment,
+        f"score_{first.pk}": case.first_score,
+        f"comment_{first.pk}": case.first_comment,
         f"score_{second.pk}": "5",
         "tags": "budget\n\nfield team\n",
     }
 
-    form = ApplicationReviewForm(data, criteria=criteria, submit=submit)
+    form = ApplicationReviewForm(data, criteria=criteria, submit=case.submit)
 
-    assert form.is_valid() is (error is None)
-    if error:
-        assert form.errors[f"score_{first.pk}"] == [error]
+    assert form.is_valid() is (case.error is None)
+    if case.error:
+        assert form.errors[f"score_{first.pk}"] == [case.error]
     else:
         assert form.cleaned_data["tags"] == ["budget", "field team"]
 
@@ -172,29 +176,32 @@ def _review_gate(user, organization, solicitation):
     return view
 
 
-@pytest.mark.parametrize("role, can_score", [(Role.REVIEWER, True), (Role.OBSERVER, False)])
-def test_review_gate_lets_the_review_team_in(organization, solicitation, org_user_member, role, can_score):
+@pytest.mark.parametrize("role", [Role.REVIEWER, Role.OBSERVER])
+def test_review_gate_lets_the_review_team_in(organization, solicitation, org_user_member, role):
     SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member, role=role)
 
     gate = _review_gate(org_user_member, organization, solicitation)
 
     assert gate.solicitation == solicitation
-    assert gate.can_score is can_score
+    assert gate.can_score is (role == Role.REVIEWER)
+
+
+GateCase = namedtuple("GateCase", "posted_here on_team status")
 
 
 @pytest.mark.parametrize(
-    "posted_here, on_team, status",
+    "case",
     [
-        (True, False, Solicitation.Status.ACTIVE),
-        (False, True, Solicitation.Status.ACTIVE),
-        (True, True, Solicitation.Status.CANCELLED),
+        GateCase(True, False, Solicitation.Status.ACTIVE),
+        GateCase(False, True, Solicitation.Status.ACTIVE),
+        GateCase(True, True, Solicitation.Status.CANCELLED),
     ],
     ids=["off the review team", "another organization's", "cancelled"],
 )
-def test_review_gate_turns_away(organization, org_user_member, posted_here, on_team, status):
-    posted_by = organization if posted_here else OrganizationFactory()
-    solicitation = SolicitationFactory(organization=posted_by, status=status)
-    if on_team:
+def test_review_gate_turns_away(organization, org_user_member, case):
+    posted_by = organization if case.posted_here else OrganizationFactory()
+    solicitation = SolicitationFactory(organization=posted_by, status=case.status)
+    if case.on_team:
         SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member)
 
     with pytest.raises(Http404):
@@ -209,34 +216,33 @@ def _review_url(application, url_name="application"):
     )
 
 
+TeamReviewsCase = namedtuple("TeamReviewsCase", "hide_scores role own_review_submitted shown")
+
+
 @pytest.mark.usefixtures("solicitations_on")
 @pytest.mark.parametrize(
-    "hide_scores, role, own_review_submitted, shown",
+    "case",
     [
-        (True, Role.REVIEWER, False, False),
-        (True, Role.REVIEWER, True, True),
-        (False, Role.REVIEWER, False, True),
-        (True, Role.OBSERVER, False, True),
+        TeamReviewsCase(True, Role.REVIEWER, False, False),
+        TeamReviewsCase(True, Role.REVIEWER, True, True),
+        TeamReviewsCase(False, Role.REVIEWER, False, True),
+        TeamReviewsCase(True, Role.OBSERVER, False, True),
     ],
 )
-def test_team_reviews_are_hidden_until_the_reviewer_submits(
-    client, application, org_user_member, org_user_admin, hide_scores, role, own_review_submitted, shown
-):
+def test_team_reviews_are_hidden_until_the_reviewer_submits(client, application, org_user_member, case):
     solicitation = application.solicitation
-    Solicitation.objects.filter(pk=solicitation.pk).update(hide_scores_until_submit=hide_scores)
-    SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member, role=role)
-    teammate_review = SolicitationApplicationReviewFactory(
-        application=application, reviewer=org_user_admin, submitted=True
-    )
+    Solicitation.objects.filter(pk=solicitation.pk).update(hide_scores_until_submit=case.hide_scores)
+    SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member, role=case.role)
+    teammate_review = SolicitationApplicationReviewFactory(application=application, submitted=True)
     SolicitationApplicationReviewFactory(application=application, submitted=False)
-    if own_review_submitted:
+    if case.own_review_submitted:
         SolicitationApplicationReviewFactory(application=application, reviewer=org_user_member, submitted=True)
     client.force_login(org_user_member)
 
     response = client.get(_review_url(application))
 
     team_reviews = response.context["team_reviews"]
-    assert (list(team_reviews) if shown else team_reviews) == ([teammate_review] if shown else None)
+    assert (list(team_reviews) if case.shown else team_reviews) == ([teammate_review] if case.shown else None)
 
 
 @pytest.mark.usefixtures("solicitations_on")
@@ -255,15 +261,15 @@ def test_reviewer_submits_from_the_review_page(client, application, reviewer, cr
     assert review.overall_score == Decimal("78.00")
 
 
-@pytest.mark.usefixtures("solicitations_on")
+@pytest.mark.usefixtures("solicitations_on", "criteria")
 @pytest.mark.parametrize("url_name", ["application", "pick_up"])
-def test_observers_cannot_score_or_pick_up(client, application, org_user_member, criteria, url_name):
-    SolicitationReviewerFactory(solicitation=application.solicitation, user=org_user_member, role=Role.OBSERVER)
+def test_observers_cannot_score_or_pick_up(client, application, org_user_member, url_name):
+    solicitation = application.solicitation
+    SolicitationReviewerFactory(solicitation=solicitation, user=org_user_member, role=Role.OBSERVER)
     client.force_login(org_user_member)
+    scores = {f"score_{criterion.pk}": "7" for criterion in solicitation.criteria.all()}
 
-    response = client.post(
-        _review_url(application, url_name), {f"score_{criterion.pk}": "7" for criterion in criteria} | {"submit": ""}
-    )
+    response = client.post(_review_url(application, url_name), scores | {"submit": ""})
 
     assert response.status_code == 403
     assert not application.reviews.exists()
