@@ -149,15 +149,7 @@ class ApplicationReviewView(SolicitationReviewMixin, FormView):
     def form_valid(self, form):
         submit = form.submit
         try:
-            save_review(
-                application=self.application,
-                reviewer=self.request.user,
-                scores=form.scores(),
-                recommendation=form.cleaned_data["recommendation"],
-                notes=form.cleaned_data["notes"],
-                tags=form.cleaned_data["tags"],
-                submit=submit,
-            )
+            save_review(self.application, self.request.user, form.review_input())
         except ApplicationNotReviewable:
             messages.error(self.request, _("This application isn't under review, so its reviews can't change."))
         except ReviewAlreadySubmitted:

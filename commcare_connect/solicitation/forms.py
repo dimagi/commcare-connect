@@ -23,6 +23,7 @@ from commcare_connect.solicitation.models import (
     SolicitationQuestion,
     SolicitationReviewer,
 )
+from commcare_connect.solicitation.services import ReviewInput
 from commcare_connect.utils.forms import DATE_INPUT
 
 # Deadlines are whole hours. Browsers count `step` from the field's rendered value unless `min` is set, so
@@ -487,6 +488,15 @@ class ApplicationReviewForm(forms.Form):
             criterion: (self.cleaned_data[f"score_{criterion.pk}"], self.cleaned_data[f"comment_{criterion.pk}"])
             for criterion in self.criteria
         }
+
+    def review_input(self):
+        return ReviewInput(
+            scores=self.scores(),
+            recommendation=self.cleaned_data["recommendation"],
+            notes=self.cleaned_data["notes"],
+            tags=self.cleaned_data["tags"],
+            submit=self.submit,
+        )
 
 
 def member_label(user):

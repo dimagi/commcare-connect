@@ -11,6 +11,7 @@ from commcare_connect.solicitation.models import Solicitation, SolicitationAppli
 from commcare_connect.solicitation.services import (
     ApplicationNotReviewable,
     ReviewAlreadySubmitted,
+    ReviewInput,
     pick_up_application,
     save_review,
 )
@@ -56,13 +57,7 @@ def application(solicitation):
 
 def _save(application, reviewer, scores, submit=False):
     return save_review(
-        application=application,
-        reviewer=reviewer,
-        scores=scores,
-        recommendation="",
-        notes="",
-        tags=[],
-        submit=submit,
+        application, reviewer, ReviewInput(scores=scores, recommendation="", notes="", tags=[], submit=submit)
     )
 
 
