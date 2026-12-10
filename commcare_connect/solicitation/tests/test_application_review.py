@@ -261,6 +261,21 @@ def test_reviewer_submits_from_the_review_page(client, application, reviewer, cr
     assert review.overall_score == Decimal("78.00")
 
 
+@pytest.mark.usefixtures("solicitations_on")
+def test_reviewer_sees_applications_under_review_first(client, application, reviewer):
+    solicitation = application.solicitation
+    newer = SolicitationApplicationFactory(solicitation=solicitation, status=Status.SUBMITTED, submitted_date=now())
+    client.force_login(reviewer)
+
+    response = client.get(
+        reverse(
+            "solicitation_reviews:applications", args=[solicitation.organization.slug, solicitation.solicitation_id]
+        )
+    )
+
+    assert [row.record for row in response.context["table"].rows] == [application, newer]
+
+
 @pytest.mark.usefixtures("solicitations_on", "criteria")
 @pytest.mark.parametrize("url_name", ["application", "pick_up"])
 def test_observers_cannot_score_or_pick_up(client, application, org_user_member, url_name):

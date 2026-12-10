@@ -100,7 +100,7 @@ class ReviewApplicationListView(SolicitationReviewMixin, PageSizeMixin, SingleTa
             self.solicitation.applications.responses()
             .with_review_by(self.request.user)
             .select_related("organization")
-            .newest_first()
+            .under_review_first()
         )
 
     def get_table_kwargs(self):
