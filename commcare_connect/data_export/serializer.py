@@ -1,7 +1,7 @@
 import json
 
 from django.contrib.gis.geos import GEOSException, GEOSGeometry
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.utils.timezone import localdate
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
@@ -10,12 +10,10 @@ from rest_framework import serializers
 from commcare_connect.audit.models import AuditReport, AuditReportEntry
 from commcare_connect.commcarehq.api import bulk_create_or_update_cases_by_work_areas
 from commcare_connect.data_export.const import ATTACHMENT_FIELDS, OPPORTUNITY_ACCESS_CHECK_MAX_IDS
-from commcare_connect.microplanning.helpers import (
-    assign_work_areas_and_sync_to_hq,
-    unassign_work_areas_for_opportunity,
-)
+from commcare_connect.microplanning.helpers import unassign_work_areas_for_opportunity
 from commcare_connect.microplanning.models import SRID, ImplementationArea, WorkArea, WorkAreaGroup, WorkAreaStatus
-from commcare_connect.microplanning.tasks import parse_lon_lat_centroid, send_work_area_assignment_notification
+from commcare_connect.microplanning.services import prepare_work_area_assignments, save_work_area_assignments
+from commcare_connect.microplanning.tasks import parse_lon_lat_centroid
 from commcare_connect.opportunity.api.serializers.mobile import (
     CommCareAppSerializer,
     OpportunityClaimLimitSerializer,
@@ -670,21 +668,38 @@ class WorkAreaGroupWriteSerializer(serializers.ModelSerializer):
 
 
 class WorkAreaBulkUpdateListSerializer(serializers.ListSerializer):
+    def validate(self, attrs):
+        ids = [item["id"].id for item in attrs]
+        duplicates = sorted({wa_id for wa_id in ids if ids.count(wa_id) > 1})
+        if duplicates:
+            raise serializers.ValidationError(_("Duplicate work area IDs in request: %(ids)s") % {"ids": duplicates})
+        return attrs
+
     def create(self, validated_data):
         opportunity = self.context["view"].opportunity
+        user = self.context["request"].user
+
+        # Lock every area in the request, in id order, before anything else. Locking only the
+        # areas being assigned would let two requests that edit each other's areas deadlock.
+        ids = [item["id"].id for item in validated_data]
+        locked = WorkArea.objects.filter(opportunity=opportunity).select_for_update().order_by("pk").in_bulk(ids)
+
+        plan = prepare_work_area_assignments(
+            opportunity,
+            {item["id"].id: item["opportunity_access"] for item in validated_data if item.get("opportunity_access")},
+        )
 
         instances = []
         touched_fields = set()
         needs_visit_status_update = []
         needs_hq_resync = []
-        to_assign = []
-        original_access_status = {}
         to_unassign = []
         recompute_group_ids = set()
 
         for item in validated_data:
             item = item.copy()
             instance = item.pop("id")
+            instance = plan.work_areas.get(instance.id) or locked.get(instance.id, instance)
             has_access_key = "opportunity_access" in item
             access = item.pop("opportunity_access", None)
             old_group_id = instance.work_area_group_id
@@ -704,17 +719,14 @@ class WorkAreaBulkUpdateListSerializer(serializers.ListSerializer):
             if instance.work_area_group_id != old_group_id:
                 recompute_group_ids.update({instance.work_area_group_id, old_group_id})
 
-            if access is not None:
-                # assign_work_areas_and_sync_to_hq expects opportunity_access/status already set.
-                original_access_status[instance.id] = (instance.opportunity_access_id, instance.status)
-                instance.opportunity_access = access
-                if instance.status == WorkAreaStatus.UNASSIGNED:
-                    instance.status = WorkAreaStatus.NOT_VISITED
-                to_assign.append(instance)
-            elif has_access_key:
+            # An area whose worker changes goes to HQ, edits included, when the assignment is saved.
+            # If its HQ chunk fails, its edits stay saved here but don't reach HQ.
+            worker_changes = instance.id in plan.previous
+            if has_access_key and access is None:
                 # Explicit `opportunity_access: null` — unassign rather than silently ignore.
                 to_unassign.append(instance)
-            elif item and instance.opportunity_access_id:
+            elif item and instance.opportunity_access_id and not worker_changes:
+                # Includes an area sent with the worker it already has: only its edits go to HQ.
                 needs_hq_resync.append(instance)
 
             instances.append(instance)
@@ -724,9 +736,6 @@ class WorkAreaBulkUpdateListSerializer(serializers.ListSerializer):
             # member WorkAreas' boundaries from the DB, so it needs this write already committed.
             WorkArea.objects.bulk_update(instances, fields=list(touched_fields))
 
-        for instance in needs_visit_status_update:
-            instance.update_status()
-
         recompute_group_ids.discard(None)
         if recompute_group_ids:
             groups = list(WorkAreaGroup.objects.filter(pk__in=recompute_group_ids))
@@ -734,30 +743,24 @@ class WorkAreaBulkUpdateListSerializer(serializers.ListSerializer):
                 group.update_centroid(commit=False)
             WorkAreaGroup.objects.bulk_update(groups, ["centroid"])
 
+        for instance in needs_visit_status_update:
+            if instance.id in plan.previous:
+                # Saved with its new worker in its HQ chunk, which sends it to HQ; a failed
+                # chunk keeps the old status.
+                instance.status = instance.recalculated_status()
+            else:
+                instance.update_status()
+
         if needs_hq_resync:
             bulk_create_or_update_cases_by_work_areas(needs_hq_resync, opportunity)
 
-        if to_assign:
-            result = assign_work_areas_and_sync_to_hq(opportunity, to_assign, self.context["request"].user)
+        if plan.to_assign:
             # Side-channeled on the serializer instance: ListSerializer.save() only returns
             # instances, so this is how the view recovers failed_ids/skipped counts.
-            self.assign_result = result
-            failed_ids = set(result["failed_ids"])
-            notified_access_ids = set()
-            for wa in to_assign:
-                if wa.id in failed_ids:
-                    orig_access_id, orig_status = original_access_status[wa.id]
-                    wa.opportunity_access_id = orig_access_id
-                    wa.status = orig_status
-                else:
-                    notified_access_ids.add(wa.opportunity_access_id)
-            for access_id in notified_access_ids:
-                transaction.on_commit(lambda aid=access_id: send_work_area_assignment_notification.delay(aid))
+            self.assign_result = save_work_area_assignments(opportunity, plan, user)
 
         if to_unassign:
-            result = unassign_work_areas_for_opportunity(
-                opportunity, [wa.id for wa in to_unassign], self.context["request"].user
-            )
+            result = unassign_work_areas_for_opportunity(opportunity, [wa.id for wa in to_unassign], user)
             # See assign_result above: same side-channel, for the unassign path.
             self.unassign_result = result
             unassigned_ids = set(result["unassigned_ids"])
