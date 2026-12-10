@@ -28,11 +28,10 @@ from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, Mob
 from commcare_connect.utils.error_codes import ErrorCodes
 
 
-def _setup_opportunity_and_access(
-    mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0, **opportunity_kwargs
-):
-    opportunity = OpportunityFactory(total_budget=total_budget, end_date=end_date, **opportunity_kwargs)
-    PaymentUnitFactory(opportunity=opportunity, amount=budget_per_visit, max_total=100, org_amount=org_amount)
+def _setup_opportunity_and_access(mobile_user: User, unit: dict | None = None, **opportunity_kwargs):
+    """An opportunity with one payment unit, which `unit` overrides, and `mobile_user`'s access to it."""
+    opportunity = OpportunityFactory(**opportunity_kwargs)
+    PaymentUnitFactory(opportunity=opportunity, **{"amount": 10, "max_total": 100, "org_amount": 0, **(unit or {})})
     opportunity_access = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user)
     ConnectIdUserLinkFactory(
         user=mobile_user,
@@ -180,24 +179,22 @@ def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_clien
 
 
 @pytest.mark.parametrize(
-    "total_budget, days_until_end, budget_per_visit, error_code",
+    "case, error_code",
     [
-        (1000, -100, 10, ErrorCodes.OPPORTUNITY_ENDED),
+        ({"total_budget": 1000, "days_until_end": -100, "visit_amount": 10}, ErrorCodes.OPPORTUNITY_ENDED),
         # The budget doesn't cover a single visit.
-        (1, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
+        ({"total_budget": 1, "days_until_end": 100, "visit_amount": 2}, ErrorCodes.OPPORTUNITY_FULL),
         # The budget covers one visit, but not the worker's full limit of 100 visits.
-        (3, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
+        ({"total_budget": 3, "days_until_end": 100, "visit_amount": 2}, ErrorCodes.OPPORTUNITY_FULL),
     ],
     ids=["end_date_exceeded", "less_budget_than_visit", "budget_for_partial_limit"],
 )
-def test_claim_endpoint_rejects_claim(
-    mobile_user: User, api_client: APIClient, total_budget, days_until_end, budget_per_visit, error_code
-):
+def test_claim_endpoint_rejects_claim(mobile_user: User, api_client: APIClient, case, error_code):
     opportunity, opportunity_access = _setup_opportunity_and_access(
         mobile_user,
-        total_budget=total_budget,
-        end_date=datetime.date.today() + datetime.timedelta(days=days_until_end),
-        budget_per_visit=budget_per_visit,
+        unit={"amount": case["visit_amount"]},
+        total_budget=case["total_budget"],
+        end_date=datetime.date.today() + datetime.timedelta(days=case["days_until_end"]),
     )
     api_client.force_authenticate(mobile_user)
     response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
@@ -207,37 +204,32 @@ def test_claim_endpoint_rejects_claim(
 
 
 @pytest.mark.parametrize(
-    "total_budget, org_amount, extra_payment_unit, existing_claim_visits, expected_status",
+    "case, expected_status",
     [
         # One unit of 10 x 100 visits: the budget must cover all 1000.
-        (1000, 0, False, 0, 201),
-        (999, 0, False, 0, 400),
+        ({"total_budget": 1000}, 201),
+        ({"total_budget": 999}, 400),
         # Org pay counts towards the budget: 10 + 2 per visit x 100 visits.
-        (1000, 2, False, 0, 400),
-        (1200, 2, False, 0, 201),
+        ({"total_budget": 1000, "org_amount": 2}, 400),
+        ({"total_budget": 1200, "org_amount": 2}, 201),
         # Every payment unit counts: an extra unit of (1 + 1) x 10 visits adds 20.
-        (1019, 0, True, 0, 400),
-        (1020, 0, True, 0, 201),
+        ({"total_budget": 1019, "extra_payment_unit": True}, 400),
+        ({"total_budget": 1020, "extra_payment_unit": True}, 201),
         # Only the budget left after existing claims counts: another worker holds 10 x 100 visits.
-        (2000, 0, False, 100, 201),
-        (1999, 0, False, 100, 400),
+        ({"total_budget": 2000, "existing_claim_visits": 100}, 201),
+        ({"total_budget": 1999, "existing_claim_visits": 100}, 400),
     ],
 )
 def test_claim_endpoint_requires_budget_for_full_limit(
-    mobile_user: User,
-    api_client: APIClient,
-    total_budget,
-    org_amount,
-    extra_payment_unit,
-    existing_claim_visits,
-    expected_status,
+    mobile_user: User, api_client: APIClient, case, expected_status
 ):
     opportunity, opportunity_access = _setup_opportunity_and_access(
         mobile_user,
-        total_budget=total_budget,
+        unit={"org_amount": case.get("org_amount", 0)},
+        total_budget=case["total_budget"],
         end_date=datetime.date.today() + datetime.timedelta(days=100),
-        org_amount=org_amount,
     )
+    existing_claim_visits = case.get("existing_claim_visits", 0)
     if existing_claim_visits:
         OpportunityClaimLimitFactory(
             opportunity_claim=OpportunityClaimFactory(
@@ -246,7 +238,7 @@ def test_claim_endpoint_requires_budget_for_full_limit(
             payment_unit=opportunity.paymentunit_set.get(),
             max_visits=existing_claim_visits,
         )
-    if extra_payment_unit:
+    if case.get("extra_payment_unit"):
         PaymentUnitFactory(opportunity=opportunity, amount=1, org_amount=1, max_total=10)
 
     api_client.force_authenticate(mobile_user)
