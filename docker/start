@@ -4,5 +4,15 @@ set -o errexit
 set -o pipefail
 set -o nounset
 
+# DEPLOY_ENVIRONMENT comes from docker.env, written by Ansible. Anything other than "staging"
+# gets the production settings, matching the default in config/settings/deploy_base.py.
+if [ "${DEPLOY_ENVIRONMENT:-production}" = "staging" ]; then
+  # Staging shares one small host with Celery, so it runs fewer workers.
+  GUNICORN_TIMEOUT=300
+  GUNICORN_WORKERS=2
+else
+  GUNICORN_TIMEOUT=450
+  GUNICORN_WORKERS=10
+fi
 
-exec gunicorn config.wsgi --bind 0.0.0.0:8000 --chdir=/app --timeout 450 -w 10
+exec gunicorn config.wsgi --bind 0.0.0.0:8000 --chdir=/app --timeout "$GUNICORN_TIMEOUT" -w "$GUNICORN_WORKERS"
