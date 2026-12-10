@@ -119,7 +119,7 @@ def mobile_user_with_connect_link(db, opportunity, paymentunit_options) -> User:
     payment_units = PaymentUnitFactory.create_batch(
         2, opportunity=opportunity, parent_payment_unit=None, **(paymentunit_options)
     )
-    budget_per_user = sum(p.max_total * (p.amount + p.org_amount) for p in payment_units)
+    budget_per_user = sum(p.max_total * p.budget_cost_per_delivery for p in payment_units)
     opportunity.total_budget = budget_per_user
     opportunity.save(update_fields=["total_budget"])
     OpportunityClaimLimit.create_claim_limits(opportunity, claim)

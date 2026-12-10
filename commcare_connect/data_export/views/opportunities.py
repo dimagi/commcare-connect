@@ -1,4 +1,4 @@
-from django.db.models import F
+from django.db.models import F, prefetch_related_objects
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound
@@ -39,7 +39,9 @@ class SingleOpportunityDataView(RetrieveAPIView, BaseDataExportView):
     serializer_class = OpportunitySerializer
 
     def get_object(self):
-        return get_opportunity_or_404(self.request.user, self.kwargs.get("opp_id"))
+        opportunity = get_opportunity_or_404(self.request.user, self.kwargs.get("opp_id"))
+        prefetch_related_objects([opportunity], "paymentunit_set__pay_rates")
+        return opportunity
 
 
 class OpportunityAccessCheckView(BaseDataExportView):
