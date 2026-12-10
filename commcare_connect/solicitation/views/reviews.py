@@ -164,7 +164,12 @@ class ApplicationReviewView(SolicitationReviewMixin, FormView):
             messages.error(self.request, _("You already submitted your review, so it can't change."))
         else:
             messages.success(self.request, _("Review submitted.") if submit else _("Review saved as a draft."))
-        return redirect(self.request.path)
+        return redirect(
+            "solicitation_reviews:application",
+            self.request.org.slug,
+            self.solicitation.solicitation_id,
+            self.application.application_id,
+        )
 
     def get_context_data(self, **kwargs):
         answers = {answer.question_id: answer for answer in self.application.answers.all()}
