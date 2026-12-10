@@ -253,7 +253,7 @@ def _run_inactive_notifications():
 
 
 def _claim_reminders(messages):
-    return [message for message in messages if message.data["action"] == "ccc_claim_opportunity"]
+    return [message for message in messages if message.data.get("key") == "claim_reminder"]
 
 
 def _days_ago(days):
@@ -281,10 +281,15 @@ class TestClaimReminder:
         if expect_reminder:
             opportunity = learn_less_access.opportunity
             assert reminders[0].usernames == [learn_less_access.user.username]
-            assert reminders[0].data["title"] == f"Claim your job for {opportunity.name}"
-            assert reminders[0].data["opportunity_id"] == str(opportunity.id)
-            assert reminders[0].data["opportunity_uuid"] == str(opportunity.opportunity_id)
-            assert "completed your learning" not in reminders[0].data["body"]
+            body = reminders[0].data.pop("body")
+            assert "completed your learning" not in body
+            assert reminders[0].data == {
+                "action": "ccc_generic_opportunity",
+                "title": f"Claim your job for {opportunity.name}",
+                "opportunity_uuid": str(opportunity.opportunity_id),
+                "key": "claim_reminder",
+                "require_app_sync": "false",
+            }
 
     @pytest.mark.parametrize("days, expect_reminder", [(2, False), (3, True), (6, True)])
     def test_learn_app_reminder_after_learning(self, mobile_user, opportunity, days, expect_reminder):

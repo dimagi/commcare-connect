@@ -517,8 +517,18 @@ def _get_claim_message(access: OpportunityAccess):
         body = gettext(
             "You have completed your learning for %(name)s. Please claim the opportunity to start delivering visits."
         )
-    title = gettext("Claim your job for %(name)s") % {"name": name}
-    return _opportunity_message(access, "ccc_claim_opportunity", title, body % {"name": name})
+    # ConnectID adds notification_id, created and status when it stores the notification.
+    return Message(
+        usernames=[access.user.username],
+        data={
+            "action": "ccc_generic_opportunity",
+            "title": gettext("Claim your job for %(name)s") % {"name": name},
+            "body": body % {"name": name},
+            "opportunity_uuid": str(access.opportunity.opportunity_id),
+            "key": "claim_reminder",
+            "require_app_sync": "false",
+        },
+    )
 
 
 def _get_learn_message(access: OpportunityAccess):
@@ -534,20 +544,16 @@ def _get_learn_message(access: OpportunityAccess):
             f"You have not completed your learning for {access.opportunity.name}. "
             "Please complete the learning modules to start delivering visits."
         )
-        return _opportunity_message(access, "ccc_learn_progress", title, body)
-
-
-def _opportunity_message(access: OpportunityAccess, action: str, title: str, body: str):
-    return Message(
-        usernames=[access.user.username],
-        data={
-            "action": action,
-            "opportunity_id": str(access.opportunity.id),
-            "opportunity_uuid": str(access.opportunity.opportunity_id),
-            "title": title,
-            "body": body,
-        },
-    )
+        return Message(
+            usernames=[access.user.username],
+            data={
+                "action": "ccc_learn_progress",
+                "opportunity_id": str(access.opportunity.id),
+                "opportunity_uuid": str(access.opportunity.opportunity_id),
+                "title": title,
+                "body": body,
+            },
+        )
 
 
 def _check_deliver_inactive(access: OpportunityAccess):
