@@ -18,7 +18,7 @@ def _days_from_today(days):
 
 migration = importlib.import_module("commcare_connect.opportunity.migrations.0163_backfill_payment_unit_rates")
 amount_events_migration = importlib.import_module(
-    "commcare_connect.opportunity.migrations.0164_paymentunitrate_amount_events"
+    "commcare_connect.opportunity.migrations.0165_paymentunitrate_amount_events"
 )
 
 

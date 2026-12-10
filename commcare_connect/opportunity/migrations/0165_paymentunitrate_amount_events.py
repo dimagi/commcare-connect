@@ -33,7 +33,7 @@ def _record_existing_amounts(apps):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('opportunity', '0163_backfill_payment_unit_rates'),
+        ('opportunity', '0164_uservisit_opportunity_visit_date_index'),
         ('pghistory', '0007_auto_20250421_0444'),
     ]
 
