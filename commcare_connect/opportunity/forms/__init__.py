@@ -1562,7 +1562,7 @@ class AddBudgetExistingUsersForm(forms.Form):
         # Lock the opportunity for the rest of the request so a concurrent claim or increase
         # cannot spend the same budget between this check and save().
         opportunity = Opportunity.objects.select_for_update().get(pk=self.opportunity.pk)
-        if self.budget_change > opportunity.remaining_budget:
+        if self.budget_change > opportunity.remaining_budget():
             raise forms.ValidationError(
                 {"number_of_visits": gettext("The number of visits being increased exceeds the opportunity budget.")}
             )
@@ -1660,7 +1660,7 @@ class AddBudgetNewUsersForm(forms.Form):
             if self.opportunity.total_budget + increased_budget + claimed_program_budget > total_program_budget:
                 raise forms.ValidationError({"add_users": "Budget exceeds program budget."})
         else:
-            if total_budget < self.opportunity.claimed_budget:
+            if total_budget < self.opportunity.claimed_budget():
                 raise forms.ValidationError({"total_budget": "Total budget cannot be lesser than claimed budget."})
 
             if total_budget + claimed_program_budget > total_program_budget:

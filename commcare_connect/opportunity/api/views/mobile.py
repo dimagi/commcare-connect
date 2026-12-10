@@ -102,7 +102,7 @@ class ClaimOpportunityView(APIView):
         # Lock the opportunity so concurrent claims can't both pass the budget check before either
         # has saved its claim limits.
         opportunity = Opportunity.objects.select_for_update().get(pk=opportunity_access.opportunity_id)
-        if opportunity.remaining_budget < opportunity.budget_per_user():
+        if not opportunity.can_fund_another_worker():
             return Response({"error_code": ErrorCodes.OPPORTUNITY_FULL}, status=400)
         if opportunity.end_date < datetime.date.today():
             return Response({"error_code": ErrorCodes.OPPORTUNITY_ENDED}, status=400)
