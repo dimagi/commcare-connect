@@ -16,7 +16,7 @@ from django_tables2 import SingleTableMixin
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
+from commcare_connect.organization.decorators import org_pm_or_llo_directory_required
 from commcare_connect.solicitation.forms import (
     SelectedParticipantsForm,
     SolicitationInvitationForm,
@@ -36,7 +36,7 @@ from commcare_connect.solicitation.views.management import SolicitationPageMixin
 from commcare_connect.utils.tables import get_validated_page_size
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class SolicitationParticipantsMixin(WaffleSwitchMixin):
     """Who takes part in one of the org's solicitations, as a PM manages them: invited orgs or reviewers."""
 

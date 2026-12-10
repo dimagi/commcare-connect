@@ -9,15 +9,17 @@ from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import Http404
 from django.shortcuts import redirect
+from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import UpdateView
+from django_htmx.http import push_url
 from django_tables2 import SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_required
+from commcare_connect.organization.decorators import org_pm_or_llo_directory_required
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
@@ -36,6 +38,7 @@ from commcare_connect.solicitation.tables import (
     SolicitationTable,
 )
 from commcare_connect.solicitation.tasks import send_solicitation_invite_emails
+from commcare_connect.utils.middleware import is_safe_redirect_url
 from commcare_connect.utils.tables import get_validated_page_size
 from commcare_connect.utils.views import HtmxModalFormMixin
 
@@ -47,7 +50,7 @@ STEP_LABELS = {
 }
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class SolicitationListView(WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
     table_class = SolicitationTable
@@ -116,7 +119,7 @@ class SolicitationPageMixin:
         return super().get_context_data(solicitation=self.solicitation, path=path, **kwargs)
 
 
-@method_decorator(org_pm_required, name="dispatch")
+@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
 class EditableSolicitationMixin(WaffleSwitchMixin):
     """Looks up one of the org's solicitations that can still change; closed and cancelled ones are not found."""
 
@@ -307,7 +310,8 @@ class BaseSolicitationClosureView(
 ):
     """Ends a solicitation with a reason, after which it can't be edited or applied to.
 
-    The form is the modal on the list page.
+    The form is the modal on the page it was opened from: the `next` URL when it is on this host, otherwise the
+    organization's solicitation list.
     """
 
     form_class = SolicitationClosureForm
@@ -315,8 +319,35 @@ class BaseSolicitationClosureView(
     title = None
     hint = None
 
+    def get(self, request, *args, **kwargs):
+        if self._no_longer_available():
+            return self._unavailable_response()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if self._no_longer_available():
+            return self._unavailable_response()
+        return super().post(request, *args, **kwargs)
+
     def get_success_url(self):
+        next_url = self.request.GET.get("next")
+        if is_safe_redirect_url(self.request, next_url):
+            return next_url
         return reverse("solicitation:list", args=[self.request.org.slug])
+
+    def _no_longer_available(self):
+        """Whether htmx asked for one of the organization's solicitations that can't take this action, such as one
+        closed in another tab. htmx shows nothing for a 404, so the modal would just not open or not respond."""
+        solicitation_id = self.kwargs[self.slug_url_kwarg]
+        return (
+            self.request.htmx
+            and not self.get_queryset().filter(solicitation_id=solicitation_id).exists()
+            and Solicitation.objects.filter(organization=self.request.org, solicitation_id=solicitation_id).exists()
+        )
+
+    def _unavailable_response(self):
+        response = TemplateResponse(self.request, self.template_name, {"view": self, "unavailable": True})
+        return push_url(response, False)
 
 
 class SolicitationCloseView(BaseSolicitationClosureView):

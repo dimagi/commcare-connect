@@ -4,6 +4,10 @@ from commcare_connect.solicitation.views.applications import (
     ApplicationUnshortlistView,
     ReceivedApplicationsView,
 )
+from commcare_connect.solicitation.views.directory import (
+    SolicitationDirectoryCreateView,
+    SolicitationDirectoryListView,
+)
 from commcare_connect.solicitation.views.management import (
     SolicitationCancelView,
     SolicitationCloseView,
@@ -42,6 +46,8 @@ __all__ = [
     "SolicitationCloseView",
     "SolicitationCriteriaView",
     "SolicitationDetailsView",
+    "SolicitationDirectoryCreateView",
+    "SolicitationDirectoryListView",
     "SolicitationInvitationDeleteView",
     "SolicitationInvitationsView",
     "SolicitationListView",
