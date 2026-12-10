@@ -45,11 +45,14 @@ def get_task_progress(request, task_id, ownership_check=None):
         ownership_check(request, task_meta)
 
     result = task_meta.get("result")
+    meta = result if isinstance(result, dict) else {}
     progress = {
         "complete": status == CELERY_TASK_SUCCESS,
         "message": get_task_progress_message(task),
+        # Set by a task that caught its own failure and still finished; see set_task_progress.
+        "is_error": bool(meta.get("is_error")),
         # Set by imports that report per-row errors; see set_task_progress.
-        "errors": result.get("errors") or {} if isinstance(result, dict) else {},
+        "errors": meta.get("errors") or {},
     }
     if status == CELERY_TASK_FAILURE:
         progress["error"] = result

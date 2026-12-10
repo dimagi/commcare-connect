@@ -4045,6 +4045,39 @@ def test_payment_import_status_complete_with_errors_shows_modal(
 
 
 @pytest.mark.parametrize(
+    ("is_error", "expected", "unexpected"),
+    [(False, "All done! View status.", "Failed."), (True, "Failed. View details.", "All done!")],
+)
+@mock.patch("commcare_connect.utils.celery.AsyncResult")
+def test_export_status_marks_failed_import(
+    mock_async_result, is_error, expected, unexpected, client, organization, opportunity, org_user_member
+):
+    """The visit import catches its own failures and still finishes, so the task alone does not say it failed."""
+    message = (
+        "Visit status import failed: bad file"
+        if is_error
+        else "Visit status import complete.<br>2 visits approved, 0 visits rejected."
+    )
+    task = mock_async_result.return_value
+    task._get_task_meta.return_value = {
+        "status": "SUCCESS",
+        "args": [opportunity.id],
+        "result": {"message": message, "is_error": is_error, "errors": {}},
+    }
+    task.info = {"message": message}
+    client.force_login(org_user_member)
+    url = reverse("opportunity:export_status", args=(organization.slug, "task-xyz"))
+
+    response = client.get(url)
+
+    content = response.content.decode()
+    assert response.status_code == 200
+    assert expected in content
+    assert unexpected not in content
+    assert message in content
+
+
+@pytest.mark.parametrize(
     ("is_error", "expected_class"),
     [(False, "bg-message-success"), (True, "bg-message-error")],
 )
