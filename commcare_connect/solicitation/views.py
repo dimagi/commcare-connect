@@ -7,6 +7,7 @@ from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.formats import date_format
@@ -15,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import DetailView, FormView, UpdateView
 from django_filters.views import FilterView
+from django_htmx.http import push_url
 from django_tables2 import SingleTableMixin, SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
@@ -355,11 +357,35 @@ class BaseSolicitationClosureView(
     title = None
     hint = None
 
+    def get(self, request, *args, **kwargs):
+        if self._no_longer_available():
+            return self._unavailable_response()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if self._no_longer_available():
+            return self._unavailable_response()
+        return super().post(request, *args, **kwargs)
+
     def get_success_url(self):
         next_url = self.request.GET.get("next")
         if is_safe_redirect_url(self.request, next_url):
             return next_url
         return reverse("solicitation:list", args=[self.request.org.slug])
+
+    def _no_longer_available(self):
+        """Whether htmx asked for one of the organization's solicitations that can't take this action, such as one
+        closed in another tab. htmx shows nothing for a 404, so the modal would just not open or not respond."""
+        solicitation_id = self.kwargs[self.slug_url_kwarg]
+        return (
+            self.request.htmx
+            and not self.get_queryset().filter(solicitation_id=solicitation_id).exists()
+            and Solicitation.objects.filter(organization=self.request.org, solicitation_id=solicitation_id).exists()
+        )
+
+    def _unavailable_response(self):
+        response = TemplateResponse(self.request, self.template_name, {"view": self, "unavailable": True})
+        return push_url(response, False)
 
 
 class SolicitationCloseView(BaseSolicitationClosureView):

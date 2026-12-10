@@ -465,6 +465,31 @@ class TestSolicitationClosure:
             assert response.status_code == HTTPStatus.NOT_FOUND
             assert (solicitation.status, solicitation.closure_reason) == (status, "")
 
+    @pytest.mark.parametrize("method", ["get", "post"])
+    @pytest.mark.parametrize("ended_as", [Solicitation.Status.CLOSED, Solicitation.Status.CANCELLED])
+    def test_already_ended_says_the_action_is_unavailable(
+        self, pm_client, program_manager_org, action, method, ended_as
+    ):
+        # Closed or cancelled in another tab, whose page still offers the action.
+        solicitation = SolicitationFactory(organization=program_manager_org, status=ended_as)
+        request = getattr(pm_client, method)
+        data = {"closure_reason": "Funding withdrawn"} if method == "post" else None
+
+        response = request(step_url(action, solicitation), data, HTTP_HX_REQUEST="true")
+
+        assert response.status_code == HTTPStatus.OK
+        assert "This solicitation has changed. Reload the page and try again." in response.content.decode()
+        solicitation.refresh_from_db()
+        assert (solicitation.status, solicitation.closure_reason) == (ended_as, "")
+
+    def test_other_orgs_ended_solicitation_not_found(self, pm_client, program_manager_org, action):
+        solicitation = SolicitationFactory(
+            organization=OrganizationFactory(program_manager=True), status=Solicitation.Status.CLOSED
+        )
+        url = reverse(f"solicitation:{action}", args=(program_manager_org.slug, solicitation.solicitation_id))
+
+        assert pm_client.get(url, HTTP_HX_REQUEST="true").status_code == HTTPStatus.NOT_FOUND
+
     @pytest.mark.parametrize("on_this_host", [True, False])
     def test_returns_to_the_next_url_only_on_this_host(self, pm_client, solicitation, action, on_this_host):
         directory_url = f"{reverse('organization_directory:solicitations')}?status=active"
