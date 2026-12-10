@@ -1,4 +1,5 @@
 {% extends "components/task_progress_base.html" %}
+{% load i18n %}
 {% block poll_url %}{{ export_status_url }}{% endblock %}
 {% block error_title %}Export Failed{% endblock %}
 {% block in_progress_text %}Preparing export, hang tight...{% endblock %}
@@ -15,12 +16,17 @@
       <div x-data="{ open: false, openModal() { this.open = true }, closeModal() { this.open = false } }"
            @keydown.escape.window="closeModal()"
            id="exportStatus">
-        <a class="w-full text-sm text-gray-700 underline cursor-pointer"
-           @click="openModal()">All done! View status.</a>
+        {% if progress.is_error %}
+          <a class="w-full text-sm text-red-700 underline cursor-pointer"
+             @click="openModal()">{% translate "Failed. View details." %}</a>
+        {% else %}
+          <a class="w-full text-sm text-gray-700 underline cursor-pointer"
+             @click="openModal()">{% translate "All done! View status." %}</a>
+        {% endif %}
         <div x-cloak
              x-show="open"
              x-transition.opacity
-             class="modal-backdrop fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center">
+             class="modal-backdrop flex items-center justify-center">
           <div @click.away="closeModal()"
                x-show="open"
                x-transition
@@ -37,7 +43,7 @@
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
-            <div class="flex items-center justify-between p-4 mb-4 rounded-lg">{{ progress.message|safe }}</div>
+            <div class="content px-4 mb-4 max-h-[60vh] overflow-y-auto break-words text-sm">{{ progress.message|safe }}</div>
           </div>
         </div>
       </div>
