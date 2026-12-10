@@ -51,10 +51,16 @@ class TestPaymentUnits:
         )
         assert response.status_code == 201
         assert len(response.data["payment_units"]) == 1
+        assert (response.data["payment_units"][0]["amount"], response.data["payment_units"][0]["org_amount"]) == (
+            500,
+            100,
+        )
         pu = PaymentUnit.objects.get(opportunity=opportunity)
         assert pu.name == "Visit"
         assert pu.amount == 500
         assert pu.org_amount == 100
+        rate = pu.pay_rates.get()
+        assert (rate.flw_amount, rate.org_amount) == (500, 100)
         deliver_units = pu.deliver_units.all()
         required = [d for d in deliver_units if not d.optional]
         optional = [d for d in deliver_units if d.optional]

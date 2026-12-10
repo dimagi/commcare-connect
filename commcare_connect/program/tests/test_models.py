@@ -18,7 +18,7 @@ def test_opportunity_stats():
     assert opportunity.budgeted_workers == 5
     assert opportunity.max_visits_per_user == 600
     assert opportunity.daily_max_visits_per_user == 5
-    assert opportunity.budget_per_visit == 750
+    assert opportunity.flw_budget_per_visit == 750
 
 
 @pytest.mark.django_db

@@ -2,7 +2,7 @@ import datetime
 
 import waffle
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import Http404
 from django.utils.timezone import now
 from rest_framework import viewsets
@@ -25,6 +25,7 @@ from commcare_connect.opportunity.models import (
     OpportunityClaim,
     OpportunityClaimLimit,
     Payment,
+    PaymentUnit,
 )
 from commcare_connect.users.helpers import hq_user_error_response
 from commcare_connect.users.models import User
@@ -37,7 +38,10 @@ class OpportunityViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False)
+        payment_units = PaymentUnit.objects.order_by("pk").prefetch_related("pay_rates")
+        return Opportunity.objects.filter(opportunityaccess__user=self.request.user, archived=False).prefetch_related(
+            Prefetch("paymentunit_set", queryset=payment_units)
+        )
 
 
 class UserLearnProgressView(RetrieveAPIView):

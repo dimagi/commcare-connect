@@ -49,6 +49,7 @@ OPPORTUNITY_DELETIONS: Sequence[ModelDeletion] = (
     # Visits with no access survive the step above, and would PROTECT their deliver units
     ModelDeletion("opportunity", "UserVisit", "opportunity"),
     ModelDeletion("opportunity", "DeliverUnit", "opportunity"),
+    ModelDeletion("opportunity", "PaymentUnitRate", "payment_unit__opportunity"),
     ModelDeletion("opportunity", "PaymentUnit", "opportunity"),
     ModelDeletion("opportunity", "PaymentInvoice", "opportunity"),
     ModelDeletion("opportunity", "OpportunityVerificationFlags", "opportunity"),

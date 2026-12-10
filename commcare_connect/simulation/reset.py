@@ -30,6 +30,7 @@ from commcare_connect.opportunity.models import (
     Payment,
     PaymentInvoice,
     PaymentUnit,
+    PaymentUnitRate,
     UserVisit,
 )
 from commcare_connect.organization.models import Organization
@@ -116,6 +117,7 @@ def _delete(orgs, programs):
     Assessment.objects.filter(**in_opportunities).delete()
     DeliverUnit.objects.filter(payment_unit__opportunity__in=opportunities).update(payment_unit=None)
     PaymentUnit.objects.filter(**in_opportunities).update(parent_payment_unit=None)
+    PaymentUnitRate.objects.filter(payment_unit__opportunity__in=opportunities).delete()
     PaymentUnit.objects.filter(**in_opportunities).delete()
     accesses.delete()
     opportunities.delete()

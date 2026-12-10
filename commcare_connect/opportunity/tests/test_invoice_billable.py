@@ -20,6 +20,7 @@ from commcare_connect.opportunity.tests.invoice_helpers import (
     JAN_END,
     MAR,
     billable_rows,
+    billed_invoice,
     completed_work,
 )
 from commcare_connect.opportunity.utils.invoice_line_items import (
@@ -87,6 +88,24 @@ class TestBillableRows:
         assert row.total_pay.local == Decimal("240")
         assert row.exchange_rate.rate == Decimal("1")
         assert row.total_pay.usd == Decimal("240")
+
+    @pytest.mark.parametrize(
+        "rate, flw_pay, org_pay",
+        [
+            pytest.param({"flw_amount": 150, "org_amount": 30}, "300", "60", id="follows-the-row"),
+            pytest.param({"org_amount": 0}, "200", "0", id="no-org-pay"),
+        ],
+    )
+    def test_prices_at_the_active_pay_rate(self, billing_setup, rate, flw_pay, org_pay):
+        access, payment_unit = billing_setup
+        payment_unit.pay_rates.update(**rate)
+        completed_work(access, payment_unit, approved=2)
+
+        (row,) = billable_rows(access.opportunity, JAN, FEB_END)
+        invoice = billed_invoice(access.opportunity)
+
+        assert (row.flw_pay.local, row.org_pay.local) == (Decimal(flw_pay), Decimal(org_pay))
+        assert invoice.amount == Decimal(flw_pay) + Decimal(org_pay)
 
     @pytest.mark.parametrize(
         "work, end_date_to_month",
