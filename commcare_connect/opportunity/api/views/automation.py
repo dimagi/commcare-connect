@@ -1,3 +1,4 @@
+from django.db.models import prefetch_related_objects
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
@@ -65,6 +66,7 @@ class PaymentUnitCreateView(OpportunityAPIView):
         )
         serializer.is_valid(raise_exception=True)
         payment_units = serializer.save()
+        prefetch_related_objects(payment_units, "pay_rates")
         return Response(
             {"payment_units": PaymentUnitResponseSerializer(payment_units, many=True).data},
             status=status.HTTP_201_CREATED,
