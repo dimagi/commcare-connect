@@ -156,10 +156,11 @@ class OpportunityClaimLimit(models.Model):
         """
         with transaction.atomic():
             opportunity = Opportunity.objects.select_for_update().get(pk=opportunity.pk)
-            remaining_budget = opportunity.remaining_budget
             # Units are funded in creation order, so when the budget runs out mid-claim it is
             # always the most recently added units that go short.
-            for payment_unit in opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"):
+            payment_units = list(opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"))
+            remaining_budget = opportunity.remaining_budget(payment_units)
+            for payment_unit in payment_units:
                 max_visits = cls._max_funded_visits_for_worker(payment_unit, remaining_budget)
                 if max_visits < 1:
                     # budget cannot pay for another visit of this payment unit

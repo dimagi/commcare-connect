@@ -132,15 +132,20 @@ class Opportunity(BaseModel):
                 return False
         return True
 
-    @property
-    def remaining_budget(self) -> int:
+    def remaining_budget(self, payment_units=None) -> int:
+        """payment_units: the opportunity's units with their pay rates, if the caller already loaded them."""
         if self.total_budget is None:
             return 0
-        return self.total_budget - self.claimed_budget
+        return self.total_budget - self.claimed_budget(payment_units)
 
-    @property
-    def claimed_budget(self):
-        return sum(claims.cost for claims in self._claims_by_unit().values())
+    def can_fund_another_worker(self) -> bool:
+        """Whether the remaining budget covers a new worker's full allocation, which a claim needs."""
+        payment_units = list(self.paymentunit_set.prefetch_related("pay_rates"))
+        return self.remaining_budget(payment_units) >= self.budget_per_user_for_units(payment_units)
+
+    def claimed_budget(self, payment_units=None) -> int:
+        """payment_units: the opportunity's units with their pay rates, if the caller already loaded them."""
+        return sum(claims.cost for claims in self._claims_by_unit(payment_units).values())
 
     @property
     def claimed_visits(self):
