@@ -35,11 +35,11 @@ The user clicks the invite link and accepts the opportunity.
 
 ### 3. Learning
 
-The user opens the learn app in CommCare. Forms submitted in CommCare HQ are sent to Connect via the form receiver. Each completed module and assessment is recorded. Once all modules are complete, the user can proceed to claiming.
+The user opens the learn app in CommCare. Forms submitted in CommCare HQ are sent to Connect via the form receiver. Each completed module and assessment is recorded. Once all modules are complete and the user has passed the assessment, they can proceed to claiming.
 
 ### 4. Claiming
 
-After completing learning, the user claims the opportunity via the API. This allocates their share of the budget as visit limits per payment unit. A CommCareHQ mobile worker account is created if one doesn't exist.
+After completing learning, the user claims the opportunity via the API. The server refuses the claim with `LEARNING_INCOMPLETE` until every learn module is done and, if the learn app has a passing score, the user has passed the assessment (`OpportunityAccess.is_learning_requirements_met`). It also refuses with `OPPORTUNITY_FULL` when the remaining budget can't cover the user's share, and `OPPORTUNITY_ENDED` after the end date. A claim allocates their share of the budget as visit limits per payment unit. A CommCareHQ mobile worker account is created if one doesn't exist.
 
 ### 5. Delivery
 

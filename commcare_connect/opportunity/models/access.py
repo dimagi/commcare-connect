@@ -122,6 +122,21 @@ class OpportunityAccess(models.Model):
         return status
 
     @property
+    def is_learning_requirements_met(self):
+        """Whether the worker has finished everything required before claiming.
+
+        That is every learn module, and a passed assessment when the learn app sets a passing score.
+        An opportunity without a learn app, or an app without modules or a passing score, has nothing
+        of that kind to finish.
+        """
+        learn_app = self.opportunity.learn_app
+        if learn_app is None:
+            return True
+        if learn_app.learn_modules.exclude(completedmodule__opportunity_access=self).exists():
+            return False
+        return learn_app.passing_score is None or self.assessment_status == "Passed"
+
+    @property
     def unique_completed_modules(self):
         return self.completedmodule_set.order_by("module", "date").distinct("module")
 
