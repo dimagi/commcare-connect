@@ -86,6 +86,7 @@ def test_invite_is_deterministic_for_a_seed(sim, opportunity):
 
 
 def test_claim_creates_claim_limits_and_hq_user_link(sim, opportunity, workers):
+    sim.learn(opportunity, workers)
     sim.claim(opportunity, workers)
 
     assert OpportunityClaim.objects.filter(opportunity_access__user__in=workers).count() == len(workers)
