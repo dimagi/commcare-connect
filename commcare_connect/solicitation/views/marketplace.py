@@ -1,6 +1,7 @@
 """The public marketplace: open solicitations, not scoped to an organization."""
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -11,7 +12,7 @@ from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.solicitation.filters import MarketplaceFilterSet
-from commcare_connect.solicitation.models import Solicitation, SolicitationAttachment
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication, SolicitationAttachment
 from commcare_connect.solicitation.views.management import FiltersAppliedMixin
 from commcare_connect.utils.file import stored_file_response
 
@@ -35,13 +36,29 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
             Solicitation.objects.invited_to(self.request.user) if self.invited_tab else Solicitation.objects.public()
         )
         # Soonest deadline first.
-        return solicitations.select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+        solicitations = solicitations.select_related(*CARD_RELATED).order_by("application_deadline", "pk")
+        return self._with_own_application(solicitations)
 
     def get_context_data(self, **kwargs):
         tab_counts = {"public": Solicitation.objects.public().count()}
         if self.request.user.is_authenticated:
             tab_counts["invited"] = Solicitation.objects.invited_to(self.request.user).count()
         return super().get_context_data(tab_counts=tab_counts, **kwargs)
+
+    def _with_own_application(self, solicitations):
+        """Gives each solicitation `own_applications`: the current organization's application to it, if any.
+
+        Only for its admins, since only they can open the application.
+        """
+        if not self.request.org_access_level.has_admin:
+            return solicitations
+        return solicitations.prefetch_related(
+            Prefetch(
+                "applications",
+                queryset=SolicitationApplication.objects.filter(organization=self.request.org),
+                to_attr="own_applications",
+            )
+        )
 
 
 class InvitedMarketplaceView(LoginRequiredMixin, MarketplaceListView):
@@ -61,7 +78,7 @@ class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
     def get_queryset(self):
         return (
             Solicitation.objects.filter(status=Solicitation.Status.ACTIVE)
-            .visible_to(self.request.user)
+            .visible_to_applicant(self.request.user)
             .select_related(*CARD_RELATED)
             .prefetch_related("attachments")
         )
@@ -71,7 +88,28 @@ class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
             {"title": _("Marketplace"), "url": reverse("marketplace:list")},
             {"title": self.object.title, "url": self.request.path},
         ]
-        return super().get_context_data(path=path, **kwargs)
+        return super().get_context_data(path=path, **self._applicant_context(), **kwargs)
+
+    def _applicant_context(self):
+        """The current organization's application and where Apply leads, or None to hide them.
+
+        Like the marketplace cards, only the organization the user is working in counts, and only its admins get
+        either. Apply shows until that organization has an application, draft or sent; they then get a link to the
+        application instead. Organizations that can't apply, such as the poster, get neither. Logged-out visitors
+        and users with no organization get Apply too; the Apply page asks the latter to create an organization.
+        """
+        organization = self.request.org if self.request.user.is_authenticated else None
+        if not organization:
+            return {"application": None, "apply_url": self.object.apply_url()}
+        # Only admins can apply as an organization or open its application.
+        if not self.request.org_access_level.has_admin:
+            return {"application": None, "apply_url": None}
+        application = self.object.applications.filter(organization=organization).first()
+        if application is not None:
+            return {"application": application, "apply_url": None}
+        if self.object.cannot_apply_reason(organization):
+            return {"application": None, "apply_url": None}
+        return {"application": None, "apply_url": self.object.apply_url()}
 
 
 class MarketplaceAttachmentView(WaffleSwitchMixin, View):
@@ -83,7 +121,9 @@ class MarketplaceAttachmentView(WaffleSwitchMixin, View):
         attachment = get_object_or_404(
             SolicitationAttachment,
             pk=attachment_id,
-            solicitation__in=Solicitation.objects.filter(status=Solicitation.Status.ACTIVE).visible_to(request.user),
+            solicitation__in=Solicitation.objects.filter(status=Solicitation.Status.ACTIVE).visible_to_applicant(
+                request.user
+            ),
             solicitation__solicitation_id=solicitation_id,
         )
         return stored_file_response(attachment.file, filename=attachment.filename)

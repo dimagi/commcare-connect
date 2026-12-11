@@ -1,3 +1,4 @@
+import os
 from uuid import uuid4
 
 from django.conf import settings
@@ -5,11 +6,12 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Avg, Case, Count, Exists, F, OuterRef, Q, Subquery, When
 from django.db.models.functions import Coalesce
+from django.urls import reverse
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from commcare_connect.opportunity.models import Country, Currency, DeliveryType
-from commcare_connect.organization.models import Organization
+from commcare_connect.organization.models import Organization, UserOrganizationMembership
 from commcare_connect.program.models import Program, ProgramApplication
 from commcare_connect.utils.db import BaseModel
 
@@ -28,6 +30,18 @@ class SolicitationQuerySet(models.QuerySet):
             return self.filter(public=True)
         posted = Organization.objects.filter(pk=OuterRef("organization_id"), members=user)
         return self.filter(Q(public=True) | Q(self._invited(user)) | Q(Exists(posted)))
+
+    def visible_to_applicant(self, user):
+        """``visible_to``, plus solicitations an organization ``user`` administers has sent an application to, so it
+        can still follow that application after the solicitation is made private or its invitation is removed."""
+        if not user.is_authenticated:
+            return self.visible_to(user)
+        sent = SolicitationApplication.objects.filter(
+            solicitation=OuterRef("pk"),
+            organization__memberships__user=user,
+            organization__memberships__role=UserOrganizationMembership.Role.ADMIN,
+        ).exclude(status=SolicitationApplication.Status.DRAFT)
+        return self.visible_to(user) | self.filter(Exists(sent))
 
     def invited_to(self, user):
         if not user.is_authenticated:
@@ -152,6 +166,22 @@ class Solicitation(BaseModel):
     def structure_locked(self):
         """Questions and criteria are fixed once the solicitation leaves draft, so applicants answer the same form."""
         return self.status != self.Status.DRAFT
+
+    def apply_url(self):
+        """The Apply page. It applies as the user's current organization."""
+        return reverse("marketplace:apply", args=[self.solicitation_id])
+
+    def ordered_questions(self):
+        return self.questions.order_by("display_order", "pk")
+
+    def cannot_apply_reason(self, organization):
+        """Why ``organization`` can't apply, or None. The poster can't apply to its own solicitation, and a private one
+        only takes applications from the organizations it invited."""
+        if organization.pk == self.organization_id:
+            return _("%(name)s posted this solicitation, so it can't apply to it.") % {"name": organization.name}
+        if not self.public and not self.invitations.filter(organization=organization).exists():
+            return _("This solicitation is private, and %(name)s wasn't invited to it.") % {"name": organization.name}
+        return None
 
 
 class SolicitationEvaluationCriterion(BaseModel):
@@ -295,6 +325,36 @@ class SolicitationApplication(BaseModel):
             models.UniqueConstraint(fields=["solicitation", "organization"], name="one_application_per_org")
         ]
 
+    @property
+    def applicant_url(self):
+        """Where the applying organization follows this application: its Apply page, which shows it once sent."""
+        return self.solicitation.apply_url()
+
+    @property
+    def is_editable(self):
+        """A draft can still be changed until the solicitation closes."""
+        return self.status == self.Status.DRAFT and self.solicitation.is_open
+
+    @property
+    def is_sent(self):
+        return self.status != self.Status.DRAFT
+
+    def question_answers(self):
+        """Each of the solicitation's questions in order, paired with this application's answer or None."""
+        answers = {answer.question_id: answer for answer in self.answers.all()}
+        return [(question, answers.get(question.pk)) for question in self.solicitation.ordered_questions()]
+
+
+MAX_ANSWER_FILE_NAME_LENGTH = 150
+
+
+def answer_file_path(instance, filename):
+    """Shortens long names, keeping the extension, so the path fits the field. Storage adds a suffix to a name
+    that's already taken, so there's room left for that."""
+    stem, extension = os.path.splitext(os.path.basename(filename))
+    name = stem[: MAX_ANSWER_FILE_NAME_LENGTH - len(extension)] + extension
+    return f"solicitations/answers/{name}"
+
 
 class SolicitationApplicationAnswer(BaseModel):
     """An applicant's response to a single question."""
@@ -302,10 +362,15 @@ class SolicitationApplicationAnswer(BaseModel):
     application = models.ForeignKey(SolicitationApplication, on_delete=models.CASCADE, related_name="answers")
     question = models.ForeignKey(SolicitationQuestion, on_delete=models.CASCADE)
     answer = models.JSONField(null=True, blank=True)  # text / number / choice / date
-    file = models.FileField(upload_to="solicitations/answers/", null=True, blank=True)  # for FILE questions
+    # For FILE questions. Room for a shortened name and the suffix storage adds when a name is taken.
+    file = models.FileField(upload_to=answer_file_path, max_length=255, null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["application", "question"], name="one_answer_per_question")]
+
+    @property
+    def file_name(self):
+        return os.path.basename(self.file.name) if self.file else ""
 
 
 class SolicitationReviewer(BaseModel):
