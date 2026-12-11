@@ -10,8 +10,14 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from commcare_connect.users.forms import ManualUserOTPForm, UserAdminCreationForm, UserSignupForm
+from commcare_connect.users.forms import (
+    ManualUserOTPForm,
+    SelectOrganizationForm,
+    UserAdminCreationForm,
+    UserSignupForm,
+)
 from commcare_connect.users.models import User
+from commcare_connect.users.tests.factories import MembershipFactory
 
 
 class TestUserAdminCreationForm:
@@ -105,3 +111,12 @@ def test_password_reset_does_not_mail_addresses_without_an_account(anonymous_req
     with context.request_context(request):
         form.save(request)
     assert mailoutbox == []
+
+
+@pytest.mark.django_db
+def test_organization_picker_shows_names(user):
+    MembershipFactory(user=user, organization__name="Health Partners")
+
+    form = SelectOrganizationForm(user=user)
+
+    assert [label for _value, label in form.fields["organization"].choices][1:] == ["Health Partners"]
