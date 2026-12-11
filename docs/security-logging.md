@@ -78,7 +78,7 @@ page catches the refusal and answers 200 with a notice, because htmx would not s
 
 `data_exported` is logged when the data leaves, not when an export is requested: on the download of a
 generated file (`utils.celery.download_export_file`) and on each successful GET of an `/export/` API view
-(`data_export.views.BaseDataExportView`), so a paged API export logs one event per page.
+(`data_export.views.base.BaseDataExportView`), so a paged API export logs one event per page.
 
 ## What is never logged
 

@@ -227,9 +227,7 @@ A, B, OPTIONAL_1, OPTIONAL_2 = "a", "b", "optional_1", "optional_2"
         ([(A, YESTERDAY, V.pending), (A, YESTERDAY, V.pending), (B, TODAY, V.pending)], 1),
         # Over-limit and trial visits don't count toward the daily limit
         ([(A, TODAY, V.pending), (A, TODAY, V.over_limit), (A, TODAY, V.trial)], 1),
-        # A delivery needs a visit to only one optional deliver unit, so the least busy one is what the
-        # limit stops
-        ([(A, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending)], 1),
+        # The daily limit doesn't apply to optional deliver units, however busy they are
         (
             [
                 (A, TODAY, V.pending),
@@ -238,8 +236,9 @@ A, B, OPTIONAL_1, OPTIONAL_2 = "a", "b", "optional_1", "optional_2"
                 (OPTIONAL_2, TODAY, V.pending),
                 (OPTIONAL_2, TODAY, V.pending),
             ],
-            2,
+            1,
         ),
+        ([(OPTIONAL_1, TODAY, V.pending), (OPTIONAL_1, TODAY, V.pending)], 0),
     ],
 )
 def test_daily_limit_used(opportunity, visits, used):
@@ -487,3 +486,14 @@ def test_payment_unit_breakdown_template_renders(opportunity):
 
     assert unit.name in html
     assert "Today (all workers):" in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("unit_org_amount, rate_org_amount, has_org_pay", [(0, 2, True), (2, 0, False)])
+def test_get_worker_payments_reads_org_pay_from_the_pay_rate_history(
+    opportunity, unit_org_amount, rate_org_amount, has_org_pay
+):
+    unit = PaymentUnitFactory(opportunity=opportunity, org_amount=unit_org_amount)
+    unit.pay_rates.update(org_amount=rate_org_amount)
+
+    assert get_worker_payments(opportunity).has_org_pay is has_org_pay

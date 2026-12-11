@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ("opportunity", "0161_billed_entities"),
+        ("opportunity", "0163_backfill_payment_unit_rates"),
     ]
 
     operations = [

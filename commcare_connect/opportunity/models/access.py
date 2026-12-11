@@ -159,7 +159,7 @@ class OpportunityClaimLimit(models.Model):
             remaining_budget = opportunity.remaining_budget
             # Units are funded in creation order, so when the budget runs out mid-claim it is
             # always the most recently added units that go short.
-            for payment_unit in opportunity.paymentunit_set.order_by("pk"):
+            for payment_unit in opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"):
                 max_visits = cls._max_funded_visits_for_worker(payment_unit, remaining_budget)
                 if max_visits < 1:
                     # budget cannot pay for another visit of this payment unit
@@ -173,7 +173,7 @@ class OpportunityClaimLimit(models.Model):
                     },
                 )
                 if created:
-                    remaining_budget -= max_visits * cls._budgeted_cost_per_visit(payment_unit)
+                    remaining_budget -= max_visits * payment_unit.budget_cost_per_delivery
 
     @classmethod
     def _max_funded_visits_for_worker(cls, payment_unit, remaining_budget):
@@ -183,14 +183,10 @@ class OpportunityClaimLimit(models.Model):
         """
         if not payment_unit.max_total:
             return 0
-        cost_per_visit = cls._budgeted_cost_per_visit(payment_unit)
+        cost_per_visit = payment_unit.budget_cost_per_delivery
         if not cost_per_visit:
             return payment_unit.max_total
         return min(payment_unit.max_total, remaining_budget // cost_per_visit)
-
-    @staticmethod
-    def _budgeted_cost_per_visit(payment_unit):
-        return payment_unit.amount + payment_unit.org_amount
 
 
 class UserInviteStatus(models.TextChoices):

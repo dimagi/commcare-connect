@@ -1,10 +1,11 @@
 import re
 from datetime import timedelta
 from unittest.mock import patch
-from urllib.parse import unquote
+from urllib.parse import unquote, urlencode
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.timezone import localtime
@@ -15,6 +16,7 @@ from commcare_connect.organization.models import (
     TeamSizeRange,
     UserOrganizationMembership,
 )
+from commcare_connect.users.helpers import CURRENT_ORG_SESSION_KEY
 from commcare_connect.users.models import User
 from commcare_connect.users.tests.factories import OrganizationInviteFactory, UserFactory
 from commcare_connect.utils.tables import DATE_TIME_FORMAT
@@ -144,6 +146,35 @@ class TestOrganizationCreateView:
         membership = UserOrganizationMembership.objects.get(user=user, organization=org)
         assert membership.role == UserOrganizationMembership.Role.ADMIN
         assert org.verified is False
+
+    @pytest.mark.parametrize(
+        "next_url, expected",
+        [
+            ("/solicitations/apply/", "/solicitations/apply/"),
+            # Only a URL on this site is followed; anything else goes to the usual page.
+            ("https://example.com/", None),
+            ("", None),
+            # Not a path, so redirect() would have tried it as a URL pattern name.
+            ("foo", None),
+            ("#top", None),
+        ],
+    )
+    def test_next_url_is_followed_when_safe(self, client, user, next_url, expected):
+        org_name = f"Applying Organization {user.pk}"
+        client.force_login(user)
+
+        response = client.post(f"{self.url()}?{urlencode({'next': next_url})}", data={"name": org_name})
+
+        org = Organization.objects.get(name=org_name)
+        assert response.url == (expected or reverse("opportunity:list", args=(org.slug,)))
+
+    def test_next_url_makes_the_new_organization_current(self, client: Client, user: User) -> None:
+        org_name = f"Applying Organization {user.pk}"
+        client.force_login(user)
+
+        client.post(f"{self.url()}?{urlencode({'next': '/solicitations/'})}", data={"name": org_name})
+
+        assert client.session[CURRENT_ORG_SESSION_KEY] == Organization.objects.get(name=org_name).slug
 
     def test_profile_fields_are_saved(self, client, user):
         client.force_login(user)

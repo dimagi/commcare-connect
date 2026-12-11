@@ -1,3 +1,5 @@
+from operator import attrgetter
+
 from django.db.models import Max, Q, Sum
 from rest_framework import serializers
 
@@ -60,6 +62,8 @@ class CommCareAppSerializer(serializers.ModelSerializer):
 
 
 class PaymentUnitSerializer(serializers.ModelSerializer):
+    amount = serializers.IntegerField(source="current_flw_amount", read_only=True)
+
     class Meta:
         model = PaymentUnit
         fields = ["id", "payment_unit_id", "name", "display_name", "max_total", "max_daily", "amount", "end_date"]
@@ -188,13 +192,14 @@ class OpportunitySerializer(serializers.ModelSerializer):
         return obj.daily_max_visits_per_user or -1
 
     def get_budget_per_visit(self, obj):
-        return obj.budget_per_visit or -1
+        return obj.flw_budget_per_visit or -1
 
     def get_budget_per_user(self, obj):
         return obj.budget_per_user(include_org_pay=False)
 
     def get_payment_units(self, obj):
-        payment_units = PaymentUnit.objects.filter(opportunity=obj).order_by("pk")
+        # OpportunityViewSet loads the units with their pay rates
+        payment_units = sorted(obj.paymentunit_set.all(), key=attrgetter("pk"))
         return MobilePaymentUnitSerializer(payment_units, many=True, context=self.context).data
 
     def get_is_user_suspended(self, obj):

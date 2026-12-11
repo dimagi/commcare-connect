@@ -2,6 +2,7 @@ import datetime
 import uuid
 from collections import Counter
 from functools import partial
+from itertools import cycle
 from types import SimpleNamespace
 
 from django.core.exceptions import PermissionDenied
@@ -69,12 +70,15 @@ class ReviewSteps:
         duplicates=0,
         no_gps=0,
         too_short=0,
+        revisit=None,
     ):
         """Submit ``per_worker`` deliver forms for each worker, spread over the last ``over_days`` days.
 
         ``duplicates``, ``no_gps`` and ``too_short`` are how many of each worker's forms trip that visit flag;
         whether a flag is raised still depends on the opportunity's verification settings, as in real use.
-        ``deliver_unit`` is a deliver-unit slug; defaults to the first one. Returns the created ``UserVisit``s.
+        ``deliver_unit`` is a deliver-unit slug; defaults to the first one. ``revisit`` is a list of earlier
+        ``UserVisit``s: each worker's forms then go to the beneficiaries of their own visits in it, in turn, instead
+        of new ones, as when a delivery needs visits to several deliver units. Returns the created ``UserVisit``s.
         """
         if duplicates + no_gps + too_short >= per_worker:
             raise ValueError(
@@ -96,13 +100,8 @@ class ReviewSteps:
                 username = _commcare_username(worker, app)
                 times = self._visit_times(opportunity, worker, unit, per_worker, over_days, max_duration)
                 knobs = self._assign_knobs(per_worker, duplicates, no_gps, too_short)
-                entities = []
-                for time_start, knob in zip(times, knobs):
-                    if knob == "duplicate":
-                        entity = self.rng.choice(entities)
-                    else:
-                        entity = self._new_entity()
-                        entities.append(entity)
+                entities = self._entities(knobs, _beneficiaries(revisit, worker))
+                for time_start, knob, entity in zip(times, knobs, entities):
                     duration = (
                         TOO_SHORT if knob == "too_short" else min_duration + self._minutes(*EXTRA_DURATION_MINUTES)
                     )
@@ -207,7 +206,8 @@ class ReviewSteps:
         """``count`` form start times over the last ``over_days`` days that the receiver takes as ordinary visits.
 
         Days the worker's claim or the payment unit doesn't cover are skipped, each day stays under the daily
-        limit, and the claim must have room for every visit, so none come out over-limit or trial.
+        limit, and the claim must have room for every visit, so none come out over-limit or trial. The receiver
+        applies neither limit to optional deliver units, so neither does this.
         """
         payment_unit = unit.payment_unit
         claim_limit = (
@@ -222,12 +222,13 @@ class ReviewSteps:
         if claim_limit is None:
             raise ValueError(f"{worker} has no claim limit for {payment_unit.name}; claim the opportunity first.")
         counted = _counted_visits(opportunity, worker, unit)
-        left = claim_limit.max_visits - counted.count()
-        if count > left:
-            raise ValueError(
-                f"{worker} has {left} of {claim_limit.max_visits} {payment_unit.name} visits left on their claim; "
-                f"cannot deliver {count} more without going over the limit."
-            )
+        if not unit.optional:
+            left = claim_limit.max_visits - counted.count()
+            if count > left:
+                raise ValueError(
+                    f"{worker} has {left} of {claim_limit.max_visits} {payment_unit.name} visits left on their claim; "
+                    f"cannot deliver {count} more without going over the limit."
+                )
 
         current = now()
         first_day = max(
@@ -277,6 +278,18 @@ class ReviewSteps:
             knobs[index] = knob
         return knobs
 
+    def _entities(self, knobs, revisited):
+        """The beneficiary of each form: a duplicate repeats an earlier one, the rest go to ``revisited`` in turn,
+        or to new beneficiaries when it is empty. Lazy, so the random choices interleave with the caller's."""
+        next_entity = partial(next, cycle(revisited)) if revisited else self._new_entity
+        entities = []
+        for knob in knobs:
+            if knob == "duplicate":
+                yield self.rng.choice(entities)
+            else:
+                entities.append(next_entity())
+                yield entities[-1]
+
     def _new_entity(self):
         entity_id = str(uuid.UUID(int=self.rng.getrandbits(128), version=4))
         return entity_id, f"{self.rng.choice(FIRST_NAMES)} {self.rng.choice(LAST_NAMES)}"
@@ -292,6 +305,12 @@ class ReviewSteps:
 
     def _minutes(self, low, high):
         return datetime.timedelta(minutes=self.rng.randint(low, high))
+
+
+def _beneficiaries(visits, worker):
+    """The beneficiaries of ``worker``'s visits among ``visits``, in the order first visited."""
+    own_visits = [visit for visit in visits or [] if visit.user_id == worker.id]
+    return list({visit.entity_id: (visit.entity_id, visit.entity_name) for visit in own_visits}.values())
 
 
 def _commcare_username(worker, app):
@@ -339,7 +358,7 @@ def _counted_visits(opportunity, worker, unit):
 def _daily_room(counted, unit, days, count):
     """How many more visits each day takes before the payment unit's daily limit marks them over-limit."""
     max_daily = unit.payment_unit.max_daily
-    if max_daily is None:
+    if max_daily is None or unit.optional:
         return dict.fromkeys(days, count)
     per_day = counted.filter(visit_date__date__in=days).values_list("visit_date__date").annotate(count=Count("id"))
     used = Counter(dict(per_day))

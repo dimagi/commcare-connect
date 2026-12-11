@@ -8,7 +8,8 @@ See [README.md](README.md) for the wider opportunity app.
 
 ```mermaid
 flowchart LR
-    PU[PaymentUnit<br/>amount, org_amount, limits] --> CL[OpportunityClaimLimit<br/>max_visits per worker]
+    PR[PaymentUnitRate<br/>pay rate history] --> PU[PaymentUnit<br/>limits]
+    PU --> CL[OpportunityClaimLimit<br/>max_visits per worker]
     F[Deliver form from HQ] --> UV[UserVisit<br/>one per deliver block]
     UV --> CW[CompletedWork<br/>one per worker + entity + PaymentUnit]
     CW -->|CompletedWorkUpdater| ACC[saved_* accrual fields]
@@ -21,8 +22,8 @@ flowchart LR
 
 There are two payees. The money itself moves outside Connect; Connect only records that a payment was made:
 
-- **The worker (FLW)** earns `PaymentUnit.amount` per approved unit. Their payments are recorded by uploading a payment CSV, which creates `Payment` rows linked to an `OpportunityAccess`.
-- **The organization** earns `PaymentUnit.org_amount` per approved unit, billed together with the FLW pay on a `PaymentInvoice`. Its payment is recorded when a PM marks the invoice paid, which creates a `Payment` row linked to an `Organization` and the invoice.
+- **The worker (FLW)** earns worker pay per approved unit, based on the unit's Active Pay Rate. Their payments are recorded by uploading a payment CSV, which creates `Payment` rows linked to an `OpportunityAccess`.
+- **The organization** earns org pay per approved unit, based on the unit's Active Pay Rate, billed together with the FLW pay on a `PaymentInvoice`. Its payment is recorded when a PM marks the invoice paid, which creates a `Payment` row linked to an `Organization` and the invoice.
 
 ## Model Relationships
 
@@ -58,29 +59,47 @@ erDiagram
 
 | Field                     | Meaning                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `amount`                  | Worker pay per completed unit, in the opportunity's currency (integer)                   |
-| `org_amount`              | Organization pay per completed unit (default 0). Applies to every opportunity            |
+| `amount`                  | Worker pay per completed unit. Kept in step with the Active Pay Rate; read that instead  |
+| `org_amount`              | Organization pay per completed unit (default 0). Kept in step with the Active Pay Rate   |
 | `max_total`               | Maximum units per worker. Required for setup to be complete                              |
-| `max_daily`               | Maximum visits per worker per day. Optional; blank means no daily limit                  |
+| `max_daily`               | Maximum visits per worker per day, per required deliver unit. Blank means no daily limit |
 | `parent_payment_unit`     | Optional parent. A parent unit can only complete as many times as its children completed |
 | `start_date` / `end_date` | Optional window. Visits before`start_date` are `trial`; `end_date` caps the claim limit  |
+
+### PaymentUnitRate
+
+> A payment unit's pay rate history: one row per pay rate, in the opportunity's currency.
+
+| Field                           | Meaning                                                                |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `flw_amount`                    | Worker pay per completed unit (integer)                                |
+| `org_amount`                    | Organization pay per completed unit (default 0)                        |
+| `effective_from`                | First day the rate applies                                             |
+| `cancelled_by` / `cancelled_on` | Set when a scheduled rate is cancelled; a cancelled rate never applies |
+
+- **Active Pay Rate:** the latest live (not cancelled) rate with `effective_from` on or before today. `PaymentUnit.active_pay_rate()` returns it; pay and invoices read worker and org pay from it once per work. `current_flw_amount`, `current_org_amount` and `budget_cost_per_delivery` read it for budgets, the payment unit pages and the mobile, export and automation APIs.
+- **Initial Pay Rate:** every unit gets a row, dated the day it is created, when it is saved for the first time. Existing units got one from migration 0161, dated the opportunity's start date or today if it hadn't started.
+- **Editing pay** on the payment unit form updates the Active Pay Rate in place, along with `amount`/`org_amount`.
+- **No Active Pay Rate:** only a unit created during the deploy. Pay falls back to `amount`/`org_amount` and logs an error; `./manage.py backfill_pay_rates` gives it a row.
+- **Stale Active Pay Rate:** a pay edit made by old code during the deploy changes only `amount`/`org_amount`. `./manage.py backfill_pay_rates` also copies those to the Active Pay Rate wherever they differ.
+- Rows are never deleted except with their opportunity (`PROTECT`).
 
 ### DeliverUnit
 
 A deliver block in the deliver app's forms (identified by `slug`). It belongs to an opportunity and to that opportunity's deliver app, and points at the `PaymentUnit` it pays toward. When a new opportunity reuses an app, it gets its own units, so setting up its payment units leaves the earlier opportunity's units alone. A unit's payment unit always belongs to the unit's own opportunity. Migrations 0156–0158 gave units from before this an owner, split the ones several opportunities had used, and deleted those no opportunity used (CCCT-3057). A `PaymentUnit` can have several deliver units:
 
-- **Required** (`optional=False`): every required unit must be submitted for the payment unit to count as completed.
-- **Optional** (`optional=True`): at least one optional unit must also be submitted, if any exist.
+- **Required** (`optional=False`): every required unit must be submitted for the payment unit to count as completed. A payment unit needs at least one; the payment unit form and the automation API both refuse one without.
+- **Optional** (`optional=True`): at least one optional unit must also be submitted, if any exist. Optional units don't count against `max_visits` or `max_daily` (see Visit processing).
 
 ### Claim limits and budget
 
 When a worker claims an opportunity, `OpportunityClaimLimit.create_claim_limits()` gives them one `OpportunityClaimLimit` per payment unit:
 
-- `max_visits = min(max_total, remaining_budget // (amount + org_amount))`
+- `max_visits = min(max_total, remaining_budget // budget_cost_per_delivery)`, where `budget_cost_per_delivery` is the unit's Active Pay Rate worker pay plus org pay
 - Units are funded in `pk` order, drawing down the remaining budget, so the newest units go short first.
 - A unit the budget cannot fund gets **no** claim limit row, and deliver forms for it are rejected with a 400.
 
-The opportunity budget counts both worker and organization pay: `claimed_budget = Σ max_visits × (amount + org_amount)`.
+The opportunity budget counts both worker and organization pay: `claimed_budget = Σ max_visits × budget_cost_per_delivery`. The payment unit form and the automation API check a new or edited unit's budget at the pay entered, since it has no pay rate yet.
 
 - A claim is refused unless the remaining budget covers the worker's full allocation across all payment units.
 - `PaymentUnit.max_total` is the default for new claims only. Changing it, or the unit's `end_date`, leaves existing claim limits alone.
@@ -137,7 +156,7 @@ flowchart TD
 
 The claim limit row is locked with `select_for_update()` while this runs, so concurrent submissions for the same worker and payment unit cannot both pass the limit checks.
 
-Limits are counted **per deliver unit** and exclude `over_limit` and `trial` visits. Only auto-approved visits get `review_status=agree` here. Every other visit needs a PM to agree before it can be paid.
+Limits are counted **per deliver unit** and exclude `over_limit` and `trial` visits. `max_visits` and `max_daily` only apply to required deliver units: a payment unit is paid at most once per visit to each required unit, so those visits alone keep pay within the claim's budget. Counting optional visits too would bar deliveries the budget still has room for. The claim end dates apply to every visit. Only auto-approved visits get `review_status=agree` here. Every other visit needs a PM to agree before it can be paid.
 
 - **Duplicates**: a visit is a `duplicate` when the same worker already has a visit to the same deliver unit with the same `entity_id`. If the opportunity's `duplicate` verification flag is on, it keeps that status and is flagged. If the flag is off, it goes back to `pending` and is checked like any other visit. Under automatic verification the flag is always off and can't be turned on, so a duplicate with no other flags is approved and paid.
 - **Automatic verification**: every new opportunity gets `automatic_visit_verification` while the `automatic_visit_verification` switch is on, and there is no setting to turn it off. Approving or rejecting visits by hand is then disabled.
@@ -200,8 +219,9 @@ With `auto_approve_payments` off, nothing approves `CompletedWork`: only form pr
 
 ```text
 if status == approved and approved_count > 0:
-    saved_payment_accrued         = approved_count × payment_unit.amount
-    saved_org_payment_accrued     = approved_count × payment_unit.org_amount
+    pay_rate                      = payment_unit.active_pay_rate()   # read once, so both amounts match
+    saved_payment_accrued         = approved_count × pay_rate.flw_amount
+    saved_org_payment_accrued     = approved_count × pay_rate.org_amount
     saved_payment_accrued_usd     = saved_payment_accrued     / rate(status_modified_date)
     saved_org_payment_accrued_usd = saved_org_payment_accrued / rate(status_modified_date)
 else:
@@ -210,6 +230,8 @@ else:
 saved_completed_count = completed
 saved_approved_count  = approved
 ```
+
+Each recalculation uses the Active Pay Rate of that day, so work approved before a pay edit is repriced the next time it is recalculated.
 
 The rate comes from `ExchangeRate.latest_exchange_rate()`: the newest stored rate on or before the approval date. If none is stored, it fetches one from OpenExchangeRates synchronously. USD opportunities use a rate of 1. Because the rate is tied to the approval date, later rate changes do not alter accrued USD.
 
@@ -326,7 +348,7 @@ flowchart TD
     B -->|yes: late delta| D[Approved on or before end_date<br/>start_date ignored]
     C --> E[billed_count = saved_approved_count − invoiced_approved_count]
     D --> E
-    E --> F[Price at the billed month's exchange rate<br/>FLW: billed_count × amount<br/>Org: billed_count × org_amount]
+    E --> F[Price at the billed month's exchange rate<br/>FLW: billed_count × Active Pay Rate worker pay<br/>Org: billed_count × Active Pay Rate org pay]
     F --> G[Create CompletedWorkInvoice row]
     G --> H[invoiced_approved_count = saved_approved_count]
     H --> I[Invoice amount = Σ FLW + org pay]

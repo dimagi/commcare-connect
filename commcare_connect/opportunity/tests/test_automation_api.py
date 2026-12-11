@@ -51,10 +51,16 @@ class TestPaymentUnits:
         )
         assert response.status_code == 201
         assert len(response.data["payment_units"]) == 1
+        assert (response.data["payment_units"][0]["amount"], response.data["payment_units"][0]["org_amount"]) == (
+            500,
+            100,
+        )
         pu = PaymentUnit.objects.get(opportunity=opportunity)
         assert pu.name == "Visit"
         assert pu.amount == 500
         assert pu.org_amount == 100
+        rate = pu.pay_rates.get()
+        assert (rate.flw_amount, rate.org_amount) == (500, 100)
         deliver_units = pu.deliver_units.all()
         required = [d for d in deliver_units if not d.optional]
         optional = [d for d in deliver_units if d.optional]
@@ -133,6 +139,20 @@ class TestPaymentUnits:
             payment_units=[_payment_unit(required=[du1.id], optional=[du1.id])],
         )
         assert response.status_code == 400
+
+    @pytest.mark.parametrize("required", [None, []], ids=["missing", "empty"])
+    def test_payment_unit_needs_a_required_deliver_unit(
+        self, api_client, program_manager_org_user_admin, opp_with_deliver_units, required
+    ):
+        opportunity, _, du2 = opp_with_deliver_units
+        payment_unit = _payment_unit(required=required or [], optional=[du2.id])
+        if required is None:
+            del payment_unit["required_deliver_units"]
+        api_client.force_authenticate(program_manager_org_user_admin)
+        response = _post_payment_units(api_client=api_client, opportunity=opportunity, payment_units=[payment_unit])
+        assert response.status_code == 400
+        assert "required_deliver_units" in response.data["payment_units"][0]
+        assert not PaymentUnit.objects.filter(opportunity=opportunity).exists()
 
     def test_payment_unit_rejects_start_before_opportunity(
         self, api_client, program_manager_org_user_admin, opp_with_deliver_units

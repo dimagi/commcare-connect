@@ -5,7 +5,7 @@ set -o pipefail
 set -o nounset
 
 if [ $# -eq 0 ]; then
-  exec "/start_migrate"
+  exec "/start"
 else
   exec "$@"
 fi
