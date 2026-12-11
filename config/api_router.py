@@ -7,6 +7,7 @@ from commcare_connect.opportunity.api.views.automation import (
     InviteUsersView,
     OpportunityActivateView,
     PaymentUnitCreateView,
+    WorkerMessageView,
     WorkerSuspendView,
     WorkerUnsuspendView,
 )
@@ -88,5 +89,10 @@ urlpatterns = [
         "opportunities/<uuid:opportunity_id>/workers/unsuspend/",
         WorkerUnsuspendView.as_view(),
         name="workers_unsuspend",
+    ),
+    path(
+        "opportunities/<uuid:opportunity_id>/workers/message/",
+        WorkerMessageView.as_view(),
+        name="workers_message",
     ),
 ]

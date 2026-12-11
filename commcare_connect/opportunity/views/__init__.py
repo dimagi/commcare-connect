@@ -38,7 +38,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
-from django.views.generic import DetailView, UpdateView
+from django.views.generic import DetailView, FormView, UpdateView
 from django_tables2 import RequestConfig, SingleTableView
 from geopy import distance
 from waffle import flag_is_active, switch_is_active
@@ -51,6 +51,7 @@ from commcare_connect.form_receiver.serializers import XFormSerializer
 from commcare_connect.microplanning.models import WorkAreaInaccessibilityRequest
 from commcare_connect.opportunity.app_xml import AppNoBuildException
 from commcare_connect.opportunity.decorators import require_manual_visit_verification
+from commcare_connect.opportunity.exceptions import WorkersNotFound
 from commcare_connect.opportunity.filters import (
     FilterMixin,
     OpportunityListFilterSet,
@@ -102,7 +103,12 @@ from commcare_connect.opportunity.models import (
     VisitReviewStatus,
     VisitValidationStatus,
 )
-from commcare_connect.opportunity.services import suspend_workers, unsuspend_workers
+from commcare_connect.opportunity.services import (
+    accepted_workers_queryset,
+    message_workers,
+    suspend_workers,
+    unsuspend_workers,
+)
 from commcare_connect.opportunity.tables import (
     DeliverUnitTable,
     LearnModuleTable,
@@ -128,6 +134,7 @@ from commcare_connect.opportunity.tasks import (
     send_push_notification_task,
     update_user_and_send_invite,
 )
+from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
 from commcare_connect.opportunity.visit_import import (
     PAYMENT_IMPORT_FORMATS,
     ImportException,
@@ -452,13 +459,7 @@ class OpportunityDashboard(OpportunityObjectMixin, DetailView):
         def display_limit(value):
             return _("Unlimited") if value is None else str(value)
 
-        context["path"] = [
-            {"title": "Opportunities", "url": reverse("opportunity:list", kwargs={"org_slug": request.org.slug})},
-            {
-                "title": object.name,
-                "url": reverse("opportunity:detail", args=(request.org.slug, object.opportunity_id)),
-            },
-        ]
+        context["path"] = opportunity_breadcrumbs(request.org.slug, object)
 
         context["resources"] = [
             {"name": "Learn App", "count": learn_module_count, "icon": "fa-book-open"},
@@ -672,16 +673,13 @@ def add_budget_existing_users(request, org_slug=None, opp_id=None):
             }
         )
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(request.org.slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(request.org.slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        request.org.slug,
+        request.opportunity,
         {
             "title": "Add budget",
         },
-    ]
+    )
 
     per_visit_cost = request.opportunity.per_visit_cost_by_claim(opportunity_claims)
     return render(
@@ -954,16 +952,13 @@ def edit_payment_unit(request, org_slug=None, opp_id=None, pk=None):
         else:
             return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=request.opportunity.opportunity_id)
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(request.org.slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(request.org.slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        request.org.slug,
+        request.opportunity,
         {
             "title": "Payment unit",
         },
-    ]
+    )
     return render(
         request,
         "components/form.html",
@@ -1024,7 +1019,7 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
     payment.delete()
 
     send_push_notification_task.delay(
-        [opportunity_access.user_id],
+        [opportunity_access.user.username],
         _("Payment updated"),
         _("There has been an adjustment to your earnings for {}.").format(opportunity_access.opportunity.name),
         extra_data={
@@ -1040,43 +1035,41 @@ def payment_delete(request, org_slug=None, opp_id=None, access_id=None, pk=None)
     return redirect("opportunity:worker_payments", org_slug, opp_id)
 
 
-@opp_admin_access_required
-@opportunity_required
-def send_message_mobile_users(request, org_slug=None, opp_id=None):
-    user_ids = OpportunityAccess.objects.filter(opportunity=request.opportunity, accepted=True).values_list(
-        "user_id", flat=True
-    )
-    users = User.objects.filter(pk__in=user_ids)
-    form = SendMessageMobileUsersForm(users=users, data=request.POST or None)
+@method_decorator(opp_admin_access_required, name="dispatch")
+class SendMessageMobileUsersView(OpportunityObjectMixin, FormView):
+    form_class = SendMessageMobileUsersForm
+    template_name = "opportunity/send_message.html"
 
-    if form.is_valid():
-        selected_user_ids = form.cleaned_data["selected_users"]
-        title = form.cleaned_data["title"]
-        body = form.cleaned_data["body"]
-        send_push_notification_task.delay(selected_user_ids, title, body)
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["workers"] = accepted_workers_queryset(self.get_opportunity())
+        return kwargs
 
-        return redirect("opportunity:detail", org_slug=request.org.slug, opp_id=opp_id)
+    def form_valid(self, form):
+        data = form.cleaned_data
+        try:
+            message_workers(self.get_opportunity(), data["selected_users"], data["title"], data["body"])
+        except WorkersNotFound as error:
+            # A worker stopped being a recipient between the form check and the send.
+            form.add_error("selected_users", error.message)
+            return self.form_invalid(form)
+        return super().form_valid(form)
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(org_slug, request.opportunity.opportunity_id)),
-        },
-        {"title": "Send Message", "url": request.path},
-    ]
-    return render(
-        request,
-        "opportunity/send_message.html",
-        context=dict(
-            title=f"{request.org.slug} - {request.opportunity.name}",
+    def get_success_url(self):
+        return reverse("opportunity:detail", args=(self.request.org.slug, self.get_opportunity().opportunity_id))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        opportunity = self.get_opportunity()
+        org_slug = self.request.org.slug
+        context.update(
+            title=f"{org_slug} - {opportunity.name}",
             form_title="Send Message",
-            form=form,
-            users=users,
-            user_ids=list(user_ids),
-            path=path,
-        ),
-    )
+            # The "select all" checkbox reads these.
+            usernames=[username for username, _name in context["form"].fields["selected_users"].choices],
+            path=opportunity_breadcrumbs(org_slug, opportunity, {"title": "Send Message", "url": self.request.path}),
+        )
+        return context
 
 
 @opp_standard_access_required
@@ -1314,17 +1307,14 @@ def verification_flags_config(request, org_slug=None, opp_id=None):
                 fj_form.save()
         messages.success(request, "Verification rules saved successfully.")
 
-    path = [
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-        {
-            "title": request.opportunity.name,
-            "url": reverse("opportunity:detail", args=(org_slug, request.opportunity.opportunity_id)),
-        },
+    path = opportunity_breadcrumbs(
+        org_slug,
+        request.opportunity,
         {
             "title": _("Verification Rules Configuration"),
             "url": request.path,
         },
-    ]
+    )
     return render(
         request,
         "opportunity/verification_flags_config.html",
@@ -1399,11 +1389,7 @@ def suspended_users_list(request, org_slug=None, opp_id=None):
         }
     )
     path.extend(
-        [
-            {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-            {"title": request.opportunity.name, "url": reverse("opportunity:detail", args=(org_slug, opp_id))},
-            {"title": "Suspended Users", "url": request.path},
-        ]
+        opportunity_breadcrumbs(org_slug, request.opportunity, {"title": "Suspended Users", "url": request.path})
     )
     return render(
         request, "opportunity/suspended_users.html", dict(table=table, opportunity=request.opportunity, path=path)
