@@ -33,6 +33,7 @@ saying who made the change. Because the triggers run in the database, every writ
 | `Opportunity` | `active`; `supervising_organization`; `api_key` | `OpportunityActiveEvent`; `OpportunitySupervisingOrganizationEvent`; `OpportunityApiKeyEvent` | `active_events`; `supervising_organization_events`; `api_key_events` |
 | `AssignedTask` | `due_date` | `AssignedTaskDueDateEvent` | `due_date_events` |
 | `PaymentInvoice` | `status` | `PaymentInvoiceStatusEvent` | `status_events` |
+| `PaymentUnitRate` | `flw_amount`, `org_amount`; insert, update (rates from before the tracker got a `baseline` event) | `PaymentUnitRateEvent` | `amount_events` |
 | `WorkArea` | Status, assignment and expected-visit fields | `WorkAreaExpectedVisitCountWorkAreaGroupStatusOpportunityAccessExcludedReasonEvent` | `expected_visit_count_work_area_group_status_opportunity_access_excluded_reason_events` |
 
 The decorators on the models are the source of truth; check them before relying on this table.

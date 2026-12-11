@@ -17,6 +17,9 @@ def _days_from_today(days):
 
 
 migration = importlib.import_module("commcare_connect.opportunity.migrations.0163_backfill_payment_unit_rates")
+amount_events_migration = importlib.import_module(
+    "commcare_connect.opportunity.migrations.0165_paymentunitrate_amount_events"
+)
 
 
 @pytest.fixture(params=[migration, command], ids=["migration", "command"])
@@ -131,3 +134,19 @@ class TestBackfillPayRates:
         assert (rate.flw_amount, rate.org_amount) == (flw_amount_after, 1)
         assert in_step.pay_rates.get().flw_amount == 5
         assert message in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_existing_rates_get_a_starting_event_so_their_first_edit_shows_old_amounts():
+    unit = PaymentUnitFactory(amount=4, org_amount=1)
+    tracked = PaymentUnitFactory()
+    # Act like a rate from before tracking started
+    unit.pay_rates.get().amount_events.all().delete()
+
+    amount_events_migration._record_existing_amounts(apps)
+
+    assert tracked.pay_rates.get().amount_events.count() == 1
+    unit.amount = 8
+    unit.save()
+    edits = unit.pay_rates.get().amount_edits()
+    assert [(edit.old_flw_amount, edit.old_org_amount, edit.new_flw_amount) for edit in edits] == [(4, 1, 8)]

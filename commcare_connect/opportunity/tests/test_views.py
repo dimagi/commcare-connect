@@ -78,6 +78,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentFactory,
     PaymentInvoiceFactory,
     PaymentUnitFactory,
+    PaymentUnitRateFactory,
     TaskTypeFactory,
     UserInviteFactory,
     UserVisitFactory,
@@ -86,6 +87,7 @@ from commcare_connect.opportunity.utils.invoice_export import invoice_pdf_filena
 from commcare_connect.opportunity.views import (
     OpportunityList,
     _fixed_hq_server,
+    _pay_rate_rows,
     add_api_key,
     api_key_owner_warning,
     get_export_task_id,
@@ -2153,6 +2155,7 @@ class TestAddPaymentUnitView:
 
         payment_unit = PaymentUnit.objects.get(opportunity=pm_opportunity, name="Test Payment Unit")
         assert payment_unit.org_amount == 50
+        assert payment_unit.pay_rates.get().created_by == user.email
 
 
 @pytest.mark.django_db
@@ -2176,6 +2179,65 @@ class TestEditPaymentUnit:
         client.force_login(request.getfixturevalue(user_fixture))
         response = client.get(self._url(org.slug, pm_opportunity.opportunity_id, payment_unit.payment_unit_id))
         assert response.status_code == expected
+
+    def test_shows_pay_rates_and_records_who_edits_pay(
+        self, client, program_manager_org, program_manager_org_user_admin, pm_opportunity
+    ):
+        payment_unit = PaymentUnitFactory(
+            opportunity=pm_opportunity, amount=4, org_amount=1, max_total=10, max_daily=2
+        )
+        deliver_unit = DeliverUnitFactory(app=pm_opportunity.deliver_app, payment_unit=payment_unit)
+        client.force_login(program_manager_org_user_admin)
+        url = self._url(program_manager_org.slug, pm_opportunity.opportunity_id, payment_unit.payment_unit_id)
+
+        post_response = client.post(
+            url,
+            data={
+                "name": payment_unit.name,
+                "description": payment_unit.description,
+                "amount": 8,
+                "org_amount": 1,
+                "max_total": 10,
+                "max_daily": 2,
+                "required_deliver_units": [deliver_unit.id],
+            },
+        )
+        assert post_response.status_code == HTTPStatus.FOUND
+        response = client.get(url)
+
+        active = response.context["active_pay_rate"]
+        assert active.rate.flw_amount == 8
+        assert active.badge_class == "positive-light"
+        assert active.set_by is None
+        [edit] = active.edits
+        assert (edit.edit.old_flw_amount, edit.edit.new_flw_amount) == (4, 8)
+        assert edit.edited_by == program_manager_org_user_admin.name
+        assert "Rate History" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_pay_rate_rows_name_users(opportunity):
+    pm = UserFactory(email="pm@example.com", name="Mary PM")
+    unit = PaymentUnitFactory(opportunity=opportunity)
+    PaymentUnitRateFactory(payment_unit=unit, created_by=pm.email)
+    PaymentUnitRateFactory(
+        payment_unit=unit,
+        effective_from=now().date() + timedelta(days=2),
+        created_by="gone@example.com",
+        cancelled_by=pm.email,
+        cancelled_on=now(),
+    )
+
+    rows = _pay_rate_rows(unit)
+
+    assert [(row.set_by, row.cancelled_by) for row in rows] == [
+        ("gone@example.com", "Mary PM"),
+        ("Mary PM", ""),
+        # Written by the system, as the backfill's rates are: no creator or date to show
+        (None, ""),
+    ]
+    assert rows[-1].set_on is None
+    assert rows[1].set_on is not None
 
 
 @pytest.mark.django_db
