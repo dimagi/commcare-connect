@@ -176,7 +176,8 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
             "date_of_expense",
         )
         widgets = {
-            "date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            # `readonly`, not `disabled`: browsers leave disabled fields out of the POST.
+            "date": forms.DateInput(attrs={"type": "date", "readonly": "readonly"}, format="%Y-%m-%d"),
             "start_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "end_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "title": forms.TextInput(attrs={"placeholder": _("e.g. October Services")}),
@@ -216,10 +217,9 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
     def _prepare_mode_and_initials(self):
         if self.read_only:
             self.fields["status"] = forms.CharField(required=False, label=gettext("Invoice Status"))
-            for field in self.fields.values():
-                field.widget.attrs["readonly"] = "readonly"
-        else:
-            self.fields["date"].widget.attrs.update({"readonly": "readonly"})
+            for name, field in self.fields.items():
+                # The currency toggle stays enabled so the user can switch which values they see.
+                field.disabled = name != "usd_currency"
 
         if not self.instance.pk:
             self.fields["invoice_number"].initial = generate_invoice_number()
@@ -268,7 +268,7 @@ class AutomatedPaymentInvoiceForm(forms.ModelForm):
             self.fields["end_date"].initial = str(get_end_date_for_invoice(start_date))
 
         if self.read_only and self.status == InvoiceStatus.PENDING_NM_REVIEW and not self.is_opportunity_pm:
-            self.fields["description"].widget.attrs.pop("readonly", None)
+            self.fields["description"].disabled = False
 
     def _prepare_custom_fields(self):
         self.fields["usd_currency"].widget.attrs.update(

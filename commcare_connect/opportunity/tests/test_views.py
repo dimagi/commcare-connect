@@ -42,6 +42,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
     OpportunityAccess,
     OpportunityActiveEvent,
+    OpportunityClaim,
     OpportunityClaimLimit,
     Payment,
     PaymentInvoice,
@@ -280,6 +281,32 @@ def test_add_budget_existing_users_per_visit_cost_includes_org_amount(
 
     per_visit_costs = json.loads(response.context["per_visit_costs_json"])
     assert per_visit_costs[str(claim.id)] == 33984
+
+
+@pytest.mark.django_db
+def test_add_budget_costs_read_the_pay_rate_history(opportunity: Opportunity):
+    opportunity.total_budget = 1000
+    opportunity.save(update_fields=["total_budget"])
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=3, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=2)
+    claim = OpportunityClaimFactory(opportunity_access__opportunity=opportunity)
+    OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=unit, max_visits=5)
+    OpportunityClaimFactory(opportunity_access__opportunity=opportunity)  # no claim limits, so not listed
+    claims = OpportunityClaim.objects.filter(opportunity_access__opportunity=opportunity)
+
+    assert opportunity.per_visit_cost_by_claim(claims) == {claim.id: 9}
+
+    form = AddBudgetExistingUsersForm(
+        opportunity_claims=claims,
+        opportunity=opportunity,
+        data={
+            "selected_users": [claim.id],
+            "number_of_visits": 2,
+            "adjustment_type": AddBudgetExistingUsersForm.AdjustmentType.INCREASE_VISITS,
+        },
+    )
+    assert form.is_valid(), form.errors
+    assert form.budget_change == 18
 
 
 @pytest.mark.django_db
@@ -1884,10 +1911,10 @@ class TestInvoiceReviewView(BaseTestInvoiceView):
             form = response.context["form"]
             assert form.read_only is True
             for field_name, field in form.fields.items():
-                if field_name == "description":
-                    assert field.widget.attrs.get("readonly") is None, f"Field {field_name} should be editable"
+                if field_name in ("description", "usd_currency"):
+                    assert not field.disabled, f"Field {field_name} should not be disabled"
                 else:
-                    assert field.widget.attrs.get("readonly") == "readonly", f"Field {field_name} should be readonly"
+                    assert field.disabled, f"Field {field_name} should be disabled"
 
         response = client.get(url)
         assert_readonly_form(response)

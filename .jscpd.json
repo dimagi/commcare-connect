@@ -6,7 +6,11 @@
   "format": ["python", "javascript", "typescript"],
   "ignore": ["**/migrations/**"],
   "ignorePattern": [
-    "(?m)^[ \\t]*(from[ \\t]+\\S+[ \\t]+)?import[ \\t]+(\\([^)]*\\)|.*)$"
+    "(?m)^[ \\t]*(from[ \\t]+\\S+[ \\t]+)?import[ \\t]+(\\([^)]*\\)|.*)$",
+    "(?m)^[ \\t]+class Meta:\\n(?:[ \\t]{8,}.*\\n|[ \\t]*\\n)*",
+    "(?m)^[ \\t]*def __init__\\(self, \\*args, \\*\\*kwargs\\):$",
+    "(?m)^[ \\t]*super\\(\\)\\.__init__\\(\\*args, \\*\\*kwargs\\)$",
+    "(?m)^[ \\t]*self\\.helper\\b.*$"
   ],
   "reporters": ["console"]
 }

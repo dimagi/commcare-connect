@@ -52,6 +52,7 @@ from commcare_connect.opportunity.models import (
     OpportunitySupervisingOrganizationEvent,
     PaymentInvoice,
     PaymentUnit,
+    PaymentUnitRate,
     TaskTypeModeChoices,
     VisitValidationStatus,
 )
@@ -361,6 +362,7 @@ class TestOpportunityChangeForm:
 
     def test_for_incomplete_opp(self, base_form_data, valid_opportunity):
         data = data = base_form_data.copy()
+        PaymentUnitRate.objects.filter(payment_unit__opportunity=valid_opportunity).delete()
         PaymentUnit.objects.filter(opportunity=valid_opportunity).delete()  # making opp incomplete explicitly
         form = OpportunityChangeForm(data=data, instance=valid_opportunity)
         assert not form.is_valid()
@@ -1154,7 +1156,7 @@ class TestAutomatedPaymentInvoiceForm:
         entities["other"].save()
         form = self._form(valid_opportunity, instance=invoice, read_only=True)
         assert form.fields["bill_to"].initial == f"Dimagi South Africa\n{entities['other'].address}"
-        assert form.fields["bill_to"].widget.attrs["readonly"] == "readonly"
+        assert form.fields["bill_to"].disabled
 
     def test_form_initialization(self, valid_opportunity):
         valid_opportunity.start_date = datetime.date(2025, 1, 15)
@@ -1484,10 +1486,7 @@ class TestAutomatedPaymentInvoiceForm:
         )
 
         for name, field in form.fields.items():
-            if name == "description":
-                assert field.widget.attrs.get("readonly") is None
-            else:
-                assert field.widget.attrs.get("readonly") == "readonly"
+            assert field.disabled is (name not in ("description", "usd_currency")), name
 
         assert form.fields["start_date"].initial == "2025-10-01"
         assert form.fields["end_date"].initial == "2025-10-31"
@@ -2052,6 +2051,40 @@ class TestPaymentUnitFormBudgetValidation:
         assert form.is_valid() == expect_valid
         if not expect_valid:
             assert any("budget cannot give the full limit" in e for e in form.non_field_errors())
+
+    @pytest.mark.parametrize(
+        "edit_existing, total_budget, expect_valid",
+        [
+            # The unit's row says 20 per delivery, but the check prices the entered 5: 100 × 5 × 3 = 1500
+            pytest.param(True, 1500, True, id="entered-pay-wins-over-the-row"),
+            # The existing unit's row says 10, not its field's 5: 100 × (5 + 10) × 3 = 4500 needed
+            pytest.param(False, 3000, False, id="existing-units-priced-from-their-row"),
+        ],
+    )
+    def test_budget_validation_reads_the_pay_rate_history(
+        self, opportunity, edit_existing, total_budget, expect_valid
+    ):
+        unit = PaymentUnitFactory(opportunity=opportunity, max_total=100, amount=5, org_amount=0)
+        unit.pay_rates.update(flw_amount=20 if edit_existing else 10)
+        opportunity.total_budget = total_budget
+        opportunity.save()
+        OpportunityClaimFactory.create_batch(
+            3, opportunity_access__opportunity=opportunity, opportunity_access__accepted=True
+        )
+
+        form = _payment_unit_form(opportunity, {"max_total": 100}, instance=unit if edit_existing else None)
+
+        assert form.is_valid() == expect_valid
+
+
+@pytest.mark.django_db
+def test_payment_unit_form_starts_from_the_active_pay_rate(opportunity):
+    unit = PaymentUnitFactory(opportunity=opportunity, amount=4, org_amount=1)
+    unit.pay_rates.update(flw_amount=7, org_amount=3)
+
+    form = _payment_unit_form(opportunity, instance=unit)
+
+    assert (form.initial["amount"], form.initial["org_amount"]) == (7, 3)
 
 
 def _payment_unit_form(opportunity, data=None, instance=None, deliver_units=None):

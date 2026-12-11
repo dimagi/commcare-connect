@@ -29,7 +29,7 @@ from commcare_connect.opportunity.worker_progress_types import (
 
 
 def get_delivery_allocation(opportunity: Opportunity) -> DeliveryAllocation:
-    payment_units = list(opportunity.paymentunit_set.order_by("pk"))
+    payment_units = list(opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"))
     limit_by_unit = opportunity.allotted_visits_by_unit(payment_units)
     status_counts_by_unit = _status_counts_by_payment_unit(opportunity)
     active_worker_count, synced_worker_count = _active_and_synced_worker_counts(opportunity)
@@ -48,7 +48,7 @@ def get_delivery_allocation(opportunity: Opportunity) -> DeliveryAllocation:
 
 def get_payment_unit_breakdown(opportunity: Opportunity) -> PaymentUnitBreakdown:
     """The Delivery Allocation card's per payment unit usage, which the dashboard loads only when it is opened."""
-    payment_units = list(opportunity.paymentunit_set.order_by("pk"))
+    payment_units = list(opportunity.paymentunit_set.order_by("pk").prefetch_related("pay_rates"))
     limit_by_unit = opportunity.allotted_visits_by_unit(payment_units)
     status_counts_by_unit = _status_counts_by_payment_unit(opportunity)
     daily_limit_used_by_unit = _daily_limit_used_by_payment_unit(
@@ -74,7 +74,7 @@ def get_payment_unit_breakdown(opportunity: Opportunity) -> PaymentUnitBreakdown
 
 
 def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
-    # One query; worker pay reuses the Worker Payments card's subqueries so the two cards always agree
+    # Worker pay reuses the Worker Payments card's subqueries so the two cards always agree
     totals = (
         Opportunity.objects.filter(pk=opportunity.pk)
         .select_related("currency")
@@ -82,7 +82,6 @@ def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
             total_accrued=total_accrued_sq(),
             total_paid=total_paid_sq(),
             org_earned=total_org_accrued_sq(),
-            has_org_pay_unit=Exists(PaymentUnit.objects.filter(opportunity=OuterRef("pk"), org_amount__gt=0)),
         )
         .get()
     )
@@ -92,8 +91,12 @@ def get_worker_payments(opportunity: Opportunity) -> WorkerPayments:
         worker_earned=int(totals.total_accrued),
         org_earned=totals.org_earned,
         paid=int(totals.total_paid),
-        has_org_pay=totals.org_earned > 0 or totals.has_org_pay_unit,
+        has_org_pay=totals.org_earned > 0 or _has_org_pay_unit(opportunity),
     )
+
+
+def _has_org_pay_unit(opportunity):
+    return any(pu.current_org_amount for pu in opportunity.paymentunit_set.prefetch_related("pay_rates"))
 
 
 def _status_counts_by_payment_unit(opportunity):

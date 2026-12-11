@@ -6,6 +6,7 @@ from django.apps import apps as django_apps
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
@@ -119,7 +120,7 @@ def mobile_user_with_connect_link(db, opportunity, paymentunit_options) -> User:
     payment_units = PaymentUnitFactory.create_batch(
         2, opportunity=opportunity, parent_payment_unit=None, **(paymentunit_options)
     )
-    budget_per_user = sum(p.max_total * (p.amount + p.org_amount) for p in payment_units)
+    budget_per_user = sum(p.max_total * p.budget_cost_per_delivery for p in payment_units)
     opportunity.total_budget = budget_per_user
     opportunity.save(update_fields=["total_budget"])
     OpportunityClaimLimit.create_claim_limits(opportunity, claim)
@@ -263,3 +264,10 @@ def hq_grants_app_access(monkeypatch):
     and the managed opportunity API that aren't about the key check."""
     for module in ("commcare_connect.opportunity.forms", "commcare_connect.program.api.serializers"):
         monkeypatch.setattr(f"{module}.check_api_key_access", lambda api_key, paths: [None for _path in paths])
+
+
+@pytest.fixture
+def clear_flag_cache():
+    # Waffle caches flags in Redis and invalidates on commit, which never happens in a test, so a flag from an
+    # earlier test can be served from the cache.
+    cache.clear()

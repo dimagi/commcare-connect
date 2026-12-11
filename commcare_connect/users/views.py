@@ -21,7 +21,7 @@ from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
-from django.views.generic import FormView, RedirectView, UpdateView, View
+from django.views.generic import FormView, RedirectView, TemplateView, UpdateView, View
 from oauth2_provider.contrib.rest_framework import OAuth2Authentication
 from oauth2_provider.views.mixins import ClientProtectedResourceMixin
 from rest_framework.decorators import api_view, authentication_classes
@@ -49,7 +49,8 @@ from commcare_connect.organization.forms import PrimarySectorForm
 from commcare_connect.organization.models import PrimarySector
 from commcare_connect.organization.tables import PrimarySectorTable
 from commcare_connect.program.models import Program
-from commcare_connect.users.forms import ManualUserOTPForm
+from commcare_connect.users.forms import ManualUserOTPForm, SelectOrganizationForm
+from commcare_connect.users.helpers import CURRENT_ORG_SESSION_KEY
 from commcare_connect.users.managed_options import (
     ManagedOptionCreateView,
     ManagedOptionDeleteView,
@@ -96,15 +97,40 @@ class UserRedirectView(LoginRequiredMixin, RedirectView):
     permanent = False
 
     def get_redirect_url(self):
-        if not self.request.user.memberships.exists():
+        memberships = self.request.user.memberships
+        count = memberships.count()
+        if not count:
             return reverse("no_organization")
+        # Someone in several picks one when none is remembered: right after logging in, or after leaving it.
+        if count > 1 and not self._remembers_one_of(memberships):
+            return reverse("users:select_organization")
         organization = self.request.org
         if organization:
             return reverse("opportunity:list", kwargs={"org_slug": organization.slug})
         return reverse("account_email")
 
+    def _remembers_one_of(self, memberships):
+        remembered_slug = self.request.session.get(CURRENT_ORG_SESSION_KEY)
+        return bool(remembered_slug) and memberships.filter(organization__slug=remembered_slug).exists()
+
 
 user_redirect_view = UserRedirectView.as_view()
+
+
+class SelectOrganizationView(LoginRequiredMixin, TemplateView):
+    """Asks someone in several organizations which one to work in, then opens it."""
+
+    template_name = "account/select_organization.html"
+
+    def get(self, request, *args, **kwargs):
+        # Bound only once something was picked, so the first visit doesn't show a "required" error.
+        data = request.GET if "organization" in request.GET else None
+        form = SelectOrganizationForm(data, user=request.user)
+        if form.fields["organization"].queryset.count() < 2:
+            return redirect("users:redirect")
+        if form.is_valid():
+            return redirect("opportunity:list", org_slug=form.cleaned_data["organization"].slug)
+        return self.render_to_response(self.get_context_data(form=form))
 
 
 @method_decorator(csrf_exempt, name="dispatch")
