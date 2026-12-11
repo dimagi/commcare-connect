@@ -4,9 +4,7 @@ import re
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
 from django.test import RequestFactory
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.timezone import localdate, now
 from waffle.testutils import override_switch
@@ -22,6 +20,7 @@ from commcare_connect.solicitation.tests.factories import (
     SolicitationInvitationFactory,
     SolicitationQuestionFactory,
 )
+from commcare_connect.solicitation.tests.helpers import count_queries
 from commcare_connect.users.tests.factories import MembershipFactory, OrganizationFactory
 
 pytestmark = pytest.mark.django_db
@@ -95,22 +94,17 @@ def test_logged_out_visitor_gets_no_sidebar(client):
 
 @pytest.mark.usefixtures("solicitations_on")
 def test_queries_do_not_grow_with_the_number_of_cards(client):
-    def queries_for_page():
-        with CaptureQueriesContext(connection) as queries:
-            client.get(MARKETPLACE_URL)
-        return len(queries)
-
     def card():
         # Every related row a card shows is set, so a missing select_related costs one query per card.
         listed(country=Country.objects.get(code="KEN"), delivery_type=DeliveryTypeFactory())
 
     card()
-    queries_for_page()  # the first visit also saves the session and caches the switch
-    one_card = queries_for_page()
+    count_queries(client, MARKETPLACE_URL)  # the first visit also saves the session and caches the switch
+    one_card = count_queries(client, MARKETPLACE_URL)
     for _ in range(4):
         card()
 
-    assert queries_for_page() == one_card
+    assert count_queries(client, MARKETPLACE_URL) == one_card
 
 
 @pytest.fixture
@@ -556,19 +550,14 @@ def test_choices_include_private_solicitations_the_user_was_invited_to(rf, org_u
 def test_queries_do_not_grow_with_the_number_of_invited_cards(client, org_user_member, organization):
     client.force_login(org_user_member)
 
-    def queries_for_page():
-        with CaptureQueriesContext(connection) as queries:
-            client.get(INVITED_URL)
-        return len(queries)
-
     def card():
         solicitation = private(country=Country.objects.get(code="KEN"), delivery_type=DeliveryTypeFactory())
         invite(solicitation, organization, invited=True)
 
     card()
-    queries_for_page()
-    one_card = queries_for_page()
+    count_queries(client, INVITED_URL)
+    one_card = count_queries(client, INVITED_URL)
     for _ in range(4):
         card()
 
-    assert queries_for_page() == one_card
+    assert count_queries(client, INVITED_URL) == one_card
