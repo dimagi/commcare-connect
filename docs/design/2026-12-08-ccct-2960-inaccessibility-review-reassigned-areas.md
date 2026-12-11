@@ -1,0 +1,389 @@
+# Inaccessibility review for reassigned work areas
+
+Jira: CCCT-2960 (part of CCCT-2931). Ticket 5 of the reassignment spec (CCCT-2748,
+[PR #1590](https://github.com/dimagi/commcare-connect/pull/1590)).
+
+Depends on: CCCT-2956 (every worker's visits count towards an area's status, done) and CCCT-2958
+(shared reassignment checks, in QA).
+
+This spec goes beyond the parent spec, which said the reassignment work adds no routes. It adds
+an API for reviewing inaccessibility requests, because ADR-0016 requires one once the review
+changes.
+
+## Overview
+
+**Problem.** A worker can ask for a work area to be marked inaccessible. The area then waits for
+a manager to approve or deny the request. Since CCCT-2958, a manager can reassign such an area
+before reviewing the request, for example to see whether someone else can reach it. The review
+was built for an area that still has the worker who asked, and two things go wrong once the
+area has moved:
+
+- Denying resets the area to "not visited". Visits the new worker made while the request was
+  open stop showing in the area's status, even though they are recorded.
+- The review panel shows only the worker who made the request. The manager can't see that the
+  area now belongs to someone else, or that someone has been working in it.
+
+**Current flow.**
+
+1. A worker submits an inaccessibility form for a "not visited" area. The area becomes "request
+   for inaccessible" and appears in the map's Inaccessible Mode list.
+2. A manager may reassign the area. The request stays open and the area keeps its status.
+3. The new worker's visits are recorded against the area but don't change its status while the
+   request is open. The new worker can't raise a request of their own.
+4. The manager opens the request on the map, sees the requester, reason and photo, and approves
+   or denies it.
+5. Approving makes the area "inaccessible". It stays with whoever holds it.
+6. Denying makes the area "not visited" and sends the requester a push notification, "Your
+   request to mark a work area inaccessible has been declined."
+
+**Goals.**
+
+- **G1.** Approving a request on a reassigned area makes it "inaccessible" and leaves it with
+  its current worker.
+- **G2.** Denying a request sets the area's status from its visits, instead of always "not
+  visited".
+- **G3.** The denial notification goes to the worker who made the request, even if the area
+  has moved.
+- **G4.** The review panel shows "Currently assigned to <name>" when the area's worker isn't the
+  one who made the request.
+- **G5.** After a denial, the map shows the area's new status and marks it as denied, whatever
+  that status is.
+- **G6.** Everything a reviewer can see and do in the review panel is also possible through the
+  data API, with the same rules (ADR-0016).
+
+**Solution in brief.** Most of this is already true of today's code: approving leaves the
+worker alone, and the denial notification already goes to the requester. Those two get tests so
+they stay that way. Denying changes so the area's status is worked out from its visits, using
+the same rule as when a visit arrives, starting from "not visited". The review panel adds a line
+for the current worker when it differs from the requester. The map stops treating "not visited"
+as the sign of a denial and is told explicitly instead. Reviewing requests has no API today, and
+ADR-0016 says a gap like that is closed the next time its UI action changes. So the review logic
+moves out of the map's view into one function that the map and new API endpoints both call, and
+that move comes first so the behaviour change reaches both at once.
+
+## At a glance
+
+| Area | Change |
+|---|---|
+| Django apps | None |
+| Data models | None, unless Q1 is answered with option A or C: those need a creation time on inaccessibility requests (see [Open question](#open-question)). |
+| URLs and endpoints | Beyond the parent spec, which added no routes: two new data API endpoints: list inaccessibility requests, and approve or deny one. The attachment API can also serve request photos. On the map, the review panel shows the current worker, and the approve/deny action recalculates status on denial and says in its response whether the request was denied. See [URLs and endpoints](#urls-and-endpoints). |
+| Background work | None. The denial notification uses the existing push notification task. |
+| External services | None new. A denial already updates the area's CommCare HQ case; it now sends the recalculated status. |
+| Settings and feature flags | None. Stays behind the existing microplanning feature flag. |
+| Dependencies | None |
+| Templates and frontend | One line added to the review panel, and the map reads the denial from the response. See [Templates and frontend](#templates-and-frontend). |
+| App READMEs | `form_receiver/README.md` lists when an area's status is recalculated; a denial is added. |
+
+## Product decisions
+
+User-facing choices this spec makes where the ticket didn't settle them.
+
+| ID | Decision | Why |
+|---|---|---|
+| P1 | When a request on a reassigned area is approved, the area stays with its current worker, not the worker who raised the request. | The ticket asked "new or original?". The reviewer's organization moved the area on purpose, and moving it back would put it on the requester's phone again. Once inaccessible, the area can't be reassigned. |
+| P2 | Only a denial sends a notification, and it goes to the worker who raised the request. Approval sends nothing. | An approval shows on the phone without a message: the area appears as "inaccessible" on its current worker's phone after their next sync. A denial doesn't: the area just goes back to "not visited" or "visited", which doesn't say the request was turned down, and a requester who no longer holds the area doesn't see it at all. On a reassigned area the requester isn't told about an approval, because they no longer have the area to work on. |
+| P3 | Every denial works out the area's status from its visits, not only denials on reassigned areas. A denied area can now show "visited" or "expected visit count reached", where today it always shows "not visited". | An area that was never moved can also have visits. Forms arrive late and out of order, so a visit the requester made before asking can reach Connect afterwards, and visits made while the request waits are recorded without changing the status. Resetting those areas to "not visited" would leave their status wrong until the next visit arrives. A denied area that lands on "visited" can't get a new request, be unassigned or be excluded, since those need "not visited". That is intended: a visit shows the area can be reached. |
+
+## Open question
+
+**Q1. Should the review panel warn the reviewer when the area has visits recorded since the
+request was made?** Waiting on the delivery team.
+
+A new worker visiting the area is evidence that it can be reached, and approving hides that.
+Reviewers are admins of the network manager, supervising, program manager or funder
+organization.
+
+- **Option A (suggested):** the panel shows "N visits recorded since the request". Approval is
+  still allowed.
+- **Option B:** no change. The reviewer checks the visits page if they want to.
+- **Option C:** approval is blocked while the area has such visits.
+
+Options A and C need to know when the request arrived. Requests only store the date of visit
+from the worker's phone, so visits on the same day can't be placed before or after it. Both
+options therefore add a creation time to requests and count visits Connect received after it.
+A visit the requester made before asking but that reached Connect late would still be counted;
+that is rare and accepted.
+
+## Assumptions
+
+- **A1.** An area waiting on a review always has a worker. Unassigning only works on "not
+  visited" areas, on the map and through the data API, so the area can't lose its worker while
+  the request is open. If this changes, a denied area with no worker would keep "not visited",
+  which is fine.
+
+## Architecture changes
+
+### URLs and endpoints
+
+| Route | View | Change | Goals |
+|---|---|---|---|
+| `/a/<org_slug>/microplanning/<opp_id>/review_inaccessibility/<work_area_id>/` | `review_inaccessibility_request`, which renders the review panel | Passes the area's current worker to the panel when it isn't the requester. | G4 |
+| `.../review_inaccessibility/<work_area_id>/action/` | `act_on_inaccessibility_request`, the approve/deny action | Calls the new shared review function. Denying recalculates status. The response's `inaccessibilityReviewed` event, which the map listens for, gains `denied: true/false`. | G1, G2, G3, G5 |
+| `/export/opportunity/<opp_id>/inaccessibility_requests/` (new, GET) | New list view in the data API | The opportunity's inaccessibility requests, with their status. See [Reviewing through the API](#reviewing-through-the-api-g6). | G6 |
+| `/export/opportunity/<opp_id>/inaccessibility_requests/<request_id>/review/` (new, POST) | New review view in the data API | Approves or denies one pending request. | G6 |
+| `/export/opportunity/<opp_id>/attachment/` and `.../attachment_signed_url/` | The data API's attachment download | Also serves photos attached to inaccessibility requests. Today it only accepts a file that belongs to a visit in the opportunity; it will also accept one that belongs to an inaccessibility request on one of the opportunity's work areas, as the map's own download already does. | G6 |
+
+Permissions don't change on the map, where reviewing needs admin access to the opportunity: an
+admin of the network manager, supervising, program manager or funder organization. The new
+endpoints use the same rule and the microplanning feature flag:
+
+- **List:** the `export` token scope, plus the admin check and the flag. The data API's existing
+  read endpoints have neither the admin check nor the flag, so ticket 0 adds a base for
+  admin-only reads.
+- **Review:** the `write` token scope, the admin check and the flag, like the work area bulk
+  update.
+- **Photos:** the attachment API keeps its own rule: the `export` scope and view access to the
+  opportunity, with no flag. Anyone who can view the opportunity can therefore download a
+  request photo if they have its id, as on the map today, where the photo download needs only
+  view access.
+
+### Behaviour
+
+#### Approving a request (G1)
+
+**Entry:** a reviewer clicks "Approve as Inaccessible" in the review panel, or approves through
+the API.
+
+No change. The area becomes "inaccessible", the request is marked approved, the group's
+centre point is recalculated without the area, and the area's HQ case is updated. The area's
+worker isn't touched, so it stays with whoever holds it (P1). Visits recorded while the request
+was open stay as they are; their review and payment are unaffected.
+
+Add a test that approves a request on an area held by a different worker than the requester,
+and checks the worker is unchanged.
+
+#### Denying a request (G2, G3, G5)
+
+**Entry:** a reviewer clicks "Deny Request" in the review panel, or denies through the API.
+
+```mermaid
+flowchart TD
+    A[Reviewer denies request] --> B[Lock area, check request is still pending]
+    B --> C[Start from 'not visited']
+    C --> D{Any visits on the area,<br/>from any worker?}
+    D -- No --> E[Not visited]
+    D -- Yes --> F{Approved visits reach<br/>the expected count?}
+    F -- No --> G[Visited]
+    F -- Yes --> H[Expected visit count reached]
+    E & G & H --> I[Save status, mark request denied,<br/>update HQ case - G2]
+    I --> J[After commit: notify the requester - G3]
+    I --> K[Response tells the map 'denied' - G5]
+```
+
+The review locks the area, and so does the form receiver, so a visit form arriving at the same
+moment waits for the review to finish and then recalculates from the saved status. Approving
+visits on the visits page doesn't lock the area today: it loads the area early and recalculates
+at the end of the request. If a denial commits in between, the approval still sees "request for
+inaccessible" and changes nothing, so an area whose approved visits just reached the target stays
+"visited". Workers usually stop visiting an area once it reaches its target, so no later
+recalculation may come to fix it. Ticket 1 therefore makes visit approval lock each affected
+area (in id order, so two approvals can't deadlock) and re-read it before recalculating.
+Whichever of the denial and the approval runs second then sees what the first one did.
+
+1. The area's status is set to "not visited", then recalculated from its visits with the same
+   rule used when a visit arrives (since CCCT-2956: every worker's visits count, rejected ones
+   included). This applies
+   to every denial, whether or not the area was reassigned (P3). The
+   recalculation can't simply run on the area as it is: it leaves areas in "request for
+   inaccessible" untouched, so it has to start from "not visited".
+2. The status change is saved in the area's change history under the reviewer's name, as today.
+   The save the form receiver uses after a visit records the area's worker instead, so the
+   denial reuses only the calculation, not that save.
+3. The area's HQ case gets the recalculated status. If HQ fails, nothing is saved and
+   the reviewer sees the existing "Failed to sync" error.
+4. After commit (dispatched with `delay_on_commit`), the requester gets the existing "Inaccessibility Request Denied" notification
+   (P2), with its wording unchanged. The code already sends it to the worker on the request, not
+   the area's current worker; add a test for a reassigned area so it stays that way.
+5. The response tells the map the new status and that the request was denied (see
+   [Templates and frontend](#templates-and-frontend)).
+
+After the denial, the current worker can raise a new request only if the area is "not visited".
+That rule lives in the form receiver and doesn't change.
+
+#### Showing the current worker (G4)
+
+**Entry:** a reviewer opens a pending request from the Inaccessible Mode list.
+
+The panel keeps the "Frontline Worker" row for the requester. When the area's worker isn't the
+requester, a line below it reads "Currently assigned to <name>". Nothing extra shows when they
+are the same. The Inaccessible Mode list on the map keeps showing only the requester.
+
+If Q1 is decided as option A, the panel also shows the number of visits Connect received for
+the area after the request.
+
+#### Reviewing through the API (G6)
+
+**Entry:** an API client of a reviewer's organization lists requests or reviews one.
+
+Following ADR-0015, two shared pieces sit in the microplanning app, and both the map and the API
+start from them:
+
+- **`decide_inaccessibility_request(user, opportunity, request_id, action)`**, a new service in
+  `microplanning/services.py`. It:
+  - checks the user has admin access to the opportunity, by the same organization rule the map
+    and the API use;
+  - locks the request's work area and checks the request is still pending and the area still
+    "request for inaccessible";
+  - sets the new status, marks the request, updates the HQ case and, on denial, queues the
+    notification after commit;
+  - returns the area's new status and whether the request was denied.
+
+  It raises a new error, `InaccessibilityRequestNotPending`, when the request has already been
+  reviewed, and lets the existing HQ error through when HQ fails. The map's view looks up the
+  pending request for its work area and calls the service. Each caller turns the errors into its
+  own responses: the map keeps its 409 and 500, the API returns 409 and 502.
+- **`inaccessibility_requests_visible_to(user, opportunity)`**, a new function in
+  `microplanning/helpers.py` returning the requests a user may see: all of the opportunity's
+  requests for an admin, none otherwise. The map's pending list and the API list both start from
+  it.
+
+Approving and denying through the API therefore behave exactly as described above.
+
+**Listing requests** returns the opportunity's requests in id order, keyset-paged like the other
+version 2 data API lists. An optional `status` parameter filters by status, for example
+`?status=PENDING` for the requests waiting on review. Each request has:
+
+| Field | Notes |
+|---|---|
+| `id` | The request. Used in the review URL. |
+| `work_area_id`, `work_area_slug` | The area the request is for. |
+| `status` | `PENDING`, `APPROVED` or `DENIED`. |
+| `requested_by_username` | The worker who raised it. Workers are identified by username, as in the work areas endpoint. |
+| `assigned_username` | The area's current worker (G4). Added with the panel change (ticket 2). |
+| `date_of_visit`, `reason`, `additional_details` | As shown in the panel. |
+| `photo_blob_id` | For downloading the photo through the attachment API. Blank if no photo arrived. |
+| `visits_since_request` | Only if Q1 is answered with option A or C (ticket 2). |
+
+**Reviewing a request** takes `{"action": "approve"}` or `{"action": "deny"}` and returns the
+area's new status and whether the request was denied. Errors:
+
+- 400 for an action other than approve or deny.
+- 403 for a token without the `write` scope.
+- 404 for a request outside the opportunity, a caller without admin access, or the flag off.
+- 409 when the request is no longer pending, the same case the panel reports as "Please reload the
+  page and try again".
+- 502 when CommCare HQ fails, with nothing saved, as the work area bulk update does.
+
+### Templates and frontend
+
+- **Review panel** (`templates/microplanning/review_inaccessibility_panel.html`): the "Currently
+  assigned to <name>" line (G4), and the visit count if Q1 is option A.
+- **Map** (`templates/microplanning/map_handler.html`): when a review is saved, the map
+  currently assumes a denial if the new status is "not visited". It uses that to colour the area
+  as denied in Inaccessible Mode and to remember it as denied when the map reloads. A denial can
+  now leave the area "visited" or "reached", so the map reads the new `denied` value from the
+  response instead (G5).
+- **Denied areas on reload**: the list of denied areas the map loads with already includes
+  "visited" and "reached" areas, because it only leaves out areas that are waiting on a review or
+  inaccessible. Only its description, which says a denial returns the area to "not visited",
+  needs correcting.
+
+## Decisions
+
+| Decision | Alternative rejected | Reason |
+|---|---|---|
+| On denial, start from "not visited" and run the existing recalculation. | Write a separate status rule for denials. | One rule for status means denial and incoming visits always agree. |
+| Restore "not visited" first, then recalculate. | Let the recalculation handle "request for inaccessible" itself. | Visits arriving while a request is open must keep not changing status. Changing the recalculation would change that too. |
+| Send `denied` explicitly in the review response. | Keep inferring a denial from the status. | The status no longer tells you whether the request was denied. |
+| Add the review API in this work, before the denial change. | Leave the API for later. | ADR-0016: a gap is closed the next time its UI action changes, and follow-up tickets slip. Doing it first means the denial change reaches both the map and the API at once. |
+| One shared review function that both the map and the API call. | Separate logic in each view. | ADR-0015, and copied rules drift apart. |
+| Visit approval locks and re-reads each area before recalculating. | Accept the race with denial. | Without the lock, an area that reaches its target during a denial can stay "visited" for good, since workers stop visiting reached areas. |
+| Review a request by its own id in the API. | By work area id, as the map does. | An area can have many requests over time; the list returns request ids, so clients don't need to look up the area. |
+
+## Risks
+
+- **Approving can hide that an area was reachable.** If the new worker visited the area, it
+  still becomes "inaccessible" on approval. Q1 decides whether the panel warns about this.
+- **Denied areas show a status other than "not visited".** Anyone reading the map or the
+  coverage numbers who expects denial to mean "not visited" may be surprised. The denial is
+  still visible: the map's Inaccessible Mode, where reviewers work through requests, colours
+  areas from their requests rather than their status, so a denied area stays light red
+  ("Denied") whatever its status is. Ticket 1 keeps this working by having the map read the
+  denial from the review response instead of the status.
+- **A rejected visit also locks the area.** Status counts every visit, rejected ones included,
+  so a visit rejected because the worker wasn't really there (for example fake GPS) still makes
+  a denied area "visited", with no way back to a request. This already happens today to any
+  area whose only visit was rejected; this work applies the same rule to denials. Changing it
+  means changing how status counts visits everywhere, which is out of scope.
+
+## Tests
+
+Test the shared service and the visibility function directly; keep the view and API tests to
+checking how each one turns results and errors into responses.
+
+- Approving a request on a reassigned area leaves its current worker and makes it "inaccessible".
+- Denying with no visits gives "not visited"; with unapproved visits gives "visited"; with
+  enough approved visits from the previous and new worker together gives "expected visit count
+  reached".
+- Denying sends the notification to the requester, not to the current worker.
+- The denial's change-history entry names the reviewer, not the area's worker.
+- The HQ case update on denial carries the recalculated status.
+- The panel shows "Currently assigned to" only when the current worker differs from the
+  requester.
+- The action response says `denied: true` on denial and `false` on approval.
+- The API lists requests with the fields above, filters by `status`, and only for callers with
+  admin access and only with the microplanning flag on.
+- Approving and denying through the API give the same results as the map, including 409 for a
+  request that isn't pending and 502 with nothing saved when HQ fails.
+- The attachment API serves a request's photo to a caller with access, and nothing for a request
+  in another opportunity.
+
+## Jira tickets
+
+| # | Ticket | Goals | Depends on |
+|---|---|---|---|
+| 0 | Shared review function and inaccessibility review API | G1, G6 | — |
+| 1 | Recalculate a work area's status when an inaccessibility request is denied | G2, G3, G5 | 0, CCCT-2956 (done) |
+| 2 | Show the current worker and recent visits in the review panel and the API | G4, Q1 | 0, Q1 answered |
+
+Tickets 1 and 2 touch different code and can be built in parallel once ticket 0 is merged.
+None of them needs CCCT-2958 to be merged: the tests can give an area a different worker
+directly. The reassigned case can only happen in real use once CCCT-2958 is released.
+
+**0. Shared review function and API.** No change in behaviour.
+- Move approving and denying out of the map's view into `decide_inaccessibility_request`, with
+  the new not-pending error; the map's view calls it and keeps its responses.
+- Add `inaccessibility_requests_visible_to` and start the map's pending list from it.
+- Add the list and review endpoints with the permissions under
+  [URLs and endpoints](#urls-and-endpoints), including a base for admin-only reads.
+- Let the attachment API serve inaccessibility request photos.
+- Tests: service and visibility tests with today's denial behaviour; approving a request on a
+  reassigned area leaves its current worker in place (P1, G1); the API tests listed under
+  [Tests](#tests).
+
+**1. Recalculate status on denial.**
+- In the shared review function, denying sets the area to "not visited" and recalculates its
+  status from its visits (P3). The API gets this without further changes.
+- The review response says whether the request was denied, and the map uses that instead of
+  checking for "not visited". These two changes ship together, or the map shows denied areas
+  wrongly.
+- Correct the description of the denied-areas list, and add denial to the list of status
+  recalculations in `form_receiver/README.md`.
+- The map's script is inline in `map_handler.html`, which AGENTS.md discourages. Ask the
+  reviewer whether to move the review handler into `static/js` in a separate `refactor:` commit.
+- Visit approval on the visits page locks each affected area, in id order, and re-reads it
+  before recalculating its status (see the locking note under "Denying a request").
+- Before release, check production for denied areas that have visits but still show "not
+  visited" (denied before this change). If any exist, recalculate them the same way a denial
+  does, including the HQ case update, keeping the old status if HQ fails.
+- Tests: visit approval recalculates from the area's saved status, not the one it loaded
+  earlier; denial with no visits, with unapproved visits, and with approved visits from two
+  workers reaching the target; the HQ case update carries the new status; the notification goes
+  to the requester, not the current worker (P2); the response says `denied` true or false; an API denial gives the
+  same status.
+
+**2. Review panel changes.** Both parts change the same panel, so they are one ticket. It waits
+on Q1; if the answer is slow, start with the first part, which doesn't depend on it.
+- The panel shows "Currently assigned to <name>" below the requester when the two differ, and
+  the API list gains `assigned_username`.
+- Q1 option A: the panel shows "N visits recorded since the request", and the API list gains
+  `visits_since_request`.
+- Q1 option C: the shared review function refuses approval while such visits exist, so the map
+  and the API both refuse it; the panel says why, and the API list gains `visits_since_request`.
+- Q1 option B: nothing beyond the first part.
+- Q1 option A or C: add a creation time to inaccessibility requests (a migration; existing
+  requests get none and count no visits).
+- Tests: the current-worker line shows only when the workers differ; plus the visit count or the
+  refused approval, depending on Q1.
+
