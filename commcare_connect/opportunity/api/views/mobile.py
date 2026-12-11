@@ -89,15 +89,17 @@ class ClaimOpportunityView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, *args, **kwargs):
+        # Lock the worker's access so repeated claims, such as a phone retrying after a timeout, run one at a time:
+        # a learn-less retry makes the worker's HQ user, which two concurrent requests would both try to create.
         opportunity_access = get_object_or_list_by_uuid_or_int(
-            queryset=OpportunityAccess.objects.filter(user=self.request.user),
+            queryset=OpportunityAccess.objects.filter(user=self.request.user).select_for_update(of=("self",)),
             pk_or_pk_list=kwargs.get("pk"),
             uuid_field="opportunity__opportunity_id",
             int_field="opportunity_id",
         )
 
         if OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists():
-            return Response(status=200, data="Opportunity is already claimed")
+            return self._already_claimed(opportunity_access.opportunity)
 
         # Lock the opportunity so concurrent claims can't both pass the budget check before either
         # has saved its claim limits.
@@ -116,14 +118,26 @@ class ClaimOpportunityView(APIView):
             )
 
             if not created:
-                return Response(status=200, data="Opportunity is already claimed")
+                return self._already_claimed(opportunity)
 
             OpportunityClaimLimit.create_claim_limits(opportunity, claim)
+            if opportunity.learn_app_id is None:
+                # Learn-less opportunities have no "Start learning" step, which is what accepts the invite.
+                opportunity_access.accept_invite()
 
-        domain = opportunity.deliver_app.cc_domain
-        if error_response := hq_user_error_response(self.request.user, domain, opportunity):
+        if error_response := self._hq_user_error_response(opportunity):
             return error_response
         return Response(status=201)
+
+    def _already_claimed(self, opportunity):
+        # On a learn-less opportunity the claim is the only call that makes the worker's HQ user, so a retry after
+        # HQ failed has to try again. Learn opportunities made it at "Start learning".
+        if opportunity.learn_app_id is None and (error_response := self._hq_user_error_response(opportunity)):
+            return error_response
+        return Response(status=200, data="Opportunity is already claimed")
+
+    def _hq_user_error_response(self, opportunity):
+        return hq_user_error_response(self.request.user, opportunity.deliver_app.cc_domain, opportunity)
 
 
 def confirm_payments(request, user: User, payments_data: list):

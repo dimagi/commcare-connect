@@ -41,6 +41,17 @@ The user opens the learn app in CommCare. Forms submitted in CommCare HQ are sen
 
 After completing learning, the user claims the opportunity via the API. This allocates their share of the budget as visit limits per payment unit. A CommCareHQ mobile worker account is created if one doesn't exist.
 
+On a learn-less opportunity there is no learning step, so "Start learning" never runs and the invite is still open when the worker claims. Claiming therefore also accepts the invite (`OpportunityAccess.accept_invite`), in the same transaction as the claim. `date_learn_started` stays empty.
+
+### Learn-less opportunities on the phone
+
+This is the contract the mobile app builds on. There is no new API version: every version gets the same responses (see "Why no new phone API version" in the optional Learn apps design doc, CCCT-2963).
+
+- `GET /api/opportunity/` lists learn-less opportunities like any other, with `learn_app: null` and `learn_progress: null`; every other field is as for any opportunity. The `learn_less_opportunities` flag isn't checked here: it decides who can create a learn-less opportunity, and once one exists its workers need to see it. Opportunities with a Learn app don't change.
+- `POST /api/opportunity/<id>/claim` returns the same responses as for any opportunity (`201`, `200` when already claimed, `400 OPPORTUNITY_FULL` / `OPPORTUNITY_ENDED`, `400`/`502 FAILED_USER_CREATE`), and on a learn-less opportunity also accepts the invite. Because the claim is the only call that creates a learn-less worker's HQ user, an "already claimed" retry on a learn-less opportunity tries again and can return `FAILED_USER_CREATE` instead of `200`.
+- `POST /users/start_learn_app/` returns `400 {"error_code": "NO_LEARN_APP"}` for a learn-less opportunity, before it creates an HQ user or accepts the invite.
+- `GET /api/opportunity/<id>/learn_progress` returns empty `completed_modules` and `assessments`.
+
 ### 5. Delivery
 
 The user submits forms through the deliver app in CommCare. Each form submission is processed into a visit record, checked against verification flags, and aggregated into completed work. Payment amounts are calculated and cached.

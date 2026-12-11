@@ -173,6 +173,8 @@ class OpportunitySerializer(serializers.ModelSerializer):
         return None
 
     def get_learn_progress(self, obj):
+        if obj.learn_app_id is None:
+            return None
         opp_access = _get_opp_access(self.context.get("request").user, obj)
         total_modules = LearnModule.objects.filter(app=opp_access.opportunity.learn_app)
         completed_modules = opp_access.unique_completed_modules
