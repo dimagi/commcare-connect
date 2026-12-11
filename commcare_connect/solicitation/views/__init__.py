@@ -26,9 +26,21 @@ from commcare_connect.solicitation.views.participants import (
     SolicitationReviewerDeleteView,
     SolicitationReviewersView,
 )
-from commcare_connect.solicitation.views.reviews import MyReviewsView
+from commcare_connect.solicitation.views.reviews import (
+    ApplicationPickUpView,
+    ApplicationReviewView,
+    MyReviewsView,
+    ReviewAnswerFileView,
+    ReviewApplicationListView,
+    SolicitationReviewMixin,
+)
 
 __all__ = [
+    "ApplicationPickUpView",
+    "ApplicationReviewView",
+    "ReviewAnswerFileView",
+    "ReviewApplicationListView",
+    "SolicitationReviewMixin",
     "ApplicationRejectView",
     "ApplicationShortlistView",
     "ApplicationUnshortlistView",

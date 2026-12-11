@@ -1,0 +1,8 @@
+{% extends "email/base.html" %}
+{% block content %}
+  <p>Hi {{ application.submitter_name }},</p>
+  <p>
+    {{ solicitation.organization.name }} has started reviewing {{ application.organization.name }}'s application to "{{ solicitation.title }}". We'll email you when there is a decision.
+  </p>
+  <p>For questions, contact {{ solicitation.contact_email }}.</p>
+{% endblock %}

@@ -707,8 +707,13 @@ class TestSolicitationReviewers:
         assert subjects == ([subject] if subject else [])
         assert sent_to(mock_send_mail) == ([[email]] if subject else [])
         if subject:
+            solicitation = assignment.solicitation
             reviews_url = build_absolute_uri(
-                None, reverse("solicitation_reviews:list", args=[assignment.solicitation.organization.slug])
+                None,
+                reverse(
+                    "solicitation_reviews:applications",
+                    args=[solicitation.organization.slug, solicitation.solicitation_id],
+                ),
             )
             sent = mock_send_mail.delay.call_args.kwargs
             assert reviews_url in sent["message"]

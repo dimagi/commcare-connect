@@ -1,0 +1,77 @@
+{% load i18n %}
+{% load crispy_forms_tags %}
+<form method="post"
+      class="flex flex-col gap-4"
+      x-data="reviewScore()"
+      @change="update()">
+  {% csrf_token %}
+  {{ form|as_crispy_errors }}
+  {% for criterion, score, comment in form.criterion_fields %}
+    <fieldset class="rounded-lg bg-slate-50 p-4 flex flex-col gap-3"
+              data-weight="{{ criterion.weight }}"
+              x-data="{ commenting: {{ comment.value|yesno:'true,false' }} }">
+      <legend class="contents">
+        <span class="flex items-center justify-between gap-2">
+          <span class="font-medium text-sm text-brand-deep-purple">{{ criterion.label }}</span>
+          <span class="badge badge-sm label">{% blocktranslate with weight=criterion.weight|floatformat %}{{ weight }}% weight{% endblocktranslate %}</span>
+        </span>
+      </legend>
+      {% if criterion.description %}<p class="hint">{{ criterion.description|linebreaksbr }}</p>{% endif %}
+      <div class="flex flex-col gap-1">
+        <div class="flex flex-wrap gap-1"
+             role="radiogroup"
+             aria-label="{{ criterion.label }}">
+          {% for radio in score %}
+            <label class="choice-pill size-9 grid place-items-center bg-white">{{ radio.tag }}{{ radio.choice_label }}</label>
+          {% endfor %}
+        </div>
+        {% for error in score.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+      </div>
+      <button type="button"
+              class="self-start cursor-pointer text-xs text-brand-indigo hover:underline"
+              x-show="!commenting"
+              @click="commenting = true; $nextTick(() => $refs.comment.querySelector('textarea').focus())">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i> {% translate "Add comment" %}
+      </button>
+      <div class="relative" x-show="commenting" x-cloak x-ref="comment">
+        <button type="button"
+                class="absolute top-0 right-0 cursor-pointer text-sm text-gray-400 hover:text-red-600"
+                aria-label="{% translate "Remove comment" %}"
+                @click="$refs.comment.querySelector('textarea').value = ''; commenting = false">
+          <i class="fa-solid fa-trash" aria-hidden="true"></i>
+        </button>
+        {{ comment|as_crispy_field }}
+      </div>
+    </fieldset>
+  {% endfor %}
+  <fieldset class="flex flex-col gap-2">
+    <legend class="font-medium text-sm mb-2">{{ form.recommendation.label }}</legend>
+    <div class="flex flex-wrap gap-2">
+      {% for radio in form.recommendation %}
+        <label class="choice-pill px-3 py-1.5">{{ radio.tag }}{{ radio.choice_label }}</label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {{ form.notes|as_crispy_field }}
+  {{ form.tags|as_crispy_field }}
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+    <div class="flex items-center gap-3 rounded-lg primary-light px-4 py-2">
+      <span class="text-sm font-medium">{% translate "Overall score" %}</span>
+      <span class="text-2xl font-semibold text-brand-deep-purple"
+            x-text="score">{{ review.overall_score|floatformat:"0"|default:"0" }}</span>
+      <span class="text-sm text-gray-500">/ 100</span>
+    </div>
+    <div class="flex gap-3">
+      <button type="submit" name="save" class="button button-md outline-style">{% translate "Save draft" %}</button>
+      <button type="submit"
+              name="submit"
+              class="button button-md primary-dark"
+              data-title="{% translate "Submit review" %}"
+              data-message="{% translate "You won't be able to change your review after submitting it." %}"
+              data-confirm="{% translate "Submit" %}"
+              @click.prevent="$store.confirmModal.show({ title: $el.dataset.title, message: $el.dataset.message, confirmBtnText: $el.dataset.confirm, onConfirm: () => $el.form.requestSubmit($el) })">
+        {% translate "Submit" %}
+      </button>
+    </div>
+  </div>
+</form>

@@ -1,7 +1,9 @@
 from django.urls import path
 
 from commcare_connect.solicitation.views import (
+    ApplicationPickUpView,
     ApplicationRejectView,
+    ApplicationReviewView,
     ApplicationShortlistView,
     ApplicationUnshortlistView,
     InvitedMarketplaceView,
@@ -10,6 +12,8 @@ from commcare_connect.solicitation.views import (
     MarketplaceListView,
     MyReviewsView,
     ReceivedApplicationsView,
+    ReviewAnswerFileView,
+    ReviewApplicationListView,
     SolicitationCancelView,
     SolicitationCloseView,
     SolicitationCriteriaView,
@@ -72,4 +76,20 @@ received_application_urlpatterns = [
 # Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.
 review_urlpatterns = [
     path("", view=MyReviewsView.as_view(), name="list"),
+    path("<uuid:solicitation_id>/", view=ReviewApplicationListView.as_view(), name="applications"),
+    path(
+        "<uuid:solicitation_id>/<uuid:application_id>/",
+        view=ApplicationReviewView.as_view(),
+        name="application",
+    ),
+    path(
+        "<uuid:solicitation_id>/<uuid:application_id>/pick-up/",
+        view=ApplicationPickUpView.as_view(),
+        name="pick_up",
+    ),
+    path(
+        "<uuid:solicitation_id>/<uuid:application_id>/answers/<int:answer_id>/",
+        view=ReviewAnswerFileView.as_view(),
+        name="answer_file",
+    ),
 ]
