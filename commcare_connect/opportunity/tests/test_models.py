@@ -331,10 +331,10 @@ def test_opportunity_stats(opportunity: Opportunity, user: User):
     ocl1 = OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=payment_unit1)
     ocl2 = OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=payment_unit2)
 
-    assert opportunity.claimed_budget == (ocl1.max_visits * (payment_unit1.amount + payment_unit1.org_amount)) + (
+    assert opportunity.claimed_budget() == (ocl1.max_visits * (payment_unit1.amount + payment_unit1.org_amount)) + (
         ocl2.max_visits * (payment_unit2.amount + payment_unit2.org_amount)
     )
-    assert opportunity.remaining_budget == opportunity.total_budget - opportunity.claimed_budget
+    assert opportunity.remaining_budget() == opportunity.total_budget - opportunity.claimed_budget()
 
 
 def _budget_unit(opportunity, **kwargs):
@@ -399,7 +399,7 @@ def test_allotted_visits_by_unit_matches_claims(opportunity: Opportunity, total_
 
     # A full allocation costs 10 × 5 + 10 × 10 = 150. Claim as ClaimOpportunityView allows: only while
     # the remaining budget covers a full allocation
-    while opportunity.remaining_budget >= opportunity.budget_per_user():
+    while opportunity.remaining_budget() >= opportunity.budget_per_user():
         _claim(opportunity)
 
     for unit in units:
@@ -533,7 +533,7 @@ def test_budget_reads_the_pay_rate_history(opportunity: Opportunity):
 
     # 100 // 20 = 5 visits, where the fields would have funded all 10
     assert claim.opportunityclaimlimit_set.get().max_visits == 5
-    assert (opportunity.claimed_budget, opportunity.remaining_budget) == (100, 0)
+    assert (opportunity.claimed_budget(), opportunity.remaining_budget()) == (100, 0)
     # A full limit costs 10 × 20; the budget of 100 only funded 5 of them
     assert opportunity.budget_per_user() == 200
     assert opportunity.budget_per_user(include_org_pay=False) == 150
@@ -550,6 +550,17 @@ def test_budget_capacity_reads_units_and_claims_once(opportunity: Opportunity, d
         workers, visits = opportunity.max_workers, opportunity.allotted_visits
 
     assert (workers, visits) == (3 + 7, 30 + 70 + 30 + 70)
+
+
+@pytest.mark.django_db
+def test_can_fund_another_worker_reads_units_and_claims_once(opportunity: Opportunity, django_assert_num_queries):
+    _claimed_two_unit_opportunity(opportunity, claims=3)
+
+    # Payment units, their pay rates, claim limits by unit
+    with django_assert_num_queries(3):
+        can_fund = opportunity.can_fund_another_worker()
+
+    assert can_fund == (opportunity.remaining_budget() >= opportunity.budget_per_user())
 
 
 @pytest.mark.django_db
@@ -578,8 +589,8 @@ def test_claim_limits(opportunity: Opportunity):
     # The budget is spent to the last unit and never past it. claimed_visits is not compared
     # against allotted_visits: that figure assumes every worker takes a full allocation of
     # every unit, which is the even split the allocator deliberately no longer follows.
-    assert opportunity.claimed_budget == opportunity.total_budget
-    assert opportunity.remaining_budget == 0
+    assert opportunity.claimed_budget() == opportunity.total_budget
+    assert opportunity.remaining_budget() == 0
 
     # enough for 1st user
     assert claims[0].opportunityclaimlimit_set.count() == 3
@@ -602,7 +613,7 @@ def test_claim_limits_never_exceed_total_budget(opportunity: Opportunity):
     _budget_unit(opportunity)
     claims = [_claim(opportunity) for _ in range(5)]
 
-    assert opportunity.claimed_budget == opportunity.total_budget
+    assert opportunity.claimed_budget() == opportunity.total_budget
     assert claims[0].opportunityclaimlimit_set.count() == 2
     assert not OpportunityClaimLimit.objects.filter(opportunity_claim__in=claims[1:]).exists()
 
@@ -618,7 +629,7 @@ def test_claim_limits_allocates_partial_visits_from_remaining_budget(opportunity
 
     # 50 left funds 3 of the 10 visits
     assert OpportunityClaimLimit.objects.get(opportunity_claim=claim, payment_unit=unit).max_visits == 3
-    assert opportunity.remaining_budget == 5
+    assert opportunity.remaining_budget() == 5
 
 
 @pytest.mark.django_db
@@ -639,7 +650,7 @@ def test_claim_limits_funds_cheaper_unit_after_unaffordable_one(opportunity: Opp
     # can only afford 1 visit of the cheap_pu
     assert limit.payment_unit == cheap_pu
     assert limit.max_visits == 1
-    assert opportunity.remaining_budget == 2
+    assert opportunity.remaining_budget() == 2
 
 
 @pytest.mark.django_db
