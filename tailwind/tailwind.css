@@ -125,7 +125,7 @@
   @apply grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-4;
 }
 
-/* A facts-row along the bottom of a card_bg.
+/* A strip along the bottom of a card_bg.
    The negative margins cancel card_bg's p-6 so the strip reaches the card's edges. */
 .card-facts {
   @apply -mx-6 -mb-6 mt-auto rounded-b-lg border-t border-gray-100 bg-gray-50 px-6 py-3;

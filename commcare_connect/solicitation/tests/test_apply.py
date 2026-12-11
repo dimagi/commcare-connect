@@ -89,6 +89,12 @@ def test_logged_out_visitor_is_sent_to_log_in(client, solicitation):
     assert "next=" in response.url
 
 
+def test_detail_page_links_to_apply(client, solicitation):
+    content = client.get(reverse("marketplace:detail", args=[solicitation.solicitation_id])).content.decode()
+
+    assert solicitation.apply_url() in content
+
+
 @pytest.mark.parametrize(
     "role, posting_org, status_code, can_apply",
     [("admin", False, 200, True), ("member", False, 404, False), ("admin", True, 200, False)],
