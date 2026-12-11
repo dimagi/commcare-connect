@@ -167,15 +167,41 @@ class TestListCalls:
             fetch()
         assert len(str(exc_info.value)) < 1_000
 
-    def test_lists_domains_and_apps(self, httpx_mock, key):
+    def test_lists_domains(self, httpx_mock, key):
         httpx_mock.add_response(json={"objects": [{"domain_name": "dom"}]})
-        httpx_mock.add_response(
-            json={"objects": [{"id": "a1", "name": "App", "versions": [{"is_released": True}]}, {"id": "a2"}]}
-        )
         assert get_domains_for_user(key) == ["dom"]
+
+    def test_asks_hq_for_its_light_app_list(self, httpx_mock, key):
+        httpx_mock.add_response(json={"objects": []})
+        get_applications_for_user_by_domain(key, "dom")
+        url = httpx_mock.get_request().url
+        assert url.path.endswith("/a/dom/api/v0.5/application/")
+        assert url.params["light_mode"] == "true"
+
+    @pytest.mark.parametrize(
+        "objects",
+        [
+            pytest.param(
+                [
+                    {"id": "a1", "name": "App", "has_released_build": True},
+                    {"id": "a2", "name": "", "has_released_build": False},
+                ],
+                id="light list",
+            ),
+            pytest.param(
+                [
+                    {"id": "a1", "name": "App", "versions": [{"is_released": False}, {"is_released": True}]},
+                    {"id": "a2", "versions": [{"is_released": False}]},
+                ],
+                id="full list from an HQ server without light mode",
+            ),
+        ],
+    )
+    def test_lists_apps(self, httpx_mock, key, objects):
+        httpx_mock.add_response(json={"objects": objects})
         assert get_applications_for_user_by_domain(key, "dom") == [
-            {"id": "a1", "name": "App"},
-            {"id": "a2", "name": "Unreleased - a2"},
+            {"id": "a1", "name": "App", "is_released": True},
+            {"id": "a2", "name": "a2", "is_released": False},
         ]
 
 
