@@ -1,3 +1,4 @@
+import uuid
 from functools import wraps
 
 from django.http import Http404, HttpRequest, HttpResponseRedirect
@@ -104,15 +105,23 @@ def org_profile_edit_access_required(view_func):
 def _program_access_level_gate(minimum, program_id_kwarg="pk"):
     def decorator(view_func):
         def has_required_access(request, *args, **kwargs):
-            program_id = kwargs.get(program_id_kwarg)
-            program = Program.objects.filter(program_id=program_id).first()
-
-            request.program = program
-            return program_access_level_from_request(request, program) >= minimum
+            request.program = _program_by_uuid(kwargs.get(program_id_kwarg))
+            if request.program is None:
+                return False
+            return program_access_level_from_request(request, request.program) >= minimum
 
         return _get_decorated_function(view_func, has_required_access)
 
     return decorator
+
+
+def _program_by_uuid(program_id):
+    """The program with this UUID, or None when the ID is missing, not a UUID, or unknown."""
+    try:
+        program_uuid = uuid.UUID(str(program_id))
+    except ValueError:
+        return None
+    return Program.objects.filter(program_id=program_uuid).first()
 
 
 def _opportunity_gate(has_required_access):
