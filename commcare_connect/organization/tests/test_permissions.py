@@ -87,3 +87,19 @@ def test_is_user_pm_org_admin(program_manager, role, all_org_access, expected):
 @pytest.mark.django_db
 def test_is_user_pm_org_admin_without_org():
     assert is_user_pm_org_admin(user=grant_all_org_access(UserFactory()), organization=None) is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "pk",
+    [
+        pytest.param("518", id="integer"),
+        pytest.param("not-a-uuid", id="garbage"),
+        pytest.param("00000000-0000-0000-0000-000000000000", id="unknown-uuid"),
+    ],
+)
+def test_program_gate_returns_404_for_invalid_or_unknown_program_id(client, org_user_admin, organization, pk):
+    client.force_login(org_user_admin)
+    url = reverse("program:edit", kwargs={"org_slug": organization.slug, "pk": pk})
+    response = client.get(url)
+    assert response.status_code == 404
