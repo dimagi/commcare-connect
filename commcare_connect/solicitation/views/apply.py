@@ -115,19 +115,16 @@ class SolicitationApplyView(WaffleSwitchMixin, LoginRequiredMixin, TemplateView)
         if not self.solicitation.is_open:
             # The deadline passed while they were filling in the form: the page explains it closed.
             return self.render_to_response(self.get_context_data())
-        if self.cannot_apply_reason:
-            return HttpResponseBadRequest()
         if request.POST.get(APPLYING_AS_FIELD) != request.org.slug:
-            # They switched organization in another tab after this form was loaded.
+            # They switched organization in another tab after this form was loaded. Checked before whether the new
+            # organization can apply, so they are told why nothing was saved; the Apply page then says whether it can.
             messages.warning(
                 request,
-                _(
-                    "Nothing was saved, because you switched to %(name)s in another tab. You're now applying as "
-                    "%(name)s."
-                )
-                % {"name": request.org.name},
+                _("Nothing was saved, because you switched to %(name)s in another tab.") % {"name": request.org.name},
             )
             return redirect(self.solicitation.apply_url())
+        if self.cannot_apply_reason:
+            return HttpResponseBadRequest()
         if not self.editable:
             # Already sent, say by a second click on Submit or from an old tab: show it as it now stands.
             return redirect(self.application.applicant_url)

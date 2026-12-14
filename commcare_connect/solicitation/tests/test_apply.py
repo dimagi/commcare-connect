@@ -195,8 +195,13 @@ def test_applies_as_the_current_organization(applicant, user, solicitation, admi
     assert "Applying as" in content
 
 
-def test_switching_organization_in_another_tab_saves_nothing(applicant, user, solicitation, admin_org):
-    other = MembershipFactory(user=user, role="admin").organization
+@pytest.mark.parametrize("switched_to", ["another_applicant", "the_poster"])
+def test_switching_organization_in_another_tab_saves_nothing(applicant, user, solicitation, admin_org, switched_to):
+    if switched_to == "the_poster":
+        # It can't apply to its own solicitation; they are still told why nothing was saved.
+        other = MembershipFactory(user=user, role="admin", organization=solicitation.organization).organization
+    else:
+        other = MembershipFactory(user=user, role="admin").organization
     text = question(solicitation, required=False)
     work_in(applicant, other)
 
@@ -209,6 +214,9 @@ def test_switching_organization_in_another_tab_saves_nothing(applicant, user, so
     )
 
     assert response.status_code == 302
+    assert response.url == solicitation.apply_url()
+    page = applicant.get(response.url)
+    assert f"you switched to {other.name} in another tab" in page.content.decode()
     assert not SolicitationApplication.objects.exists()
 
 
