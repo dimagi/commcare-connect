@@ -344,6 +344,24 @@ class TestStartLearnAppView:
             assert access.date_learn_started is not None
             assert access.last_active == access.date_learn_started
 
+    def test_start_learning_keeps_changes_made_during_hq_call(self, user, api_client):
+        """The access is read before the HQ call; a suspension committed while HQ responds must survive."""
+        access = OpportunityAccessFactory(user=user, accepted=False, suspended=False)
+        UserInviteFactory(opportunity=access.opportunity, opportunity_access=access)
+
+        def suspend_during_hq_call(*args):
+            OpportunityAccess.objects.filter(pk=access.pk).update(suspended=True)
+            return True
+
+        api_client.force_authenticate(user)
+        with patch("commcare_connect.users.helpers.create_hq_user_and_link", side_effect=suspend_during_hq_call):
+            response = api_client.post(self.url, data={"opportunity": access.opportunity_id})
+
+        assert response.status_code == 200
+        access.refresh_from_db()
+        assert access.suspended is True
+        assert access.accepted is True
+
     def test_start_learning_learn_less(self, user, api_client):
         opportunity = OpportunityFactory(learn_app=None)
         access = OpportunityAccessFactory(opportunity=opportunity, user=user, accepted=False)

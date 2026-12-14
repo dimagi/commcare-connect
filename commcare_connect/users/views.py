@@ -178,14 +178,19 @@ def start_learn_app(request):
     if error_response := hq_user_error_response(request.user, domain, opportunity):
         return error_response
     with transaction.atomic():
+        # Only the fields changed here are saved: the access was read before the HQ call, and a full save would
+        # undo anything committed meanwhile, such as the worker being suspended or a form updating last_active.
+        changed_fields = ["accepted"]
         if access_object.date_learn_started is None:
             access_object.date_learn_started = now()
+            changed_fields.append("date_learn_started")
 
             if not access_object.last_active or access_object.last_active < access_object.date_learn_started:
                 access_object.last_active = access_object.date_learn_started
+                changed_fields.append("last_active")
 
         access_object.accept_invite()
-        access_object.save()
+        access_object.save(update_fields=changed_fields)
     return Response()
 
 
