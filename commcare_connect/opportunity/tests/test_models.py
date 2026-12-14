@@ -1351,6 +1351,7 @@ def test_accept_invite():
     )
 
     access.accept_invite()
+    access.save()
 
     access.refresh_from_db()
     invite.refresh_from_db()
@@ -1364,6 +1365,7 @@ def test_accept_invite_without_invite_row():
     assert not UserInvite.objects.filter(opportunity_access=access).exists()
 
     access.accept_invite()
+    access.save()
 
     access.refresh_from_db()
     assert access.accepted is True

@@ -125,13 +125,12 @@ class OpportunityAccess(models.Model):
     def unique_completed_modules(self):
         return self.completedmodule_set.order_by("module", "date").distinct("module")
 
-    def accept_invite(self, also_save=()):
-        """Mark the worker as having accepted, along with their invite if they have one.
+    def accept_invite(self):
+        """Mark the worker as having accepted, and their invite too if they have one.
 
-        `also_save` names other fields the caller has changed, so they're written in the same UPDATE.
+        The invite is saved here; the access is not, so the caller saves it along with any other fields it changed.
         """
         self.accepted = True
-        self.save(update_fields=["accepted", *also_save])
         UserInvite.objects.filter(opportunity_access=self).update(status=UserInviteStatus.accepted)
 
 

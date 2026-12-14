@@ -124,6 +124,7 @@ class ClaimOpportunityView(APIView):
             if opportunity.learn_app_id is None:
                 # Learn-less opportunities have no "Start learning" step, which is what accepts the invite.
                 opportunity_access.accept_invite()
+                opportunity_access.save(update_fields=["accepted"])
 
         if error_response := self._hq_user_error_response(opportunity):
             return error_response
