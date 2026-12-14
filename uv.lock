@@ -501,7 +501,7 @@ requires-dist = [
     { name = "django-pghistory", specifier = ">=3.9.1" },
     { name = "django-redis", specifier = ">=7.0.0" },
     { name = "django-tables2", specifier = ">=3.0.1" },
-    { name = "django-vectortiles", specifier = ">=1.0.2" },
+    { name = "django-vectortiles", specifier = ">=2.0.0" },
     { name = "django-waffle", specifier = ">=5.0.0" },
     { name = "django-weasyprint", specifier = ">=2.6.0" },
     { name = "djangorestframework", specifier = ">=3.18.3" },
@@ -956,15 +956,14 @@ wheels = [
 
 [[package]]
 name = "django-vectortiles"
-version = "1.0.2"
+version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
-    { name = "mercantile" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/63/1e/fffa26b857739e8f182737d7774fd34ddd5930881c4609a0d3fc54479cbf/django_vectortiles-1.0.2.tar.gz", hash = "sha256:5ea1eb69eb40a0f0fac8979d7b483312145a0af3ac30f7769ee6542e2456214d", size = 9189, upload-time = "2025-07-09T09:59:39.142Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/6b/c75b0e172e43cab8f56d14a6028b7ae7257f05097a6fff1478d046ede9b3/django_vectortiles-2.0.0.tar.gz", hash = "sha256:994a63f70ffbc414374fed99fd38b267a698fcbd26a7a5dea309b261832cb45e", size = 12636, upload-time = "2026-12-05T00:08:35.784Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/15/92/c32b0460a321f3cf018b5bc11a2cb07bf4ef627ed4cf98871360e5d8c4d8/django_vectortiles-1.0.2-py3-none-any.whl", hash = "sha256:579e721b26f6168a029c112c42e2b9290c2209c80f669caf7ea4be446e202715", size = 11890, upload-time = "2025-07-09T09:59:38.066Z" },
+    { url = "https://files.pythonhosted.org/packages/66/6a/35cefc625314b19e9186c17b8d48d49cf2b7ba8242a185b6319eb3a0d675/django_vectortiles-2.0.0-py3-none-any.whl", hash = "sha256:2ebd7f289da090e4c60d017b9d38c19fbb7f95f95d1a42fff8502cc781116964", size = 16208, upload-time = "2026-12-05T00:08:34.263Z" },
 ]
 
 [[package]]
@@ -1635,18 +1634,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d9/50/3af8c0362f26108e54d58c7f38784a3bdae6b9a450bab48ee8482d737f44/matplotlib-inline-0.1.6.tar.gz", hash = "sha256:f887e5f10ba98e8d2b150ddcf4702c1e5f8b3a20005eb0f74bfdbd360ee6f304", size = 7790, upload-time = "2022-08-18T03:48:18.318Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f2/51/c34d7a1d528efaae3d8ddb18ef45a41f284eacf9e514523b191b7d0872cc/matplotlib_inline-0.1.6-py3-none-any.whl", hash = "sha256:f1f41aab5328aa5aaea9b16d083b128102f8712542f819fe7e6a420ff581b311", size = 9408, upload-time = "2022-08-18T03:48:17.066Z" },
-]
-
-[[package]]
-name = "mercantile"
-version = "1.2.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "click" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d2/c6/87409bcb26fb68c393fa8cf58ba09363aa7298cfb438a0109b5cb14bc98b/mercantile-1.2.1.tar.gz", hash = "sha256:fa3c6db15daffd58454ac198b31887519a19caccee3f9d63d17ae7ff61b3b56b", size = 26352, upload-time = "2021-04-21T14:42:41.096Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b2/d6/de0cc74f8d36976aeca0dd2e9cbf711882ff8e177495115fd82459afdc4d/mercantile-1.2.1-py3-none-any.whl", hash = "sha256:30f457a73ee88261aab787b7069d85961a5703bb09dc57a170190bc042cd023f", size = 14779, upload-time = "2021-04-21T14:42:39.841Z" },
 ]
 
 [[package]]
