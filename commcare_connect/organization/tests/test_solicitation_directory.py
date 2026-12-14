@@ -5,10 +5,10 @@ from django.urls import reverse, reverse_lazy
 from waffle.testutils import override_switch
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
+from commcare_connect.organization.filters import SolicitationDirectoryFilterSet
+from commcare_connect.organization.tables import SolicitationDirectoryTable
 from commcare_connect.program.tests.factories import ProgramFactory
-from commcare_connect.solicitation.filters import SolicitationDirectoryFilterSet
 from commcare_connect.solicitation.models import Solicitation
-from commcare_connect.solicitation.tables import SolicitationDirectoryTable
 from commcare_connect.solicitation.tests.factories import SolicitationFactory
 from commcare_connect.users.tests.factories import OrganizationFactory
 

@@ -26,17 +26,23 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.http import require_GET
-from django.views.generic import CreateView, UpdateView, View
+from django.views.generic import CreateView, FormView, UpdateView, View
 from django.views.generic.detail import SingleObjectMixin
 from django_filters.views import FilterView
 from django_tables2 import RequestConfig, SingleTableMixin
 from rest_framework.decorators import api_view
+from waffle.mixins import WaffleSwitchMixin
 
+from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.opportunity.forms import ExportFormatForm
 from commcare_connect.opportunity.helpers import opportunities_orphaned_by_removal
 from commcare_connect.organization.context_selector import selector_tree
 from commcare_connect.organization.decorators import org_admin_access_required, org_profile_edit_access_required
-from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
+from commcare_connect.organization.filters import (
+    ContactFilterSet,
+    OrganizationFilterSet,
+    SolicitationDirectoryFilterSet,
+)
 from commcare_connect.organization.forms import (
     ContactForm,
     ContactPocChangeForm,
@@ -45,6 +51,7 @@ from commcare_connect.organization.forms import (
     OrganizationCreateForm,
     OrganizationDirectoryForm,
     OrganizationInviteForm,
+    SolicitationOrganizationForm,
 )
 from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
 from commcare_connect.organization.tables import (
@@ -52,10 +59,10 @@ from commcare_connect.organization.tables import (
     OrganizationDirectoryTable,
     OrgMemberTable,
     PendingInviteTable,
+    SolicitationDirectoryTable,
 )
 from commcare_connect.organization.tasks import export_contacts, send_org_invite
 from commcare_connect.program.utils import AccessLevel, org_access_level_from_request
-from commcare_connect.solicitation.filters import SolicitationDirectoryFilterSet
 from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
 from commcare_connect.users.helpers import remember_organization
 from commcare_connect.users.models import User
@@ -432,6 +439,20 @@ class ContactListView(LLODirectoryListView):
         return context
 
 
+class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
+    """Every program manager organization's solicitations, as an LLO Directory tab."""
+
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationDirectoryTable
+    filterset_class = SolicitationDirectoryFilterSet
+    template_name = "organization/directory/solicitation_list.html"
+    tab_title = gettext_lazy("Solicitations")
+    tab_url_name = "organization_directory:solicitations"
+
+    def get_queryset(self):
+        return Solicitation.objects.select_related("organization", "program").order_by("-date_created")
+
+
 class LLODirectoryFormMixin(LLODirectoryAccessMixin):
     """Serves an add/edit form as a modal fragment to htmx; other requests are sent to `list_url_name`."""
 
@@ -493,6 +514,19 @@ class ContactCreateView(ContactFormMixin, CreateView):
 
 class ContactUpdateView(ContactFormMixin, UpdateView):
     success_message = gettext_lazy("Contact {name} updated.")
+
+
+class SolicitationDirectoryCreateView(WaffleSwitchMixin, LLODirectoryFormMixin, FormView):
+    """Asks which organization posts a new solicitation, then sends staff to that organization's solicitation form."""
+
+    waffle_switch = SOLICITATIONS
+    form_class = SolicitationOrganizationForm
+    template_name = "organization/directory/solicitation_form.html"
+    list_url_name = "organization_directory:solicitations"
+
+    def form_valid(self, form):
+        url = reverse("solicitation:create", args=[form.cleaned_data["organization"].slug])
+        return HttpResponse(headers={"HX-Redirect": url})
 
 
 class ContactPocWarningView(LLODirectoryAccessMixin, View):

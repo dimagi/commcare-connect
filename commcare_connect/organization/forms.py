@@ -1,3 +1,5 @@
+from operator import attrgetter
+
 from allauth.account.forms import SetPasswordForm
 from crispy_forms import helper, layout
 from django import forms
@@ -18,6 +20,7 @@ from commcare_connect.organization.models import (
     PrimarySector,
     TeamSizeRange,
 )
+from commcare_connect.solicitation.forms import SEARCHABLE_SELECT
 from commcare_connect.users.models import User
 from commcare_connect.utils.forms import ManagedOptionForm
 from commcare_connect.utils.permission_const import ORG_MANAGEMENT_SETTINGS_ACCESS
@@ -488,6 +491,24 @@ def _clean_lines(raw, validator, error_message):
     if bad:
         raise ValidationError(error_message, params={"bad": ", ".join(bad)})
     return "\n".join(entries)
+
+
+class SolicitationOrganizationForm(forms.Form):
+    """Picks the program manager organization a new solicitation is posted by."""
+
+    organization = forms.ModelChoiceField(
+        label=gettext_lazy("Organization"),
+        queryset=Organization.objects.filter(program_manager=True).order_by("name"),
+        empty_label=gettext_lazy("Select an organization"),
+        widget=SEARCHABLE_SELECT,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Organization.__str__ is its slug; staff pick organizations by name.
+        self.fields["organization"].label_from_instance = attrgetter("name")
+        self.helper = helper.FormHelper()
+        self.helper.form_tag = False
 
 
 class PrimarySectorForm(ManagedOptionForm):
