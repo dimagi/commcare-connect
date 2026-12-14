@@ -154,6 +154,7 @@ class UserVisit(XFormBaseModel):
         ]
         indexes = [
             models.Index(fields=["opportunity", "status"]),
+            models.Index(fields=["opportunity", "visit_date"]),
         ]
 
 

@@ -6,9 +6,8 @@ from django.db.models import Count, F, Q
 from django.utils import formats, timezone
 from django.utils.translation import gettext
 
-from commcare_connect.commcarehq.api import bulk_create_or_update_cases, bulk_create_or_update_cases_by_work_areas
+from commcare_connect.commcarehq.api import bulk_create_or_update_cases
 from commcare_connect.microplanning.const import (
-    HQ_ASSIGN_BULK_CHUNK_SIZE,
     HQ_BULK_CHUNK_SIZE,
     HQ_UNASSIGN_BULK_CHUNK_SIZE,
     SEARCH_KIND_FILTERS,
@@ -206,7 +205,10 @@ def exclude_work_areas_for_opportunity(opportunity, work_area_ids, user, exclusi
     skipped = 0
     failed = 0
 
-    work_areas_map = {wa.id: wa for wa in WorkArea.objects.filter(id__in=work_area_ids, opportunity=opportunity)}
+    # Locked like assignment, so an area can't be excluded while it's being given to a worker.
+    work_areas_map = (
+        WorkArea.objects.filter(opportunity=opportunity).select_for_update().order_by("pk").in_bulk(work_area_ids)
+    )
 
     wa_to_wag_id_map = {wa.id: wa.work_area_group_id for wa in work_areas_map.values()}
 
@@ -275,33 +277,6 @@ def _bulk_exclude(work_areas, user, exclusion_reason):
         work_areas,
         fields=["status", "excluded_by", "excluded_reason", "work_area_group"],
     )
-
-
-def assign_work_areas_and_sync_to_hq(opportunity, work_areas, user):
-    """Persist work-area assignments and push the new owners to HQ, one HQ POST per chunk in
-    its own savepoint.
-
-    Each ``work_area`` must already have its target ``opportunity_access``/``status`` set in
-    memory.
-    """
-    assigned_ids = []
-    failed_ids = []
-    pghistory_ctx = dict(reason="assigned", username=user.username, user_email=user.email)
-
-    for batch in batched(work_areas, HQ_ASSIGN_BULK_CHUNK_SIZE):
-        chunk = list(batch)
-        try:
-            with transaction.atomic(), pghistory.context(**pghistory_ctx):
-                WorkArea.objects.bulk_update(chunk, ["opportunity_access", "status"])
-                bulk_create_or_update_cases_by_work_areas(chunk, opportunity)
-        except CommCareHQAPIException as e:
-            logger.warning(
-                "Failed to sync work area assignment chunk to HQ opp=%s size=%d: %s", opportunity.id, len(chunk), e
-            )
-            failed_ids.extend(wa.id for wa in chunk)
-            continue
-        assigned_ids.extend(wa.id for wa in chunk)
-    return {"assigned_ids": assigned_ids, "failed_ids": failed_ids}
 
 
 def unassign_work_areas_for_opportunity(opportunity, work_area_ids, user):

@@ -142,10 +142,24 @@ class WorkArea(geo_models.Model):
         WorkAreaStatus.VISITED,
         WorkAreaStatus.EXPECTED_VISIT_REACHED,
     }
+    # Can't be given a different worker. An area waiting on an inaccessibility review can.
+    NOT_REASSIGNABLE_STATUSES = {
+        WorkAreaStatus.EXCLUDED,
+        WorkAreaStatus.INACCESSIBLE,
+    }
 
     def update_status(self):
+        new_status = self.recalculated_status()
+        if new_status != self.status:
+            user = self.opportunity_access.user
+            self.status = new_status
+            with pghistory.context(username=user.username, user_email=user.email):
+                self.save(update_fields=["status"])
+
+    def recalculated_status(self):
+        """The status this area's visits call for, without saving it."""
         if self.status not in self.VISIT_TRACKABLE_STATUSES or self.opportunity_access is None:
-            return
+            return self.status
 
         # Every worker's visits count, so a handoff keeps the previous worker's progress.
         # Approval decides what counts, not who made the visit.
@@ -157,12 +171,7 @@ class WorkArea(geo_models.Model):
         new_status = WorkAreaStatus.VISITED if counts["total"] else self.status
         if self.expected_visit_count and counts["approved"] >= self.expected_visit_count:
             new_status = WorkAreaStatus.EXPECTED_VISIT_REACHED
-
-        if new_status != self.status:
-            user = self.opportunity_access.user
-            self.status = new_status
-            with pghistory.context(username=user.username, user_email=user.email):
-                self.save(update_fields=["status"])
+        return new_status
 
 
 class InaccessibilityRequestStatus(geo_models.TextChoices):

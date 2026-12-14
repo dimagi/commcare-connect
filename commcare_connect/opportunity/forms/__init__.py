@@ -2058,26 +2058,16 @@ def format_date_range(start_date, end_date):
 
 
 class SendMessageMobileUsersForm(forms.Form):
-    title = forms.CharField(
-        empty_value="Notification from Connect",
-        required=False,
+    selected_users = forms.MultipleChoiceField(
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "simple-checkbox", "x-model": "selectedUsers"})
     )
+    title = forms.CharField(required=False)
     body = forms.CharField(widget=forms.Textarea)
 
-    def __init__(self, *args, **kwargs):
-        users = kwargs.pop("users", [])
+    def __init__(self, *args, workers=(), **kwargs):
+        """`workers` are the users to choose from."""
         super().__init__(*args, **kwargs)
-
-        self.helper = FormHelper(self)
-        self.helper.layout = Layout(
-            Field("selected_users"),
-            Field("title"),
-            Field("body"),
-            Submit(name="submit", value="Submit"),
-        )
-
-        choices = [(user.pk, user.username) for user in users]
-        self.fields["selected_users"] = forms.MultipleChoiceField(choices=choices)
+        self.fields["selected_users"].choices = [(worker.username, worker.name) for worker in workers]
 
 
 class OpportunityVerificationFlagsConfigForm(forms.ModelForm):

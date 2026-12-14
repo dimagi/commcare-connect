@@ -278,6 +278,17 @@ class TestRefusedRequests:
         assert client.get("/status/nope/").status_code == 404
         assert events(caplog) == []
 
+    def test_an_opportunity_api_write_the_user_may_not_make_is_a_refusal(self, api_client, user, opportunity, caplog):
+        api_client.force_authenticate(user)
+
+        response = api_client.post(
+            f"/api/opportunities/{opportunity.opportunity_id}/workers/message/",
+            {"usernames": ["someone"], "body": "Hello"},
+            format="json",
+        )
+
+        denied_as_not_found(response, caplog, user)
+
 
 @pytest.mark.django_db
 class TestDataExports:

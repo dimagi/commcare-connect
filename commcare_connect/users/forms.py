@@ -122,3 +122,21 @@ class ManualUserOTPForm(forms.Form):
             raise forms.ValidationError("Phone number must be numeric.")
 
         return phone_number
+
+
+class SelectOrganizationForm(forms.Form):
+    organization = forms.ModelChoiceField(
+        queryset=Organization.objects.none(),
+        to_field_name="slug",
+        empty_label=_("Select an organization"),
+        label=_("Choose the organization you want to work in"),
+        help_text=_(
+            "You belong to more than one organization. "
+            "You can switch to another one later from the menu at the top of each page."
+        ),
+        widget=forms.Select(attrs={"class": "base-input"}),
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].queryset = Organization.objects.filter(members=user).order_by("name")
