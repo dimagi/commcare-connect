@@ -60,7 +60,11 @@ from commcare_connect.opportunity.models import (
 )
 from commcare_connect.opportunity.utils import finance_request as finance_request_utils
 from commcare_connect.opportunity.utils.completed_work import update_status
-from commcare_connect.opportunity.utils.invoice import generate_invoice_number, get_start_date_for_invoice
+from commcare_connect.opportunity.utils.invoice import (
+    generate_invoice_number,
+    get_start_date_for_invoice,
+    invoice_review_url,
+)
 from commcare_connect.opportunity.utils.invoice_export import (
     build_invoice_pdf_zip,
     build_invoice_summary_dataset,
@@ -929,17 +933,7 @@ def _send_auto_invoice_created_notification(invoice_ids):
             {
                 "opportunity": invoice.opportunity,
                 "invoice": invoice,
-                "invoice_url": build_absolute_uri(
-                    None,
-                    reverse(
-                        "opportunity:invoice_review",
-                        kwargs={
-                            "org_slug": org.slug,
-                            "opp_id": invoice.opportunity.opportunity_id,
-                            "pk": invoice.payment_invoice_id,
-                        },
-                    ),
-                ),
+                "invoice_url": invoice_review_url(org.slug, invoice),
             }
         )
 
