@@ -103,13 +103,14 @@ class TestSolicitationDirectoryListView:
         assert response.context["solicitations_count"] == 2
 
     @pytest.mark.parametrize("switch_active", [True, False])
-    def test_tab_shows_only_while_the_switch_is_on(self, client, user_with_directory_access, switch_active):
+    def test_tab_and_its_count_only_while_the_switch_is_on(self, client, user_with_directory_access, switch_active):
         client.force_login(user_with_directory_access)
 
         with override_switch(SOLICITATIONS, active=switch_active):
             response = client.get(reverse("organization_directory:list"))
 
         assert (reverse("organization_directory:solicitations") in response.content.decode()) == switch_active
+        assert ("solicitations_count" in response.context) == switch_active
 
 
 @pytest.mark.django_db

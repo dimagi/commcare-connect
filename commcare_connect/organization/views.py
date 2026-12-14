@@ -31,6 +31,7 @@ from django.views.generic.detail import SingleObjectMixin
 from django_filters.views import FilterView
 from django_tables2 import RequestConfig, SingleTableMixin
 from rest_framework.decorators import api_view
+from waffle import switch_is_active
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
@@ -400,7 +401,6 @@ class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView
             {
                 "organizations_count": OrganizationFilterSet(queryset=Organization.objects.all()).qs.count(),
                 "contacts_count": ContactFilterSet(queryset=Contact.objects.all()).qs.count(),
-                "solicitations_count": SolicitationDirectoryFilterSet(queryset=Solicitation.objects.all()).qs.count(),
                 "result_count": context["table"].paginator.count,
                 "path": [
                     {"title": gettext("Admin"), "url": reverse("users:internal_features")},
@@ -408,6 +408,11 @@ class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView
                 ],
             }
         )
+        # The Solicitations tab, and so its count, only shows while the switch is on.
+        if switch_is_active(SOLICITATIONS):
+            context["solicitations_count"] = SolicitationDirectoryFilterSet(
+                queryset=Solicitation.objects.all()
+            ).qs.count()
         return context
 
 
