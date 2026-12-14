@@ -12,7 +12,7 @@
   <div class="md:max-w-screen-lg mx-auto flex flex-col gap-6">
     {% if form_title %}<h1 class="title">{{ form_title }}</h1>{% endif %}
     <form method="post"
-          x-data="{ selectAll: false, selectedUsers: [], toggleSelectAll() { this.selectAll = !this.selectAll; if(this.selectAll) this.selectedUsers = JSON.parse(document.getElementById('user_ids').textContent); else this.selectedUsers = []; } }">
+          x-data="{ selectAll: false, selectedUsers: [], toggleSelectAll() { this.selectAll = !this.selectAll; if(this.selectAll) this.selectedUsers = JSON.parse(document.getElementById('usernames').textContent); else this.selectedUsers = []; } }">
       {% csrf_token %}
       {% if form.selected_users.errors %}
         <div class="flex justify-between items-center warning-light p-4 rounded-lg mb-2"
@@ -25,7 +25,7 @@
           </button>
         </div>
       {% endif %}
-      {% if users %}
+      {% if usernames %}
         <div class="card_bg flex flex-col gap-4">
           <div class="space-y-4 p-4 bg-gray-100 rounded-lg">
             <p class="title-sm">Select Users*</p>
@@ -43,18 +43,11 @@
                 </tr>
               </thead>
               <tbody>
-                {% for user in users %}
+                {% for checkbox in form.selected_users %}
                   <tr>
-                    <td>
-                      <input type="checkbox"
-                             name="selected_users"
-                             id="id_selected_users"
-                             value="{{ user.id }}"
-                             x-model="selectedUsers"
-                             class="simple-checkbox {% if form.selected_users.errors %}is-invalid{% endif %}" />
-                    </td>
-                    <td>{{ user.name }}</td>
-                    <td>{{ user.username }}</td>
+                    <td>{{ checkbox.tag }}</td>
+                    <td>{{ checkbox.choice_label }}</td>
+                    <td>{{ checkbox.data.value }}</td>
                   </tr>
                 {% endfor %}
               </tbody>
@@ -83,6 +76,6 @@
         </div>
       {% endif %}
     </form>
-    {{ user_ids|json_script:"user_ids" }}
+    {{ usernames|json_script:"usernames" }}
   </div>
 {% endblock content %}

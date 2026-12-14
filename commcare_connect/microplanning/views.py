@@ -1421,7 +1421,7 @@ def act_on_inaccessibility_request(request, org_slug, opp_id, work_area_id):
         transaction.on_commit(
             partial(
                 send_push_notification_task.delay,
-                [inacc_request.opportunity_access.user_id],
+                [inacc_request.opportunity_access.user.username],
                 "Inaccessibility Request Denied",
                 "Your request to mark a work area inaccessible has been declined.",
             )

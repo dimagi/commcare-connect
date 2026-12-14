@@ -13,14 +13,21 @@ from commcare_connect.opportunity.api.serializers.automation import (
     PaymentUnitListCreateSerializer,
     PaymentUnitResponseSerializer,
     UserInviteSerializer,
+    WorkerMessageSerializer,
     WorkerSuspendSerializer,
-    WorkerUnsuspendSerializer,
+    WorkerUsernamesSerializer,
 )
+from commcare_connect.opportunity.exceptions import WorkersNotFound
 from commcare_connect.opportunity.models import Opportunity
-from commcare_connect.opportunity.services import find_missing_workers, suspend_workers, unsuspend_workers
+from commcare_connect.opportunity.services import (
+    message_workers,
+    suspend_workers,
+    unsuspend_workers,
+)
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
-from commcare_connect.program.utils import user_is_opportunity_pm
+from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
+from commcare_connect.utils.security_log import log_denied_as_not_found
 
 
 class OpportunityAPIView(APIView):
@@ -41,20 +48,44 @@ class OpportunityAPIView(APIView):
         return opportunity
 
 
-class OpportunityPMAPIView(OpportunityAPIView):
-    """Only for program manager admins (and ALL_ORG_ACCESS users). Everyone else gets a 404.
+class RestrictedOpportunityAPIView(OpportunityAPIView):
+    """Only for users `has_access` lets in. Everyone else gets a 404.
 
-    Writes, so OAuth tokens need the `write` scope; session users pass.
+    Writes, so OAuth tokens need the `write` scope; session users pass. A WorkersNotFound from a service becomes
+    a 400 that lists the usernames.
     """
 
     permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ["write"]
 
+    @staticmethod
+    def has_access(user, opportunity) -> bool:
+        raise NotImplementedError
+
     def get_opportunity(self):
         opportunity = self.lookup_opportunity()
-        if not user_is_opportunity_pm(self.request.user, opportunity):
+        if not self.has_access(self.request.user, opportunity):
+            log_denied_as_not_found()
             raise NotFound()
         return opportunity
+
+    def handle_exception(self, exc):
+        if isinstance(exc, WorkersNotFound):
+            return Response({"usernames": exc.usernames, "error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+
+class OpportunityAdminAPIView(RestrictedOpportunityAPIView):
+    """Only for admins of an org with admin access to the opportunity (and ALL_ORG_ACCESS users), the same
+    people the web pages' `opp_admin_access_required` lets in."""
+
+    has_access = staticmethod(user_is_opportunity_admin)
+
+
+class OpportunityPMAPIView(RestrictedOpportunityAPIView):
+    """Only for program manager admins (and ALL_ORG_ACCESS users)."""
+
+    has_access = staticmethod(user_is_opportunity_pm)
 
 
 class PaymentUnitCreateView(OpportunityAPIView):
@@ -118,20 +149,24 @@ class InviteUsersView(OpportunityAPIView):
         )
 
 
-def _suspension_schema(request_serializer, description):
+WORKER_USERNAMES_ERROR = inline_serializer(
+    "WorkerUsernamesError",
+    fields={
+        "usernames": serializers.ListField(child=serializers.CharField()),
+        "error": serializers.CharField(),
+    },
+)
+
+
+def _worker_usernames_schema(request_serializer, description, success_status=status.HTTP_200_OK):
+    """Schema for an endpoint that acts on a list of workers and answers with their usernames."""
     return extend_schema_view(
         post=extend_schema(
             description=description,
             request=request_serializer,
             responses={
-                200: serializers.ListSerializer(child=serializers.CharField()),
-                400: inline_serializer(
-                    "WorkerSuspensionError",
-                    fields={
-                        "usernames": serializers.ListField(child=serializers.CharField()),
-                        "error": serializers.CharField(),
-                    },
-                ),
+                success_status: serializers.ListSerializer(child=serializers.CharField()),
+                400: WORKER_USERNAMES_ERROR,
                 404: None,
             },
         )
@@ -144,15 +179,6 @@ class WorkerSuspensionView(OpportunityPMAPIView):
         serializer = self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
         usernames = serializer.validated_data["usernames"]
-        missing = find_missing_workers(opportunity, usernames)
-        if missing:
-            return Response(
-                {
-                    "usernames": missing,
-                    "error": _("No worker with these usernames exists on this opportunity."),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         self.apply(opportunity, usernames, serializer.validated_data)
         return Response(usernames)
 
@@ -160,7 +186,7 @@ class WorkerSuspensionView(OpportunityPMAPIView):
         raise NotImplementedError
 
 
-@_suspension_schema(
+@_worker_usernames_schema(
     WorkerSuspendSerializer, "Suspend workers on the opportunity. Fails with 400 if any username is not a worker."
 )
 class WorkerSuspendView(WorkerSuspensionView):
@@ -170,11 +196,27 @@ class WorkerSuspendView(WorkerSuspensionView):
         suspend_workers(opportunity, usernames, validated_data["reason"])
 
 
-@_suspension_schema(
-    WorkerUnsuspendSerializer, "Lift the suspension of workers. Fails with 400 if any username is not a worker."
+@_worker_usernames_schema(
+    WorkerUsernamesSerializer, "Lift the suspension of workers. Fails with 400 if any username is not a worker."
 )
 class WorkerUnsuspendView(WorkerSuspensionView):
-    serializer_class = WorkerUnsuspendSerializer
+    serializer_class = WorkerUsernamesSerializer
 
     def apply(self, opportunity, usernames, validated_data):
         unsuspend_workers(opportunity, usernames)
+
+
+@_worker_usernames_schema(
+    WorkerMessageSerializer,
+    "Send a push notification to workers who accepted the opportunity. The message is sent in the background. "
+    "Fails with 400 if any username is not such a worker.",
+    success_status=status.HTTP_202_ACCEPTED,
+)
+class WorkerMessageView(OpportunityAdminAPIView):
+    def post(self, request, opportunity_id):
+        opportunity = self.get_opportunity()
+        serializer = WorkerMessageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        message_workers(opportunity, data["usernames"], data["title"], data["body"])
+        return Response(data["usernames"], status=status.HTTP_202_ACCEPTED)
