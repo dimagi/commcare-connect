@@ -1,6 +1,6 @@
 import json
 
-from django.contrib.gis.geos import GEOSException, GEOSGeometry
+from django.contrib.gis.geos import GEOSException
 from django.db import IntegrityError
 from django.utils.timezone import localdate
 from django.utils.translation import gettext_lazy as _
@@ -11,9 +11,9 @@ from commcare_connect.audit.models import AuditReport, AuditReportEntry
 from commcare_connect.commcarehq.api import bulk_create_or_update_cases_by_work_areas
 from commcare_connect.data_export.const import ATTACHMENT_FIELDS, OPPORTUNITY_ACCESS_CHECK_MAX_IDS
 from commcare_connect.microplanning.helpers import unassign_work_areas_for_opportunity
-from commcare_connect.microplanning.models import SRID, ImplementationArea, WorkArea, WorkAreaGroup, WorkAreaStatus
+from commcare_connect.microplanning.models import ImplementationArea, WorkArea, WorkAreaGroup, WorkAreaStatus
 from commcare_connect.microplanning.services import prepare_work_area_assignments, save_work_area_assignments
-from commcare_connect.microplanning.tasks import parse_lon_lat_centroid
+from commcare_connect.microplanning.tasks import parse_lon_lat_centroid, parse_polygon_geometry
 from commcare_connect.opportunity.api.serializers.mobile import (
     CommCareAppSerializer,
     OpportunityClaimLimitSerializer,
@@ -61,7 +61,7 @@ class WKTPolygonField(serializers.Field):
 
     def to_internal_value(self, data):
         try:
-            geom = GEOSGeometry(data, srid=SRID)
+            geom = parse_polygon_geometry(data)
         except (GEOSException, ValueError, TypeError):
             self.fail("invalid")
 

@@ -2,11 +2,13 @@ import csv
 import io
 import logging
 import math
+import re
 from collections import defaultdict
 from typing import NamedTuple
 
 import httpx
-from django.contrib.gis.geos import GEOSException, GEOSGeometry
+from django.contrib.gis.geometry import wkt_regex
+from django.contrib.gis.geos import GEOSException, GEOSGeometry, Point
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
@@ -63,9 +65,32 @@ class RowWard(NamedTuple):
 
 
 def parse_lon_lat_centroid(value):
-    """Parse a "lon lat" string into a centroid Point."""
-    lon, lat = value.strip().split()
-    return GEOSGeometry(f"POINT({lon} {lat})", srid=SRID)
+    """Parse a "lon lat" string into a centroid Point. Raises ValueError if it isn't two finite numbers."""
+    lon, lat = (float(part) for part in value.strip().split())
+    if not (math.isfinite(lon) and math.isfinite(lat)):
+        raise ValueError(f"Centroid coordinates must be finite numbers: {value!r}")
+    return Point(lon, lat, srid=SRID)
+
+
+_WKT_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+_WKT_COORD = rf"{_WKT_NUMBER}(?:\s+{_WKT_NUMBER}){{1,3}}"
+_WKT_RING = rf"\(\s*{_WKT_COORD}(?:\s*,\s*{_WKT_COORD})*\s*\)"
+_WKT_POLYGON_RE = re.compile(
+    rf"^\s*(?:SRID=\d+;)?\s*POLYGON\s*(?:ZM|Z|M)?\s*(?:EMPTY|\(\s*{_WKT_RING}(?:\s*,\s*{_WKT_RING})*\s*\))\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_polygon_geometry(value):
+    """Parse a boundary into a geometry.
+
+    WKT text is checked to be a well-formed POLYGON first. GEOS logs every WKT parse failure at
+    ERROR level before raising, so a malformed user upload would otherwise be reported as an error
+    even though callers handle it. Raises ValueError for malformed polygon WKT.
+    """
+    if isinstance(value, str) and wkt_regex.match(value) and not _WKT_POLYGON_RE.match(value):
+        raise ValueError("Boundary is not well-formed WKT POLYGON")
+    return GEOSGeometry(value, srid=SRID)
 
 
 class BaseAreaCSVImporter:
@@ -190,7 +215,7 @@ class BaseAreaCSVImporter:
     # --- shared geometry parsing/validation ---
     def get_boundary(self, row):
         boundary_wkt = row.get(self.HEADERS.get("boundary"), "").strip()
-        return GEOSGeometry(boundary_wkt, srid=SRID)
+        return parse_polygon_geometry(boundary_wkt)
 
     def get_centroid(self, row):
         return parse_lon_lat_centroid(row.get(self.HEADERS.get("centroid")))
