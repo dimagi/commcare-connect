@@ -97,8 +97,9 @@ def org_pm_required(view_func, *args, **kwargs):
     )
 
 
-def org_pm_or_llo_directory_required(view_func):
-    """Lets in program manager org admins, and LLO Directory staff for any program manager org."""
+def org_pm_admin_or_llo_directory_access_required(view_func):
+    """Lets in the organization's admins and users with access to the LLO Directory, only for program manager
+    organizations."""
     return _get_decorated_function(
         view_func,
         lambda request, *args, **kwargs: (

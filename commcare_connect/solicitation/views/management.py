@@ -19,7 +19,7 @@ from django_tables2 import SingleTableView
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.decorators import org_pm_or_llo_directory_required
+from commcare_connect.organization.decorators import org_pm_admin_or_llo_directory_access_required
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
@@ -50,7 +50,7 @@ STEP_LABELS = {
 }
 
 
-@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
+@method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
 class SolicitationListView(WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
     table_class = SolicitationTable
@@ -119,7 +119,7 @@ class SolicitationPageMixin:
         return super().get_context_data(solicitation=self.solicitation, path=path, **kwargs)
 
 
-@method_decorator(org_pm_or_llo_directory_required, name="dispatch")
+@method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
 class EditableSolicitationMixin(WaffleSwitchMixin):
     """Looks up one of the org's solicitations that can still change; closed and cancelled ones are not found."""
 
