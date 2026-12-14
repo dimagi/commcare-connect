@@ -91,6 +91,8 @@ jobs:
           private-key: ${{ secrets.STAGING_BRANCHES_APP_PRIVATE_KEY }}
           owner: dimagi
           repositories: staging-branches
+          # Only to start remove-connect-branch.yml there
+          permission-actions: write
 
       - name: Trigger branch removal
         env:
@@ -116,6 +118,6 @@ jobs:
     permissions:
       contents: write
       actions: write
-    uses: ./.github/workflows/rebuild-staging-jobs.yml
+    uses: ./.github/workflows/rebuild-staging-jobs.yml # zizmor: ignore[self-repository]
     secrets:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
