@@ -494,7 +494,7 @@ def _clean_lines(raw, validator, error_message):
 
 
 class SolicitationOrganizationForm(forms.Form):
-    """Picks the program manager organization a new solicitation is posted by."""
+    """Picks the program manager organization a new solicitation is to be posted under."""
 
     organization = forms.ModelChoiceField(
         label=gettext_lazy("Organization"),

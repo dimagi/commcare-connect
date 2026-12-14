@@ -336,8 +336,7 @@ class BaseSolicitationClosureView(
         return reverse("solicitation:list", args=[self.request.org.slug])
 
     def _no_longer_available(self):
-        """Whether htmx asked for one of the organization's solicitations that can't take this action, such as one
-        closed in another tab. htmx shows nothing for a 404, so the modal would just not open or not respond."""
+        """Whether an htmx request names one of the organization's solicitations that can't take this action."""
         solicitation_id = self.kwargs[self.slug_url_kwarg]
         return (
             self.request.htmx
