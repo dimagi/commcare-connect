@@ -12,7 +12,7 @@
 {% block header_actions %}
   <button type="button"
           class="button button-md primary-dark"
-          hx-get="{% url 'organization_directory:solicitation_create' %}?next={{ request.get_full_path|urlencode }}"
+          hx-get="{% url 'organization_directory:solicitation_create' %}{% querystring next=request.get_full_path %}"
           hx-target="#directory-form">
     <i class="fa-solid fa-plus" aria-hidden="true"></i>
     {% translate "New Solicitation" %}

@@ -2,6 +2,7 @@ from http import HTTPStatus
 
 import pytest
 from django.urls import reverse, reverse_lazy
+from django_tables2 import RequestConfig
 from waffle.testutils import override_switch
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
@@ -73,9 +74,13 @@ class TestSolicitationDirectoryFilterSet:
         ({"status": Status.CANCELLED}, set()),
     ],
 )
-def test_row_actions_link_to_the_solicitations_organization(factory_kwargs, url_names):
+def test_row_actions_link_to_the_solicitations_organization(rf, user_with_directory_access, factory_kwargs, url_names):
     solicitation = SolicitationFactory(**factory_kwargs)
-    actions = SolicitationDirectoryTable([solicitation]).rows[0].get_cell("actions")
+    table = SolicitationDirectoryTable([solicitation])
+    request = rf.get(reverse("organization_directory:solicitations"))
+    request.user = user_with_directory_access
+    RequestConfig(request).configure(table)
+    actions = table.rows[0].get_cell("actions")
 
     args = (solicitation.organization.slug, solicitation.solicitation_id)
     linked = {

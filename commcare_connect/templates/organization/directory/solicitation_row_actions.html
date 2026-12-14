@@ -21,7 +21,7 @@
   {% if record.is_open %}
     <button type="button"
             class="button-icon"
-            hx-get="{% url 'solicitation:close' record.organization.slug record.solicitation_id %}?next={{ request.get_full_path|urlencode }}"
+            hx-get="{% url 'solicitation:close' record.organization.slug record.solicitation_id %}{% querystring next=request.get_full_path %}"
             hx-target="#directory-form"
             aria-label="{% blocktranslate with title=record.title %}Close {{ title }}{% endblocktranslate %}"
             x-data
@@ -32,7 +32,7 @@
   {% if record.is_editable %}
     <button type="button"
             class="button-icon"
-            hx-get="{% url 'solicitation:cancel' record.organization.slug record.solicitation_id %}?next={{ request.get_full_path|urlencode }}"
+            hx-get="{% url 'solicitation:cancel' record.organization.slug record.solicitation_id %}{% querystring next=request.get_full_path %}"
             hx-target="#directory-form"
             aria-label="{% blocktranslate with title=record.title %}Cancel {{ title }}{% endblocktranslate %}"
             x-data
