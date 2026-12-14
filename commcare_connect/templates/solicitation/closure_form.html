@@ -14,12 +14,15 @@
 </div>
 {% if unavailable %}
   <div class="content">
-    <p class="hint">{% translate "This solicitation has changed. Reload the page and try again." %}</p>
+    <p class="hint">{% translate "This solicitation has changed. Reload the page to see its current status." %}</p>
   </div>
   <div class="footer">
     <button type="button"
             class="button button-md outline-style"
             @click="formOpen = false">{% translate "Go back" %}</button>
+    <button type="button"
+            class="button button-md primary-dark"
+            @click="window.location.reload()">{% translate "Reload" %}</button>
   </div>
 {% else %}
   <form hx-post="{{ request.get_full_path }}"

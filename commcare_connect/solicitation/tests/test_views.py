@@ -514,7 +514,7 @@ class TestSolicitationClosure:
             )
             assert pm_client.get(step_url("details", solicitation)).status_code == HTTPStatus.NOT_FOUND
         else:
-            assert "This solicitation has changed. Reload the page and try again." in response.content.decode()
+            assert "This solicitation has changed." in response.content.decode()
             assert (solicitation.status, solicitation.closure_reason) == (status, "")
 
     @pytest.mark.parametrize("method", ["get", "post"])
@@ -530,7 +530,7 @@ class TestSolicitationClosure:
         response = request(step_url(action, solicitation), data, HTTP_HX_REQUEST="true")
 
         assert response.status_code == HTTPStatus.OK
-        assert "This solicitation has changed. Reload the page and try again." in response.content.decode()
+        assert "This solicitation has changed." in response.content.decode()
         solicitation.refresh_from_db()
         assert (solicitation.status, solicitation.closure_reason) == (ended_as, "")
 
