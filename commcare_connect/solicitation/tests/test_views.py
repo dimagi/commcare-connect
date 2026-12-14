@@ -161,8 +161,7 @@ def test_llo_directory_staff_shortlist_program_manager_orgs_applications(
 
     application.refresh_from_db()
     assert application.shortlisted == program_manager
-    if not program_manager:
-        assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.status_code == (HTTPStatus.FOUND if program_manager else HTTPStatus.NOT_FOUND)
 
 
 @pytest.mark.django_db
