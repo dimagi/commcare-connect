@@ -312,6 +312,7 @@ class TestInvoicePay:
         assert Payment.objects.filter(invoice=ready_invoice).count() == 1
 
     def test_pays_ready_invoice(self, sim, ready_invoice, mailoutbox):
+        mailoutbox.clear()  # the email to the PMs when the invoice was submitted
         invoice = sim.invoice_pay(ready_invoice)
 
         payment = Payment.objects.get(invoice=invoice, invoice__status=InvoiceStatus.PAID)

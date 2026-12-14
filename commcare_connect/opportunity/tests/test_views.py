@@ -2434,7 +2434,8 @@ class TestInvoiceUpdateStatus:
         )
         return opportunity, invoice
 
-    def test_nm_submit_to_pm_success(self, client, nm_organization, nm_user_admin, pm_organization):
+    @mock.patch("commcare_connect.opportunity.views.invoices.send_invoice_submitted_mail")
+    def test_nm_submit_to_pm_success(self, mock_mail, client, nm_organization, nm_user_admin, pm_organization):
         opportunity, invoice = self._create_invoice(
             nm_organization, pm_organization, InvoiceStatus.PENDING_NM_REVIEW, "INV-NM-001"
         )
@@ -2459,6 +2460,7 @@ class TestInvoiceUpdateStatus:
         status_event = invoice.status_events.last()
         assert status_event.pgh_context.metadata["attestation_certified"] is True
         assert status_event.pgh_context.metadata["username"] == nm_user_admin.username
+        mock_mail.delay_on_commit.assert_called_once_with(invoice.pk)
 
     @pytest.mark.parametrize("attestation", [None, "false", "0", ""])
     def test_nm_submit_to_pm_without_attestation_fails(

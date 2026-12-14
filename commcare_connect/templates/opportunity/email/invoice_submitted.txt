@@ -1,0 +1,12 @@
+{% extends "email/base.txt" %}
+{% block content %}Hi,
+
+A Network Manager has submitted an invoice for the Opportunity {{ opportunity.name }} for your review.
+
+Invoice Details:
+
+Invoice Number: {{ invoice.invoice_number }}
+
+Amount: {{ opportunity.currency_code }} {{ invoice.amount }}
+
+You can review the invoice here: {{ invoice_url }}{% endblock %}

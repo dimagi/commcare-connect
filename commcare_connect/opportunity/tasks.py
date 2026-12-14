@@ -872,6 +872,29 @@ def send_invoice_paid_mail(opportunity_id, invoice_ids):
 
 
 @celery_app.task()
+def send_invoice_submitted_mail(invoice_id):
+    """Tell the PMs of the invoice's program that a Network Manager submitted it for their review."""
+    invoice = PaymentInvoice.objects.select_related("opportunity__program__organization", "opportunity__currency").get(
+        pk=invoice_id
+    )
+    opportunity = invoice.opportunity
+    pm_org = opportunity.program.organization
+    recipient_emails = pm_org.get_member_emails(exclude_viewer=True)
+    if not recipient_emails:
+        logger.info(f"No recipient emails found for organization {pm_org.slug}. Skipping invoice submitted email.")
+        return
+
+    context = {"invoice": invoice, "invoice_url": invoice_review_url(pm_org.slug, invoice), "opportunity": opportunity}
+    send_mail(
+        subject=f"[{opportunity.name}] Invoice {invoice.invoice_number} Submitted for Your Review",
+        message=render_to_string("opportunity/email/invoice_submitted.txt", context),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=recipient_emails,
+        html_message=render_to_string("opportunity/email/invoice_submitted.html", context),
+    )
+
+
+@celery_app.task()
 def generate_automated_service_delivery_invoice():
     CHUNK_SIZE = 100
     end_date_prev_month = get_end_date_previous_month()
