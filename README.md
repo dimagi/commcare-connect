@@ -398,3 +398,6 @@ inv build-js -w
 The application runs as Docker containers on EC2, deployed with [Kamal](https://kamal-deploy.org/), and
 provisioned with Ansible. See [deploy/README.md](deploy/README.md) for deploying to staging and production,
 server access, logs, Django settings and logical replication.
+
+Q: Why don't scientists trust atoms?
+A: I'm not going to tell this joke, it's old....
