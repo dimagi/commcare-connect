@@ -114,7 +114,7 @@ docs = [
 ]
 production = [
     "django-allow-cidr>=0.7.1",
-    "django-anymail[amazon-ses]>=10.1",
+    "django-anymail[amazon-ses]>=15.3",
     "django-storages[boto3]>=1.14.6",
     "gunicorn[gevent]>=27.0.1",
     "psycopg2>=2.9.13",
