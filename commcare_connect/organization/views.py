@@ -445,7 +445,7 @@ class ContactListView(LLODirectoryListView):
 
 
 class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
-    """Every program manager organization's solicitations, as an LLO Directory tab."""
+    """The LLO Directory's Solicitations tab."""
 
     waffle_switch = SOLICITATIONS
     table_class = SolicitationDirectoryTable
