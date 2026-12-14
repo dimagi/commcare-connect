@@ -566,6 +566,13 @@ class TestSolicitationClosure:
         # A direct visit goes to the list page that hosts the modal.
         assert pm_client.get(url).url == reverse("solicitation:list", args=(solicitation.organization.slug,))
 
+    def test_direct_visit_treats_next_as_a_url(self, pm_client, solicitation, action):
+        # A relative `next` with no slash or dot is still a URL, not a route name.
+        response = pm_client.get(f"{step_url(action, solicitation)}?next=solicitations")
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == "solicitations"
+
     @pytest.mark.parametrize(
         "switch_active, role, own_org",
         [(False, "admin", True), (True, "member", True), (True, "admin", False)],

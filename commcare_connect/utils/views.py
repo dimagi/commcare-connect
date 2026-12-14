@@ -1,4 +1,4 @@
-from django.shortcuts import redirect
+from django.http import HttpResponseRedirect
 from django_htmx.http import HttpResponseClientRedirect, push_url
 
 
@@ -10,7 +10,7 @@ class HtmxModalFormMixin:
     def get(self, request, *args, **kwargs):
         # The form is only a modal fragment; a direct visit gets the page that hosts it.
         if not request.htmx:
-            return redirect(self.get_success_url())
+            return HttpResponseRedirect(self.get_success_url())
         # A boosted link would otherwise put the fragment's URL in the address bar; since htmx 2.0.10 only
         # this header stops that, as hx-push-url="false" no longer overrides hx-boost.
         return push_url(super().get(request, *args, **kwargs), False)
