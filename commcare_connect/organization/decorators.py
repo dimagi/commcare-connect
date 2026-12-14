@@ -103,8 +103,8 @@ def org_pm_admin_or_llo_directory_access_required(view_func):
     return _get_decorated_function(
         view_func,
         lambda request, *args, **kwargs: (
-            is_user_pm_org_admin(request.user, request.org)
-            or (request.user.can_access_organization_directory and org_is_program_manager(request.org))
+            org_is_program_manager(request.org)
+            and (user_is_org_admin(request.user, request.org) or request.user.can_access_organization_directory)
         ),
     )
 
