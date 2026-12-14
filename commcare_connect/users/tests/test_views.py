@@ -258,7 +258,7 @@ class TestStartLearnAppView:
             # Case 1: Missing opportunity
             ({}, True, False, ErrorCodes.OPPORTUNITY_REQUIRED),
             # Case 2: HQ user creation fails
-            (lambda opp: {"opportunity": opp.id}, False, False, ErrorCodes.FAILED_USER_CREATE),
+            (lambda opp: {"opportunity": opp.id}, False, True, ErrorCodes.FAILED_USER_CREATE),
             # Case 3: No access for the given opportunity
             (lambda opp: {"opportunity": opp.id}, True, False, ErrorCodes.NO_OPPORTUNITY_ACCESS),
         ],
@@ -287,15 +287,16 @@ class TestStartLearnAppView:
         )
 
         assert response.status_code == 400
-        if expected_error == ErrorCodes.OPPORTUNITY_REQUIRED:
-            mock_create.assert_not_called()
-        else:
+        if expected_error == ErrorCodes.FAILED_USER_CREATE:
             mock_create.assert_called_once()
+        else:
+            mock_create.assert_not_called()
         assert response.json()["error_code"] == expected_error
 
     def test_hq_failure_is_reported_not_raised(self, opportunity, user, api_client):
         """HQ refusing to create the mobile worker, e.g. a key without "Edit Mobile Workers", is a 502 the app
         can show rather than a 500."""
+        OpportunityAccessFactory(opportunity=opportunity, user=user)
         api_client.force_authenticate(user)
         with patch(
             "commcare_connect.users.helpers.create_hq_user_and_link",
@@ -343,25 +344,30 @@ class TestStartLearnAppView:
             assert access.date_learn_started is not None
             assert access.last_active == access.date_learn_started
 
-    @pytest.mark.parametrize("has_access", [True, False])
-    def test_start_learning_learn_less(self, has_access, user, api_client):
+    def test_start_learning_learn_less(self, user, api_client):
         opportunity = OpportunityFactory(learn_app=None)
-        if has_access:
-            access = OpportunityAccessFactory(opportunity=opportunity, user=user, accepted=False)
-            invite = UserInviteFactory(
-                opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited
-            )
+        access = OpportunityAccessFactory(opportunity=opportunity, user=user, accepted=False)
+        invite = UserInviteFactory(opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited)
 
         response, mock_create = self._post(api_client, user, data={"opportunity": opportunity.id})
 
         assert (response.status_code, response.json()) == (400, {"error_code": ErrorCodes.NO_LEARN_APP})
         mock_create.assert_not_called()
-        if has_access:
-            access.refresh_from_db()
-            invite.refresh_from_db()
-            assert access.accepted is False
-            assert access.date_learn_started is None
-            assert invite.status == UserInviteStatus.invited
+        access.refresh_from_db()
+        invite.refresh_from_db()
+        assert access.accepted is False
+        assert access.date_learn_started is None
+        assert invite.status == UserInviteStatus.invited
+
+    def test_start_learning_without_access_hides_learn_less(self, user, api_client):
+        """A caller without access gets NO_OPPORTUNITY_ACCESS, not NO_LEARN_APP, so they can't tell how the
+        opportunity is set up."""
+        opportunity = OpportunityFactory(learn_app=None)
+
+        response, mock_create = self._post(api_client, user, data={"opportunity": opportunity.id})
+
+        assert (response.status_code, response.json()) == (400, {"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS})
+        mock_create.assert_not_called()
 
 
 class TestUserToggleView:

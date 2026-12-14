@@ -166,16 +166,17 @@ def start_learn_app(request):
         pk_or_pk_list=opportunity_id,
         uuid_field="opportunity_id",
     )
+    # Checked first, so a caller without access learns nothing about the opportunity and gets no HQ user.
+    try:
+        access_object = OpportunityAccess.objects.get(user=request.user, opportunity=opportunity)
+    except OpportunityAccess.DoesNotExist:
+        return Response({"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS}, status=400)
     if opportunity.learn_app_id is None:
         # Phone apps that support learn-less opportunities claim them instead; this guards older or buggy callers.
         return Response({"error_code": ErrorCodes.NO_LEARN_APP}, status=400)
     domain = opportunity.learn_app.cc_domain
     if error_response := hq_user_error_response(request.user, domain, opportunity):
         return error_response
-    try:
-        access_object = OpportunityAccess.objects.get(user=request.user, opportunity=opportunity)
-    except OpportunityAccess.DoesNotExist:
-        return Response({"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS}, status=400)
     with transaction.atomic():
         if access_object.date_learn_started is None:
             access_object.date_learn_started = now()
