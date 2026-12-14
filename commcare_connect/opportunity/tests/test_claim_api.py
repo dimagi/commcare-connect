@@ -175,7 +175,7 @@ def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_clien
 
     response = api_client.post(f"/api/opportunity/{opportunity_access.opportunity_id}/claim")
     assert response.status_code == 200
-    assert response.data == "Opportunity is already claimed"
+    assert response.data == {"error_code": ErrorCodes.OPPORTUNITY_ALREADY_CLAIMED}
 
 
 @pytest.mark.parametrize(

@@ -135,7 +135,7 @@ class ClaimOpportunityView(APIView):
         # HQ failed has to try again. Learn opportunities made it at "Start learning".
         if opportunity.learn_app_id is None and (error_response := self._hq_user_error_response(opportunity)):
             return error_response
-        return Response(status=200, data="Opportunity is already claimed")
+        return Response({"error_code": ErrorCodes.OPPORTUNITY_ALREADY_CLAIMED}, status=200)
 
     def _hq_user_error_response(self, opportunity):
         return hq_user_error_response(self.request.user, opportunity.deliver_app.cc_domain, opportunity)
