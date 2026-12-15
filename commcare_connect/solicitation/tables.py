@@ -199,3 +199,24 @@ class SolicitationApplicationTable(tables.Table):
             if count:
                 badges.append((recommendation.label, count, badge_class))
         return render_to_string(template_name="solicitation/partials/recommendations.html", context={"badges": badges})
+
+
+class MyApplicationTable(tables.Table):
+    """The current organization's applications, with the status its applicants see."""
+
+    solicitation = columns.Column(
+        verbose_name=_("Solicitation"),
+        accessor="solicitation__title",
+        linkify=lambda record: record.applicant_url,
+        attrs={"a": {"class": "underline"}},
+    )
+    type = columns.Column(verbose_name=_("Type"), accessor="solicitation__type")
+    status = columns.TemplateColumn(
+        verbose_name=_("Status"), template_name="solicitation/partials/application_status_badge.html"
+    )
+    deadline = DMYTColumn(verbose_name=_("Deadline"), accessor="solicitation__application_deadline")
+    submitted_date = DMYTColumn(verbose_name=_("Submitted"))
+
+    class Meta:
+        orderable = False
+        empty_text = _("Your organization hasn't applied to any solicitations yet.")

@@ -67,6 +67,11 @@
               {% translate "My reviews" as my_reviews_name %}
               {% include "components/sidenav-items.html" with name=my_reviews_name icon="clipboard-check" target=my_reviews_url namespace="solicitation_reviews" %}
             {% endif %}
+            {% if request.org_access_level.has_admin and request.org|has_applications %}
+              {% url 'my_applications:list' request.org.slug as my_applications_url %}
+              {% translate "My applications" as my_applications_name %}
+              {% include "components/sidenav-items.html" with name=my_applications_name icon="file-pen" target=my_applications_url namespace="my_applications" %}
+            {% endif %}
             {% url 'marketplace:list' as marketplace_url %}
             {% translate "Marketplace" as marketplace_name %}
             {% include "components/sidenav-items.html" with name=marketplace_name icon="store" target=marketplace_url namespace="marketplace" %}

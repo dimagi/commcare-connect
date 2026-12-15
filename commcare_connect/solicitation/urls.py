@@ -10,6 +10,7 @@ from commcare_connect.solicitation.views import (
     MarketplaceListView,
     MyApplicationAnswerFileView,
     MyApplicationDetailView,
+    MyApplicationsView,
     MyApplicationWithdrawView,
     MyReviewsView,
     ReceivedApplicationsView,
@@ -76,6 +77,7 @@ received_application_urlpatterns = [
 
 # An applying organization's own applications.
 my_application_urlpatterns = [
+    path("", view=MyApplicationsView.as_view(), name="list"),
     path("<uuid:application_id>/", view=MyApplicationDetailView.as_view(), name="detail"),
     path("<uuid:application_id>/withdraw/", view=MyApplicationWithdrawView.as_view(), name="withdraw"),
     path(
