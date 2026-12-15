@@ -42,8 +42,8 @@ area has moved:
   its current worker.
 - **G2.** Denying a request sets the area's status from its visits, instead of always "not
   visited".
-- **G3.** The denial notification goes to the worker who made the request, even if the area
-  has moved. When the area has moved, the worker who now holds it is notified too.
+- **G3.** The worker who made the request is notified of the outcome, approved or denied, even
+  if the area has moved. When the area has moved, the worker who now holds it is notified too.
 - **G4.** The review panel shows "Currently assigned to <name>" when the area's worker isn't the
   one who made the request.
 - **G5.** After a denial, the map shows the area's new status and marks it as denied, whatever
@@ -53,7 +53,8 @@ area has moved:
 
 **Solution in brief.** Some of this is already true of today's code: approving leaves the
 worker alone, and the denial notification already goes to the requester. Those get tests so
-they stay that way. A denial on a reassigned area also notifies the worker who now holds it.
+they stay that way. Approving now notifies the requester too, and on a reassigned area either
+outcome also notifies the worker who now holds it.
 Denying changes so the area's status is worked out from its visits, using
 the same rule as when a visit arrives, starting from "not visited". The review panel adds a line
 for the current worker when it differs from the requester. The map stops treating "not visited"
@@ -71,7 +72,7 @@ incoming visits. Other status changes move onto it in follow-up tickets.
 | Django apps | None |
 | Data models | None, unless Q1 is answered with option A or C: those need a creation time on inaccessibility requests (see [Open question](#open-question)). |
 | URLs and endpoints | Beyond the parent spec, which added no routes: two new data API endpoints: list inaccessibility requests, and approve or deny one. The attachment API can also serve request photos. On the map, the review panel shows the current worker, and the approve/deny action recalculates status on denial and says in its response whether the request was denied. See [URLs and endpoints](#urls-and-endpoints). |
-| Background work | None. The denial notification uses the existing push notification task. |
+| Background work | One new Celery task in `microplanning/tasks.py` for the review notifications, built on the helper the work area assignment notifications use, so tapping one syncs the app. It replaces the generic push task the denial uses today. |
 | External services | None new. A denial already updates the area's CommCare HQ case; it now sends the recalculated status. |
 | Settings and feature flags | None. Stays behind the existing microplanning feature flag. |
 | Dependencies | None |
@@ -86,7 +87,7 @@ User-facing choices this spec makes where the ticket didn't settle them.
 | ID | Decision | Why |
 |---|---|---|
 | P1 | When a request on a reassigned area is approved, the area stays with its current worker, not the worker who raised the request. | The ticket asked "new or original?". The reviewer's organization moved the area on purpose, and moving it back would put it on the requester's phone again. Once inaccessible, the area can't be reassigned. |
-| P2 | Only a denial sends a notification. It goes to the worker who raised the request and, when the area has moved, also to the worker who now holds it, with wording that doesn't say they made the request (for example, "A request to mark one of your work areas inaccessible has been declined."). Approval sends nothing. | An approval shows on the phone without a message: the area appears as "inaccessible" on its current worker's phone after their next sync. A denial doesn't: the area just goes back to "not visited" or "visited", which doesn't say the request was turned down, and a requester who no longer holds the area doesn't see it at all. The current worker can see that a request is open, because a reassigned area's HQ case reaches their phone with `wa_status` set to "request for inaccessible", though without the reason or photo. Without a message, a denial would change their area's status with no explanation. On a reassigned area the requester isn't told about an approval, because they no longer have the area to work on. |
+| P2 | Both outcomes send a notification. The worker who raised the request is told whether it was approved or denied. When the area has moved, the worker who now holds it is told too, with wording that doesn't say they made the request: "One of your work areas has been marked inaccessible." on approval and "A request to mark one of your work areas inaccessible has been declined." on denial. When the two are the same worker, only the requester's notification is sent. | A denial doesn't show on the phone as a refusal: the area just goes back to "not visited" or "visited", and a requester who no longer holds the area doesn't see it at all. An approval does show, as "inaccessible", but only after the current worker's next sync, and a requester who no longer holds the area never sees it. The current worker can see that a request is open, because a reassigned area's HQ case reaches their phone with `wa_status` set to "request for inaccessible", though without the reason or photo. Without a message, a review would change their area's status with no explanation, and after an approval they might keep visiting until their phone syncs; tapping the notification syncs it. Notifying on both outcomes gives one rule, which is simpler to explain and test. |
 | P3 | Every denial works out the area's status from its visits, not only denials on reassigned areas. A denied area can now show "visited" or "expected visit count reached", where today it always shows "not visited". | An area that was never moved can also have visits. Forms arrive late and out of order, so a visit the requester made before asking can reach Connect afterwards, and visits made while the request waits are recorded without changing the status. Resetting those areas to "not visited" would leave their status wrong until the next visit arrives. A denied area that lands on "visited" can't get a new request, be unassigned or be excluded, since those need "not visited". That is intended: a visit shows the area can be reached. |
 
 ## Open question
@@ -185,15 +186,20 @@ events go through the service and those four don't.
 
 ### Behaviour
 
-#### Approving a request (G1)
+#### Approving a request (G1, G3)
 
 **Entry:** a reviewer clicks "Approve as Inaccessible" in the review panel, or approves through
 the API.
 
-No change. The area becomes "inaccessible", the request is marked approved, the group's
-centre point is recalculated without the area, and the area's HQ case is updated. The area's
-worker isn't touched, so it stays with whoever holds it (P1). Visits recorded while the request
-was open stay as they are; their review and payment are unaffected.
+The area becomes "inaccessible", the request is marked approved, the group's centre point is
+recalculated without the area, and the area's HQ case is updated, as today. The area's worker
+isn't touched, so it stays with whoever holds it (P1). Visits recorded while the request was
+open stay as they are; their review and payment are unaffected.
+
+New: after commit, the requester gets an "Inaccessibility Request Approved" notification, "Your request to mark a work area inaccessible has been approved." When the area's current worker is someone else,
+they also get one, "One of your work areas has been marked inaccessible." When the two are the same worker, only the requester's
+notification is sent (P2). See [Review notifications](#review-notifications) for how they are
+sent.
 
 Add a test that approves a request on an area held by a different worker than the requester,
 and checks the worker is unchanged.
@@ -237,17 +243,37 @@ Whichever of the denial and the approval runs second then sees what the first on
    denial reuses only the calculation, not that save.
 3. The area's HQ case gets the recalculated status. If HQ fails, nothing is saved and
    the reviewer sees the existing "Failed to sync" error.
-4. After commit (dispatched with `delay_on_commit`), the requester gets the existing
-   "Inaccessibility Request Denied" notification (P2), with its wording unchanged. The code
-   already sends it to the worker on the request. When the area's current worker is someone
-   else, they also get a notification, queued after commit in the same way and worded for
-   someone who didn't make the request: "A request to mark one of your work areas inaccessible has been
+4. After commit, the requester gets the existing "Inaccessibility Request Denied"
+   notification (P2), with its wording unchanged. The code already sends it to the worker on
+   the request. When the area's current worker is someone else, they also get a notification,
+   worded for someone who didn't make the request: "A request to mark one of your work areas inaccessible has been
    declined." When the two are the same worker, only the requester's notification is sent.
 5. The response tells the map the new status and that the request was denied (see
    [Templates and frontend](#templates-and-frontend)).
 
 After the denial, the current worker can raise a new request only if the area is "not visited".
 That rule lives in the form receiver and doesn't change.
+
+#### Review notifications
+
+Both outcomes notify through one new task in `microplanning/tasks.py`,
+`send_inaccessibility_review_notification(opportunity_access_id, outcome, to_requester)`, which
+picks the title and wording from the table below. It sends through `_push_to_worker`, the helper
+the work area assignment and reassignment notifications use, so tapping the notification opens
+the app home screen, which syncs it. That matters most after an approval: until the current
+worker's phone syncs, it still shows the area as "request for inaccessible" and they may keep
+visiting it. The denial today goes through the generic `send_push_notification_task`, which
+doesn't sync on tap, so it moves to the new task with its wording unchanged.
+
+The shared review function dispatches it with `delay_on_commit`: once to the requester, and once
+to the current worker when the area has moved.
+
+| Outcome | To | Title | Body |
+|---|---|---|---|
+| Approved | Requester | Inaccessibility Request Approved | Your request to mark a work area inaccessible has been approved. |
+| Approved | Current worker, if different | Work Area Marked Inaccessible | One of your work areas has been marked inaccessible. |
+| Denied | Requester | Inaccessibility Request Denied | Your request to mark a work area inaccessible has been declined. (unchanged) |
+| Denied | Current worker, if different | Inaccessibility Request Denied | A request to mark one of your work areas inaccessible has been declined. |
 
 #### Showing the current worker (G4)
 
@@ -274,8 +300,8 @@ start from them:
   - locks the request's work area and checks the request is still pending and the area still
     "request for inaccessible";
   - gets the new status from `next_status`, saves it, marks the request, updates the HQ case
-    and, on denial, queues the
-    notifications after commit (to the requester, and to the current worker if different);
+    and queues the approval or denial notifications after commit (to the requester, and to the
+    current worker if different);
   - returns the area's new status and whether the request was denied.
 
   It raises a new error, `InaccessibilityRequestNotPending`, when the request has already been
@@ -369,9 +395,9 @@ checking how each one turns results and errors into responses.
 - Denying with no visits gives "not visited"; with unapproved visits gives "visited"; with
   enough approved visits from the previous and new worker together gives "expected visit count
   reached".
-- Denying an area that hasn't moved sends one notification, to the requester. Denying a
-  reassigned area sends the requester's notification to the requester and the current worker's
-  notification to the current worker.
+- Approving or denying a request on an area that hasn't moved sends one notification, to the
+  requester. On a reassigned area, the requester gets the requester's notification and the
+  current worker gets the current worker's, for both outcomes.
 - The denial's change-history entry names the reviewer, not the area's worker.
 - The HQ case update on denial carries the recalculated status.
 - The panel shows "Currently assigned to" only when the current worker differs from the
@@ -389,7 +415,7 @@ checking how each one turns results and errors into responses.
 | # | Ticket | Goals | Depends on |
 |---|---|---|---|
 | 0 | Work area status service, shared review function and inaccessibility review API | G1, G6 | — |
-| 1 | Recalculate a work area's status when an inaccessibility request is denied | G2, G3, G5 | 0, CCCT-2956 (done) |
+| 1 | Recalculate a work area's status when an inaccessibility request is denied, and notify workers of every review outcome | G2, G3, G5 | 0, CCCT-2956 (done) |
 | 2 | Show the current worker and recent visits in the review panel and the API | G4, Q1 | 0, Q1 answered |
 
 Tickets 1 and 2 touch different code and can be built in parallel once ticket 0 is merged.
@@ -412,12 +438,16 @@ directly. The reassigned case can only happen in real use once CCCT-2958 is rele
   reassigned area leaves its current worker in place (P1, G1); the API tests listed under
   [Tests](#tests).
 
-**1. Recalculate status on denial.**
+**1. Recalculate status on denial, and notify workers of the outcome.**
 - In `next_status`, a denial sets the area to "not visited" and recalculates its status from
   its visits (P3). The map and the API both get this through the shared review function.
 - The review response says whether the request was denied, and the map uses that instead of
   checking for "not visited". These two changes ship together, or the map shows denied areas
   wrongly.
+- Add `send_inaccessibility_review_notification` (see
+  [Review notifications](#review-notifications)) and send both outcomes through it, so tapping
+  one syncs the app. Approving now notifies the requester, and on a reassigned area both
+  outcomes also notify the current worker (P2).
 - Correct the description of the denied-areas list, and add denial to the list of status
   recalculations in `form_receiver/README.md`.
 - The map's script is inline in `map_handler.html`, which AGENTS.md discourages. Ask the
@@ -429,8 +459,9 @@ directly. The reassigned case can only happen in real use once CCCT-2958 is rele
   does, including the HQ case update, keeping the old status if HQ fails.
 - Tests: visit approval recalculates from the area's saved status, not the one it loaded
   earlier; denial with no visits, with unapproved visits, and with approved visits from two
-  workers reaching the target; the HQ case update carries the new status; the requester is notified,
-  and on a reassigned area the current worker gets their own notification (P2); the response says `denied` true or false; an API denial gives the
+  workers reaching the target; the HQ case update carries the new status; the requester is notified
+  of an approval or a denial, and on a reassigned area the current worker gets their own
+  notification (P2); the response says `denied` true or false; an API denial gives the
   same status.
 
 **2. Review panel changes.** Both parts change the same panel, so they are one ticket. It waits
