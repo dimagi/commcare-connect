@@ -43,7 +43,7 @@ area has moved:
 - **G2.** Denying a request sets the area's status from its visits, instead of always "not
   visited".
 - **G3.** The denial notification goes to the worker who made the request, even if the area
-  has moved.
+  has moved. When the area has moved, the worker who now holds it is notified too.
 - **G4.** The review panel shows "Currently assigned to <name>" when the area's worker isn't the
   one who made the request.
 - **G5.** After a denial, the map shows the area's new status and marks it as denied, whatever
@@ -51,9 +51,10 @@ area has moved:
 - **G6.** Everything a reviewer can see and do in the review panel is also possible through the
   data API, with the same rules (ADR-0016).
 
-**Solution in brief.** Most of this is already true of today's code: approving leaves the
-worker alone, and the denial notification already goes to the requester. Those two get tests so
-they stay that way. Denying changes so the area's status is worked out from its visits, using
+**Solution in brief.** Some of this is already true of today's code: approving leaves the
+worker alone, and the denial notification already goes to the requester. Those get tests so
+they stay that way. A denial on a reassigned area also notifies the worker who now holds it.
+Denying changes so the area's status is worked out from its visits, using
 the same rule as when a visit arrives, starting from "not visited". The review panel adds a line
 for the current worker when it differs from the requester. The map stops treating "not visited"
 as the sign of a denial and is told explicitly instead. Reviewing requests has no API today, and
@@ -82,7 +83,7 @@ User-facing choices this spec makes where the ticket didn't settle them.
 | ID | Decision | Why |
 |---|---|---|
 | P1 | When a request on a reassigned area is approved, the area stays with its current worker, not the worker who raised the request. | The ticket asked "new or original?". The reviewer's organization moved the area on purpose, and moving it back would put it on the requester's phone again. Once inaccessible, the area can't be reassigned. |
-| P2 | Only a denial sends a notification, and it goes to the worker who raised the request. Approval sends nothing. | An approval shows on the phone without a message: the area appears as "inaccessible" on its current worker's phone after their next sync. A denial doesn't: the area just goes back to "not visited" or "visited", which doesn't say the request was turned down, and a requester who no longer holds the area doesn't see it at all. On a reassigned area the requester isn't told about an approval, because they no longer have the area to work on. |
+| P2 | Only a denial sends a notification. It goes to the worker who raised the request and, when the area has moved, also to the worker who now holds it, with wording that doesn't say they made the request (for example, "A request to mark one of your work areas inaccessible has been declined."). Approval sends nothing. | An approval shows on the phone without a message: the area appears as "inaccessible" on its current worker's phone after their next sync. A denial doesn't: the area just goes back to "not visited" or "visited", which doesn't say the request was turned down, and a requester who no longer holds the area doesn't see it at all. The current worker can see that a request is open, because a reassigned area's HQ case reaches their phone with `wa_status` set to "request for inaccessible", though without the reason or photo. Without a message, a denial would change their area's status with no explanation. On a reassigned area the requester isn't told about an approval, because they no longer have the area to work on. |
 | P3 | Every denial works out the area's status from its visits, not only denials on reassigned areas. A denied area can now show "visited" or "expected visit count reached", where today it always shows "not visited". | An area that was never moved can also have visits. Forms arrive late and out of order, so a visit the requester made before asking can reach Connect afterwards, and visits made while the request waits are recorded without changing the status. Resetting those areas to "not visited" would leave their status wrong until the next visit arrives. A denied area that lands on "visited" can't get a new request, be unassigned or be excluded, since those need "not visited". That is intended: a visit shows the area can be reached. |
 
 ## Open question
@@ -167,7 +168,7 @@ flowchart TD
     F -- No --> G[Visited]
     F -- Yes --> H[Expected visit count reached]
     E & G & H --> I[Save status, mark request denied,<br/>update HQ case - G2]
-    I --> J[After commit: notify the requester - G3]
+    I --> J[After commit: notify the requester,<br/>and the current worker if different - G3]
     I --> K[Response tells the map 'denied' - G5]
 ```
 
@@ -192,9 +193,12 @@ Whichever of the denial and the approval runs second then sees what the first on
    denial reuses only the calculation, not that save.
 3. The area's HQ case gets the recalculated status. If HQ fails, nothing is saved and
    the reviewer sees the existing "Failed to sync" error.
-4. After commit (dispatched with `delay_on_commit`), the requester gets the existing "Inaccessibility Request Denied" notification
-   (P2), with its wording unchanged. The code already sends it to the worker on the request, not
-   the area's current worker; add a test for a reassigned area so it stays that way.
+4. After commit (dispatched with `delay_on_commit`), the requester gets the existing
+   "Inaccessibility Request Denied" notification (P2), with its wording unchanged. The code
+   already sends it to the worker on the request. When the area's current worker is someone
+   else, they also get a notification, queued after commit in the same way and worded for
+   someone who didn't make the request: "A request to mark one of your work areas inaccessible has been
+   declined." When the two are the same worker, only the requester's notification is sent.
 5. The response tells the map the new status and that the request was denied (see
    [Templates and frontend](#templates-and-frontend)).
 
@@ -226,7 +230,7 @@ start from them:
   - locks the request's work area and checks the request is still pending and the area still
     "request for inaccessible";
   - sets the new status, marks the request, updates the HQ case and, on denial, queues the
-    notification after commit;
+    notifications after commit (to the requester, and to the current worker if different);
   - returns the area's new status and whether the request was denied.
 
   It raises a new error, `InaccessibilityRequestNotPending`, when the request has already been
@@ -316,7 +320,9 @@ checking how each one turns results and errors into responses.
 - Denying with no visits gives "not visited"; with unapproved visits gives "visited"; with
   enough approved visits from the previous and new worker together gives "expected visit count
   reached".
-- Denying sends the notification to the requester, not to the current worker.
+- Denying an area that hasn't moved sends one notification, to the requester. Denying a
+  reassigned area sends the requester's notification to the requester and the current worker's
+  notification to the current worker.
 - The denial's change-history entry names the reviewer, not the area's worker.
 - The HQ case update on denial carries the recalculated status.
 - The panel shows "Currently assigned to" only when the current worker differs from the
@@ -369,8 +375,8 @@ directly. The reassigned case can only happen in real use once CCCT-2958 is rele
   does, including the HQ case update, keeping the old status if HQ fails.
 - Tests: visit approval recalculates from the area's saved status, not the one it loaded
   earlier; denial with no visits, with unapproved visits, and with approved visits from two
-  workers reaching the target; the HQ case update carries the new status; the notification goes
-  to the requester, not the current worker (P2); the response says `denied` true or false; an API denial gives the
+  workers reaching the target; the HQ case update carries the new status; the requester is notified,
+  and on a reassigned area the current worker gets their own notification (P2); the response says `denied` true or false; an API denial gives the
   same status.
 
 **2. Review panel changes.** Both parts change the same panel, so they are one ticket. It waits
