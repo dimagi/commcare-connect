@@ -50,6 +50,27 @@ def test_org_makes_the_admin_a_member(sim, user):
     assert (membership.user, membership.role) == (user, UserOrganizationMembership.Role.ADMIN)
 
 
+def test_org_member_is_a_new_user_who_can_log_in(sim, user):
+    organization = sim.org("Sim Org", admin=user)
+
+    # Mixed case, because the invite form lowercases the address it saves.
+    member = sim.org_member(organization, admin=user, email="Member@Simulation.local", password="sim-member-pass-1")
+
+    assert member.check_password("sim-member-pass-1")
+    assert organization.memberships.get(user=member).role == UserOrganizationMembership.Role.MEMBER
+
+
+def test_org_member_who_already_has_an_account_keeps_their_password(sim, user):
+    organization = sim.org("Sim Org", admin=user)
+    existing = UserFactory(email="member@simulation.local", password="their-own-pass-1")
+
+    member = sim.org_member(organization, admin=user, email=existing.email, password="ignored-pass-1")
+
+    assert member == existing
+    assert member.check_password("their-own-pass-1")
+    assert organization.memberships.filter(user=member).exists()
+
+
 def test_org_can_be_a_program_manager_without_the_admin_holding_the_permission(sim, user):
     assert not user.has_perm(ORG_MANAGEMENT_SETTINGS_ACCESS)
 
