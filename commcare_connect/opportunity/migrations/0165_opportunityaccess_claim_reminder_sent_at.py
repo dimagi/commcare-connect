@@ -27,6 +27,9 @@ class Migration(migrations.Migration):
             field=models.DateTimeField(blank=True, null=True),
         ),
         migrations.RunPython(
-            mark_finished_learners_as_reminded, migrations.RunPython.noop, hints={"run_on_secondary": False}
+            mark_finished_learners_as_reminded,
+            # Unsetting the backfilled values would only make these workers due for a reminder again.
+            migrations.RunPython.noop,
+            hints={"run_on_secondary": False},
         ),
     ]
