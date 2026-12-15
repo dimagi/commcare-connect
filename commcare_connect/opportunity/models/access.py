@@ -28,6 +28,8 @@ class OpportunityAccess(models.Model):
     invited_date = models.DateTimeField(auto_now_add=True, editable=False, null=True)
     completed_learn_date = models.DateTimeField(null=True)
     last_active = models.DateTimeField(null=True)
+    # When the worker was sent the one "Claim your job" reminder; see send_notification_inactive_users.
+    claim_reminder_sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [
