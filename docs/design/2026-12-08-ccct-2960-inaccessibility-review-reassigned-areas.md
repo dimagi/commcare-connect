@@ -14,8 +14,8 @@ changes.
 
 **Problem.** A worker can ask for a work area to be marked inaccessible. The area then waits for
 a manager to approve or deny the request. Since CCCT-2958, a manager can reassign such an area
-before reviewing the request, for example to see whether someone else can reach it. The review
-was built for an area that still has the worker who asked, and two things go wrong once the
+before reviewing the inaccessibility request, for example to see whether someone else can reach
+it. The inaccessibility review was built for an area that still has the worker who asked, and two things go wrong once the
 area has moved:
 
 - Denying resets the area to "not visited". Visits the new worker made while the request was
