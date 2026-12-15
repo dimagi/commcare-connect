@@ -70,7 +70,7 @@ incoming visits. Other status changes move onto it in follow-up tickets.
 | Area | Change |
 |---|---|
 | Django apps | None |
-| Data models | None, unless Q1 is answered with option A or C: those need a creation time on inaccessibility requests (see [Open question](#open-question)). |
+| Data models | None. If Q1 is answered with option A or C, the time a request arrived comes from the work area's existing change history (see [Open question](#open-question)). |
 | URLs and endpoints | Beyond the parent spec, which added no routes: two new data API endpoints: list inaccessibility requests, and approve or deny one. The attachment API can also serve request photos. On the map, the review panel shows the current worker, and the approve/deny action recalculates status on denial and says in its response whether the request was denied. See [URLs and endpoints](#urls-and-endpoints). |
 | Background work | One new Celery task in `microplanning/tasks.py` for the review notifications, built on the helper the work area assignment notifications use, so tapping one syncs the app. It replaces the generic push task the denial uses today. |
 | External services | None new. A denial already updates the area's CommCare HQ case; it now sends the recalculated status. |
@@ -105,10 +105,14 @@ organization.
 - **Option C:** approval is blocked while the area has such visits.
 
 Options A and C need to know when the request arrived. Requests only store the date of visit
-from the worker's phone, so visits on the same day can't be placed before or after it. Both
-options therefore add a creation time to requests and count visits Connect received after it.
-A visit the requester made before asking but that reached Connect late would still be counted;
-that is rare and accepted.
+from the worker's phone, so visits on the same day can't be placed before or after it. The work
+area's change history (django-pghistory, which tracks `WorkArea.status`) already records the
+moment Connect saved the area as "request for inaccessible", and an area has at most one pending
+request, so the latest such entry is the pending request's arrival time. Both options count the
+area's visits whose `date_created` (when Connect received them) is after it. Status has been
+tracked since before inaccessibility requests existed, so every request, including those already
+pending at release, has this time; no migration is needed. A visit the requester made before
+asking but that reached Connect late would still be counted; that is rare and accepted.
 
 ## Assumptions
 
@@ -131,7 +135,11 @@ that is rare and accepted.
 
 Permissions don't change on the map, where reviewing needs admin access to the opportunity: an
 admin of the network manager, supervising, program manager or funder organization. The new
-endpoints use the same rule and the microplanning feature flag:
+endpoints admit the same organization admins, plus the microplanning feature flag. Like every
+data API endpoint, they find the opportunity through the caller's organization memberships
+(`accessible_opportunities`), so Dimagi staff whose `ALL_ORG_ACCESS` permission lets them review
+on the map without a membership are not admitted. That is the data API's existing rule, and
+ADR-0016's parity covers organization members, not staff-only access.
 
 - **List:** the `export` token scope, plus the admin check and the flag. The data API's existing
   read endpoints have neither the admin check nor the flag, so ticket 0 adds a base for
@@ -231,6 +239,13 @@ inaccessible" and changes nothing, so an area whose approved visits just reached
 recalculation may come to fix it. Ticket 1 therefore makes visit approval lock each affected
 area (in id order, so two approvals can't deadlock) and re-read it before recalculating.
 Whichever of the denial and the approval runs second then sees what the first one did.
+
+Editing an area's expected visit count on the map (`ModifyWorkAreaUpdateView`) has the same
+race: it loads the area without a lock, so if a denial commits first, the edit recalculates
+from the stale "request for inaccessible" and changes nothing, and an area the new target makes
+"reached" stays "visited". Its HQ case update also sends that stale status to HQ, overwriting
+the denial's. Ticket 1 makes the edit lock and re-read the area before saving, recalculating and
+updating HQ. The data API's bulk update already works on locked, re-read areas.
 
 1. The area's status comes from `next_status(area, REQUEST_DENIED)`: it is set to "not
    visited", then recalculated from its visits with the same rule used when a visit arrives (since CCCT-2956: every worker's visits count, rejected ones
@@ -364,7 +379,7 @@ area's new status and whether the request was denied. Errors:
 | Send `denied` explicitly in the review response. | Keep inferring a denial from the status. | The status no longer tells you whether the request was denied. |
 | Add the review API in this work, before the denial change. | Leave the API for later. | ADR-0016: a gap is closed the next time its UI action changes, and follow-up tickets slip. Doing it first means the denial change reaches both the map and the API at once. |
 | One shared review function that both the map and the API call. | Separate logic in each view. | ADR-0015, and copied rules drift apart. |
-| Visit approval locks and re-reads each area before recalculating. | Accept the race with denial. | Without the lock, an area that reaches its target during a denial can stay "visited" for good, since workers stop visiting reached areas. |
+| Visit approval and the map's expected visit count edit lock and re-read each area before recalculating. | Accept the race with denial. | Without the lock, an area that reaches its target during a denial can stay "visited" for good, since workers stop visiting reached areas. |
 | Review a request by its own id in the API. | By work area id, as the map does. | An area can have many requests over time; the list returns request ids, so clients don't need to look up the area. |
 
 ## Risks
@@ -453,12 +468,16 @@ directly. The reassigned case can only happen in real use once CCCT-2958 is rele
 - The map's script is inline in `map_handler.html`, which AGENTS.md discourages. Ask the
   reviewer whether to move the review handler into `static/js` in a separate `refactor:` commit.
 - Visit approval on the visits page locks each affected area, in id order, and re-reads it
-  before recalculating its status (see the locking note under "Denying a request").
-- Before release, check production for denied areas that have visits but still show "not
-  visited" (denied before this change). If any exist, recalculate them the same way a denial
-  does, including the HQ case update, keeping the old status if HQ fails.
-- Tests: visit approval recalculates from the area's saved status, not the one it loaded
-  earlier; denial with no visits, with unapproved visits, and with approved visits from two
+  before recalculating its status. The map's expected visit count edit locks and re-reads its
+  area before saving, recalculating and updating HQ (see the locking note under "Denying a
+  request").
+- Once the release has fully deployed and no old code is serving denials, check production for
+  denied areas that have visits but still show "not visited" (denied before this change). If
+  any exist, recalculate them the same way a denial does, including the HQ case update, keeping
+  the old status if HQ fails. Running it before release would miss areas denied by the old code
+  between the check and the deploy.
+- Tests: visit approval and the expected visit count edit recalculate from the area's saved
+  status, not the one they loaded earlier; denial with no visits, with unapproved visits, and with approved visits from two
   workers reaching the target; the HQ case update carries the new status; the requester is notified
   of an approval or a denial, and on a reassigned area the current worker gets their own
   notification (P2); the response says `denied` true or false; an API denial gives the
@@ -473,10 +492,10 @@ on Q1; if the answer is slow, start with the first part, which doesn't depend on
 - Q1 option C: the shared review function refuses approval while such visits exist, so the map
   and the API both refuse it; the panel says why, and the API list gains `visits_since_request`.
 - Q1 option B: nothing beyond the first part.
-- Q1 option A or C: add a creation time to inaccessibility requests (a migration; existing
-  requests get none and count no visits).
+- Q1 option A or C: take the request's arrival time from the work area's change history (see
+  [Open question](#open-question)); no migration.
 - Tests: the current-worker line shows only when the workers differ; plus the visit count or the
-  refused approval, depending on Q1.
+  refused approval, depending on Q1, including for a request raised before release.
 
 ### Follow-up tickets
 
