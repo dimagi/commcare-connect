@@ -1,20 +1,23 @@
 import codecs
+import csv
 import datetime
-import textwrap
 from collections import defaultdict
 from dataclasses import astuple, dataclass
 from decimal import Decimal, InvalidOperation
 from functools import partial
 from itertools import chain
+from zipfile import BadZipFile
 
 from django.core.cache import cache
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.db.models import Q
-from django.utils.html import escape, format_html, format_html_join
+from django.utils.html import escape, format_html
 from django.utils.timezone import now
-from django.utils.translation import ngettext
+from django.utils.translation import gettext, ngettext
+from openpyxl.utils.exceptions import InvalidFileException
 from tablib import Dataset
+from tablib.exceptions import TablibException
 
 from commcare_connect.opportunity.models import (
     CompletedWorkStatus,
@@ -49,14 +52,17 @@ FIRST_DATA_ROW_NUMBER = 2
 # The file formats get_imported_dataset() is able to read.
 PAYMENT_IMPORT_FORMATS = ("csv", "xlsx")
 
+# The most visit ids an import result names per problem, so a large file still gives a short result.
+MAX_LISTED_VISITS = 10
+
 # Every column a payment import file must carry, in the order the export writes them.
 PAYMENT_COLS = [USERNAME_COL, AMOUNT_COL, PAYMENT_DATE_COL, PAYMENT_METHOD_COL, PAYMENT_OPERATOR_COL]
 
 
 class ImportException(Exception):
-    def __init__(self, message, rows=None, errors=None):
+    def __init__(self, message, errors=None):
+        super().__init__(message)
         self.message = message
-        self.rows = rows
         # {description: [row numbers]}
         self.errors = errors or {}
 
@@ -87,27 +93,53 @@ class VisitImportStatus:
     def get_missing_message(self):
         return self._create_message(
             self.missing_visits,
-            "{} visits were not found:<br>{}",
+            ngettext(
+                "%(count)d visit was not found:",
+                "%(count)d visits were not found:",
+                len(self.missing_visits),
+            ),
         )
 
     def get_locked_message(self):
         return self._create_message(
             self.locked_visits,
-            "{} visits could not be updated as they have already been marked as accepted:<br>{}",
-        )
-
-    def _create_message(self, visits, message):
-        joined = ", ".join(visits)
-        wrapped = textwrap.wrap(joined, width=115, break_long_words=False, break_on_hyphens=False)
-        return format_html(
-            message,
-            len(visits),
-            format_html_join(
-                "<br>",
-                "{}",
-                ((w,) for w in wrapped),
+            ngettext(
+                "%(count)d visit could not be updated as it has already been marked as accepted:",
+                "%(count)d visits could not be updated as they have already been marked as accepted:",
+                len(self.locked_visits),
             ),
         )
+
+    def get_summary_message(self):
+        approved = ngettext(
+            "%(count)d visit approved",
+            "%(count)d visits approved",
+            self.approved_count,
+        ) % {"count": self.approved_count}
+        rejected = ngettext(
+            "%(count)d visit rejected",
+            "%(count)d visits rejected",
+            self.rejected_count,
+        ) % {"count": self.rejected_count}
+        # Translators: the two parts are "N visits approved" and "N visits rejected".
+        return gettext("%(approved)s, %(rejected)s.") % {"approved": approved, "rejected": rejected}
+
+    def _create_message(self, visits, heading):
+        """`heading` is an ngettext string with a %(count)d placeholder for the number of visits."""
+        return format_html("{}<br>{}", heading % {"count": len(visits)}, format_visit_ids(visits))
+
+
+def format_visit_ids(visit_ids):
+    """The ids as an escaped, comma-separated list, cut short after MAX_LISTED_VISITS.
+
+    A file can name thousands of bad visits; list enough to spot the problem, then count the rest.
+    """
+    listed = sorted(visit_ids)[:MAX_LISTED_VISITS]
+    text = ", ".join(str(v_id) for v_id in listed)
+    if len(visit_ids) > len(listed):
+        remaining = len(visit_ids) - len(listed)
+        text += ngettext(" and %(count)d more", " and %(count)d more", remaining) % {"count": remaining}
+    return escape(text)
 
 
 @dataclass
@@ -141,6 +173,7 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
     rejected_count = 0
     with transaction.atomic():
         missing_justifications = []
+        missing_reasons = []
         for visit_batch in batched(visit_ids, 100):
             to_update = []
             visits = UserVisit.objects.filter(xform_id__in=visit_batch, opportunity=opportunity)
@@ -160,11 +193,17 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
                             missing_justifications.append(visit.xform_id)
                             continue
                         approved_count += 1
+                    elif status == VisitValidationStatus.rejected:
+                        # Only a new rejection needs a reason: the export also carries visits the system
+                        # rejected without one, and re-importing those unchanged must still work.
+                        if not reason:
+                            missing_reasons.append(visit.xform_id)
+                            continue
+                        rejected_count += 1
                     changed = True
                 if status == VisitValidationStatus.rejected and reason and reason != visit.reason:
                     visit.reason = reason
                     changed = True
-                    rejected_count += 1
                 if justification and justification != visit.justification:
                     visit.justification = justification
                     changed = True
@@ -173,20 +212,34 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
                     to_update.append(visit)
                 user_ids.add(visit.user_id)
 
-            if missing_justifications:
-                raise ImportException(get_missing_justification_message(missing_justifications))
-
             UserVisit.objects.bulk_update(
                 to_update, fields=["status", "reason", "review_created_on", "justification", "status_modified_date"]
             )
             missing_visits |= set(visit_batch) - seen_visits
+
+        # Raised after every batch, so the message names all of them; the transaction undoes the writes.
+        if missing_justifications:
+            raise ImportException(get_missing_justification_message(missing_justifications))
+        if missing_reasons:
+            raise ImportException(get_missing_reason_message(missing_reasons))
     bulk_update_payment_accrued.delay(opportunity.id, list(user_ids))
     return VisitImportStatus(seen_visits, missing_visits, locked_visits, approved_count, rejected_count)
 
 
+def get_missing_reason_message(visit_ids):
+    return ngettext(
+        "Rejected reason is required for rejected visit: %(ids)s",
+        "Rejected reason is required for rejected visits: %(ids)s",
+        len(visit_ids),
+    ) % {"ids": format_visit_ids(visit_ids)}
+
+
 def get_missing_justification_message(visits_ids):
-    id_list = ", ".join(str(v_id) for v_id in visits_ids)
-    return f"Justification is required for flagged visits: {id_list}"
+    return ngettext(
+        "Justification is required for flagged visit: %(ids)s",
+        "Justification is required for flagged visits: %(ids)s",
+        len(visits_ids),
+    ) % {"ids": format_visit_ids(visits_ids)}
 
 
 def update_payment_accrued(opportunity: Opportunity, users: list, incremental=False):
@@ -229,34 +282,53 @@ def get_data_by_visit_id(headers, rows) -> dict[int, VisitData]:
     reason_col_index = _get_header_index(headers, REASON_COL)
     justification_col_index = _get_header_index(headers, JUSTIFICATION_COL, required=False)
     data_by_visit_id = {}
-    invalid_rows = []
+    invalid_status_visits = []
     for row in rows:
         row = list(row)
         visit_id = str(row[visit_col_index])
-        status_raw = row[status_col_index].lower().strip().replace(" ", "_")
+        # A spreadsheet cell can be empty or a number, not only text.
+        status_raw = str(row[status_col_index] or "").lower().strip().replace(" ", "_")
         visit_data = VisitData()
         try:
             visit_data.status = VisitValidationStatus[status_raw]
         except KeyError:
-            invalid_rows.append(([escape(r) for r in row], f"status must be one of {VisitValidationStatus.values}"))
+            invalid_status_visits.append(visit_id)
         if status_raw == VisitValidationStatus.rejected.value:
-            visit_data.reason = str(row[reason_col_index]) if row[reason_col_index] is not None else None
+            visit_data.reason = str(row[reason_col_index] or "").strip()
         if justification_col_index > 0:
             visit_data.justification = (
                 str(row[justification_col_index]) if row[justification_col_index] is not None else None
             )
         data_by_visit_id[visit_id] = visit_data
 
-    if invalid_rows:
-        raise ImportException(f"{len(invalid_rows)} have errors", invalid_rows)
+    if invalid_status_visits:
+        message = ngettext(
+            "%(count)d row has an invalid status: %(ids)s. Status must be one of: %(values)s.",
+            "%(count)d rows have an invalid status: %(ids)s. Status must be one of: %(values)s.",
+            len(invalid_status_visits),
+        ) % {
+            "count": len(invalid_status_visits),
+            "ids": format_visit_ids(invalid_status_visits),
+            "values": ", ".join(VisitValidationStatus.values),
+        }
+        raise ImportException(message)
     return data_by_visit_id
 
 
 def get_imported_dataset(file, file_format):
     if file_format == "csv":
         file = codecs.iterdecode(file, "utf-8-sig")
-    imported_data = Dataset().load(file, format=file_format)
-    return imported_data
+    try:
+        return Dataset().load(file, format=file_format)
+    # Rows of different lengths, a CSV that is not UTF-8 or is malformed, or an XLSX that is not a
+    # spreadsheet: not a zip at all (BadZipFile), or a zip without a workbook in it (KeyError).
+    except (TablibException, UnicodeDecodeError, csv.Error, BadZipFile, KeyError, InvalidFileException) as e:
+        raise ImportException(
+            gettext(
+                "The file could not be read. Check that it is a CSV (UTF-8) or XLSX file "
+                "with the same columns in every row."
+            )
+        ) from e
 
 
 def _get_header_index(headers: list[str], col_name: str, required=True) -> int:

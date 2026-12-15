@@ -19,6 +19,7 @@ from django.urls import get_resolver, reverse
 from django.utils.timezone import now
 from django_htmx.middleware import HtmxDetails
 from django_tables2 import RequestConfig
+from pytest_django.asserts import assertContains
 from waffle.testutils import override_switch
 
 from commcare_connect.commcarehq.tests.factories import HQServerFactory
@@ -27,7 +28,7 @@ from commcare_connect.flags.flag_names import MICROPLANNING, WEEKLY_PERFORMANCE_
 from commcare_connect.flags.models import Flag
 from commcare_connect.flags.switch_names import WORKER_VISITS_TASKS
 from commcare_connect.microplanning.tests.factories import WorkAreaInaccessibilityRequestFactory
-from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError
+from commcare_connect.opportunity.exceptions import TaskAlreadyAssignedError, WorkersNotFound
 from commcare_connect.opportunity.forms import AddBudgetExistingUsersForm
 from commcare_connect.opportunity.forms.invoices import AutomatedPaymentInvoiceForm
 from commcare_connect.opportunity.helpers import OpportunityData, TieredQueryset
@@ -2769,6 +2770,7 @@ def test_payment_delete_view(client: Client, opportunity: Opportunity, org_user_
         assert not Payment.objects.filter(opportunity_access=access).exists()
         mock_send_push_notification_task.assert_called_once()
         call_args = mock_send_push_notification_task.call_args
+        assert call_args.args[0] == [access.user.username]
         assert call_args.kwargs["extra_data"]["opportunity_id"] == str(opportunity.id)
         assert call_args.kwargs["extra_data"]["payment_id"] == str(payment.id)
         assert call_args.kwargs["extra_data"]["opportunity_uuid"] == str(opportunity.opportunity_id)
@@ -2776,6 +2778,45 @@ def test_payment_delete_view(client: Client, opportunity: Opportunity, org_user_
 
     response = client.post(url)
     assert response.status_code == 404
+
+
+@pytest.mark.django_db
+class TestSendMessageMobileUsers:
+    @pytest.fixture
+    def worker(self, opportunity):
+        return OpportunityAccessFactory(opportunity=opportunity, accepted=True).user
+
+    @pytest.fixture
+    def url(self, client, opportunity, org_user_admin):
+        client.force_login(org_user_admin)
+        return reverse(
+            "opportunity:send_message_mobile_users", args=(opportunity.organization.slug, opportunity.opportunity_id)
+        )
+
+    def test_lists_workers(self, client, url, worker):
+        response = client.get(url)
+
+        assert response.status_code == 200
+        assertContains(response, f"<td>{worker.name}</td>", html=True)
+        assertContains(response, f'value="{worker.username}"')
+
+    def test_sends_to_selected(self, client, url, opportunity, worker):
+        OpportunityAccessFactory(opportunity=opportunity, accepted=True)
+
+        with mock.patch("commcare_connect.opportunity.views.message_workers") as message_workers:
+            response = client.post(url, {"selected_users": [worker.username], "title": "", "body": "Hello"})
+
+        assert response.status_code == 302
+        message_workers.assert_called_once_with(opportunity, [worker.username], "", "Hello")
+
+    def test_worker_gone_before_send_shows_error(self, client, url, worker):
+        error = WorkersNotFound([worker.username], "No worker with these usernames has accepted this opportunity.")
+
+        with mock.patch("commcare_connect.opportunity.views.message_workers", side_effect=error):
+            response = client.post(url, {"selected_users": [worker.username], "body": "Hello"})
+
+        assert response.status_code == 200
+        assert response.context["form"].errors["selected_users"] == [error.message]
 
 
 @pytest.mark.django_db
@@ -4042,6 +4083,39 @@ def test_payment_import_status_complete_with_errors_shows_modal(
     assert "3, 5" in content
     assert "Error Description" in content
     assert "hx-get" not in content  # polling stops once complete
+
+
+@pytest.mark.parametrize(
+    ("is_error", "expected", "unexpected"),
+    [(False, "All done! View status.", "Failed."), (True, "Failed. View details.", "All done!")],
+)
+@mock.patch("commcare_connect.utils.celery.AsyncResult")
+def test_export_status_marks_failed_import(
+    mock_async_result, is_error, expected, unexpected, client, organization, opportunity, org_user_member
+):
+    """The visit import catches its own failures and still finishes, so the task alone does not say it failed."""
+    message = (
+        "Visit status import failed: bad file"
+        if is_error
+        else "Visit status import complete.<br>2 visits approved, 0 visits rejected."
+    )
+    task = mock_async_result.return_value
+    task._get_task_meta.return_value = {
+        "status": "SUCCESS",
+        "args": [opportunity.id],
+        "result": {"message": message, "is_error": is_error, "errors": {}},
+    }
+    task.info = {"message": message}
+    client.force_login(org_user_member)
+    url = reverse("opportunity:export_status", args=(organization.slug, "task-xyz"))
+
+    response = client.get(url)
+
+    content = response.content.decode()
+    assert response.status_code == 200
+    assert expected in content
+    assert unexpected not in content
+    assert message in content
 
 
 @pytest.mark.parametrize(

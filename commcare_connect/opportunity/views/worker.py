@@ -68,6 +68,7 @@ from commcare_connect.opportunity.tables.worker import (
     WorkerVisitTable,
     WorkerWorkAreaTable,
 )
+from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
 from commcare_connect.opportunity.views import (
     PAYMENT_IMPORT_CLAIMED_SESSION_KEY,
     OpportunityObjectMixin,
@@ -873,7 +874,6 @@ def get_worker_breadcrumbs(org_slug, opportunity, connect_workers_url_name):
     return [
         {"title": "Programs", "url": reverse("program:home", args=(org_slug,))},
         {"title": opportunity.program.name, "url": reverse("program:home", args=(org_slug,))},
-        {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-        {"title": opportunity.name, "url": reverse("opportunity:detail", args=(org_slug, opp_id))},
+        *opportunity_breadcrumbs(org_slug, opportunity),
         {"title": "Connect Workers", "url": reverse(connect_workers_url_name, args=(org_slug, opp_id))},
     ]

@@ -2,9 +2,6 @@ import pytest
 
 from commcare_connect.data_export.tests.helpers import add_export_credentials, add_export_only_credentials
 from commcare_connect.opportunity.tests.factories import OpportunityAccessFactory
-from commcare_connect.organization.models import UserOrganizationMembership
-from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
-from commcare_connect.utils.test_utils import grant_all_org_access
 
 
 @pytest.mark.django_db
@@ -101,19 +98,9 @@ class TestWorkerSuspension:
         assert access.suspended is False
 
     @pytest.mark.parametrize("action", ["suspend", "unsuspend"])
-    @pytest.mark.parametrize("caller", ["org_admin", "unrelated_org_admin", "pm_org_member"])
-    def test_non_pm_gets_404(
-        self, api_client, active_opportunity, org_user_admin, program_manager_org_user_member, action, caller
-    ):
-        if caller == "org_admin":
-            user = org_user_admin
-        elif caller == "pm_org_member":
-            user = program_manager_org_user_member
-        else:
-            user = UserFactory()
-            UserOrganizationMembership.objects.create(
-                user=user, organization=OrganizationFactory(), role=UserOrganizationMembership.Role.ADMIN
-            )
+    @pytest.mark.parametrize("caller", ["org_user_admin", "unrelated_org_admin", "program_manager_org_user_member"])
+    def test_non_pm_gets_404(self, api_client, active_opportunity, request, action, caller):
+        user = request.getfixturevalue(caller)
         access = OpportunityAccessFactory(opportunity=active_opportunity, suspended=action == "unsuspend")
         api_client.force_authenticate(user)
         response = self._post(api_client, active_opportunity, action, {"usernames": [access.user.username]})
@@ -121,9 +108,9 @@ class TestWorkerSuspension:
         access.refresh_from_db()
         assert access.suspended is (action == "unsuspend")
 
-    def test_all_org_access_user_can_suspend(self, api_client, active_opportunity):
+    def test_all_org_access_user_can_suspend(self, api_client, active_opportunity, all_org_access_user):
         access = OpportunityAccessFactory(opportunity=active_opportunity)
-        api_client.force_authenticate(grant_all_org_access(UserFactory()))
+        api_client.force_authenticate(all_org_access_user)
         response = self._post(api_client, active_opportunity, "suspend", {"usernames": [access.user.username]})
         assert response.status_code == 200
         access.refresh_from_db()

@@ -51,6 +51,7 @@ from commcare_connect.opportunity.tasks import (
     send_invoice_paid_mail,
     submit_invoice_finance_request,
 )
+from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
 from commcare_connect.opportunity.utils.finance_request import (
     can_submit_finance_request,
     fail_stuck_finance_request,
@@ -168,17 +169,14 @@ def invoice_list(request, org_slug, opp_id):
             ),
             # Same rule as InvoiceCreateView: only the opportunity's own (NM) org creates invoices.
             "can_create_invoice": request.org.id == request.opportunity.organization_id,
-            "path": [
-                {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-                {
-                    "title": request.opportunity.name,
-                    "url": reverse("opportunity:detail", args=(org_slug, request.opportunity.opportunity_id)),
-                },
+            "path": opportunity_breadcrumbs(
+                org_slug,
+                request.opportunity,
                 {
                     "title": "Invoices",
                     "url": reverse("opportunity:invoice_list", args=(org_slug, request.opportunity.opportunity_id)),
                 },
-            ],
+            ),
         },
     )
 
@@ -199,12 +197,9 @@ class InvoiceCreateView(OpportunityObjectMixin, CreateView):
                 "opportunity": opportunity,
                 "is_service_delivery": self.request.GET.get("invoice_type")
                 == PaymentInvoice.InvoiceType.service_delivery,
-                "path": [
-                    {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-                    {
-                        "title": opportunity.name,
-                        "url": reverse("opportunity:detail", args=(org_slug, opportunity.opportunity_id)),
-                    },
+                "path": opportunity_breadcrumbs(
+                    org_slug,
+                    opportunity,
                     {
                         "title": "Invoices",
                         "url": reverse("opportunity:invoice_list", args=(org_slug, opportunity.opportunity_id)),
@@ -213,7 +208,7 @@ class InvoiceCreateView(OpportunityObjectMixin, CreateView):
                         "title": self.breadcrumb_title,
                         "url": reverse("opportunity:invoice_create", args=(org_slug, opportunity.opportunity_id)),
                     },
-                ],
+                ),
             }
         )
         return context
@@ -290,12 +285,9 @@ class InvoiceReviewView(OpportunityObjectMixin, DetailView):
                 "is_service_delivery": invoice.service_delivery,
                 "invoice_status": invoice.status,
                 "line_item_count": len(form.line_items_table.rows) if form.line_items_table else None,
-                "path": [
-                    {"title": "Opportunities", "url": reverse("opportunity:list", args=(org_slug,))},
-                    {
-                        "title": opportunity.name,
-                        "url": reverse("opportunity:detail", args=(org_slug, opportunity.opportunity_id)),
-                    },
+                "path": opportunity_breadcrumbs(
+                    org_slug,
+                    opportunity,
                     {"title": "Invoices", "url": invoice_list_url},
                     {
                         "title": self.breadcrumb_title,
@@ -304,7 +296,7 @@ class InvoiceReviewView(OpportunityObjectMixin, DetailView):
                             args=(org_slug, opportunity.opportunity_id, invoice.payment_invoice_id),
                         ),
                     },
-                ],
+                ),
             }
         )
         context["show_payment_invoice_invoice_ticket_link_form"] = self.request.is_opportunity_pm

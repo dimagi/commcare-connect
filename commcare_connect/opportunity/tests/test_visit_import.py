@@ -1,6 +1,8 @@
 import datetime
+import io
 import random
 import re
+import zipfile
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -34,16 +36,19 @@ from commcare_connect.opportunity.tests.factories import (
 from commcare_connect.opportunity.tests.helpers import validate_saved_fields
 from commcare_connect.opportunity.utils.completed_work import update_work_payment_date
 from commcare_connect.opportunity.visit_import import (
+    MAX_LISTED_VISITS,
     REVIEW_STATUS_COL,
     VISIT_ID_COL,
     ImportException,
     ReviewVisitRowData,
     VisitData,
+    VisitImportStatus,
     _bulk_update_visit_review_status,
     _exchange_rates_by_payment_date,
     bulk_update_payments,
     bulk_update_visit_status,
     get_data_by_visit_id,
+    get_imported_dataset,
     get_missing_justification_message,
     update_payment_accrued,
 )
@@ -88,7 +93,7 @@ class TestBulkUpdateVisitStatus:
         )
         initial_status_modified_date = visit.status_modified_date
         dataset = Dataset(headers=["visit id", "status", "rejected reason"])
-        dataset.extend([[visit.xform_id, VisitValidationStatus.rejected.value, ""]])
+        dataset.extend([[visit.xform_id, VisitValidationStatus.rejected.value, "bad form"]])
         import_status = bulk_update_visit_status(opportunity.pk, dataset.headers, list(dataset))
         assert import_status.locked_visits == {visit.xform_id}
         visit.refresh_from_db()
@@ -115,6 +120,100 @@ def test_bulk_update_reason(opportunity: Opportunity, mobile_user: User):
     assert visit.status == VisitValidationStatus.rejected
     assert visit.reason == reason
     assert visit.status_modified_date >= before_update
+
+
+def _import_rows(opportunity, rows):
+    dataset = Dataset(headers=["visit id", "status", "rejected reason"])
+    dataset.extend(rows)
+    return bulk_update_visit_status(opportunity.pk, dataset.headers, list(dataset))
+
+
+@pytest.mark.django_db
+def test_bulk_update_reject_requires_reason(opportunity: Opportunity, mobile_user: User):
+    access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+    rejected, approved = UserVisitFactory.create_batch(
+        2,
+        opportunity=opportunity,
+        status=VisitValidationStatus.pending,
+        user=mobile_user,
+        opportunity_access=access,
+    )
+    rows = [
+        [rejected.xform_id, VisitValidationStatus.rejected.value, ""],
+        [approved.xform_id, VisitValidationStatus.approved.value, ""],
+    ]
+
+    with pytest.raises(
+        ImportException, match=re.escape(f"Rejected reason is required for rejected visit: {rejected.xform_id}")
+    ):
+        _import_rows(opportunity, rows)
+
+    for visit in (rejected, approved):
+        visit.refresh_from_db()
+        assert visit.status == VisitValidationStatus.pending
+
+
+@pytest.mark.django_db
+def test_bulk_update_keeps_existing_rejection_without_reason(opportunity: Opportunity, mobile_user: User):
+    """The export carries visits the system rejected without a reason; re-importing them unchanged must work."""
+    access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+    auto_rejected, pending = UserVisitFactory.create_batch(
+        2, opportunity=opportunity, user=mobile_user, opportunity_access=access
+    )
+    UserVisit.objects.filter(pk=auto_rejected.pk).update(status=VisitValidationStatus.rejected, reason="")
+    UserVisit.objects.filter(pk=pending.pk).update(status=VisitValidationStatus.pending)
+    rows = [
+        [auto_rejected.xform_id, VisitValidationStatus.rejected.value, ""],
+        [pending.xform_id, VisitValidationStatus.approved.value, ""],
+    ]
+
+    import_status = _import_rows(opportunity, rows)
+
+    assert (import_status.approved_count, import_status.rejected_count) == (1, 0)
+    pending.refresh_from_db()
+    assert pending.status == VisitValidationStatus.approved
+
+
+@pytest.mark.django_db
+def test_bulk_update_uses_last_row_for_repeated_visit(opportunity: Opportunity, mobile_user: User):
+    access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+    visit = UserVisitFactory.create(
+        opportunity=opportunity, status=VisitValidationStatus.pending, user=mobile_user, opportunity_access=access
+    )
+    rows = [
+        [visit.xform_id, VisitValidationStatus.rejected.value, ""],
+        [visit.xform_id, VisitValidationStatus.approved.value, ""],
+    ]
+
+    _import_rows(opportunity, rows)
+
+    visit.refresh_from_db()
+    assert visit.status == VisitValidationStatus.approved
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("current_status", "current_reason", "expected_rejected_count"),
+    [
+        # A visit rejected again with the reason it had before is still a new rejection.
+        (VisitValidationStatus.approved, "bad form", 1),
+        # Changing only the reason of a rejected visit is not a new rejection.
+        (VisitValidationStatus.rejected, "old reason", 0),
+    ],
+)
+def test_bulk_update_counts_rejections_by_status_change(
+    opportunity: Opportunity, mobile_user: User, current_status, current_reason, expected_rejected_count
+):
+    access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+    visit = UserVisitFactory.create(opportunity=opportunity, user=mobile_user, opportunity_access=access)
+    UserVisit.objects.filter(pk=visit.pk).update(status=current_status, reason=current_reason)
+    rows = [[visit.xform_id, VisitValidationStatus.rejected.value, "bad form"]]
+
+    import_status = _import_rows(opportunity, rows)
+
+    assert import_status.rejected_count == expected_rejected_count
+    visit.refresh_from_db()
+    assert (visit.status, visit.reason) == (VisitValidationStatus.rejected, "bad form")
 
 
 @pytest.mark.django_db
@@ -271,13 +370,42 @@ def test_payment_accrued_asymmetric_optional_deliver_units(opportunity: Opportun
     [
         (
             ["visit id", "status", "rejected reason"],
-            [[123, "approved", ""], ["abc", "rejected", ""]],
-            {"123": VisitData(VisitValidationStatus.approved), "abc": VisitData(VisitValidationStatus.rejected)},
+            [[123, "approved", ""], ["abc", "rejected", "bad form"]],
+            {
+                "123": VisitData(VisitValidationStatus.approved),
+                "abc": VisitData(VisitValidationStatus.rejected, "bad form"),
+            },
         ),
         (
             ["extra col", "visit id", "status", "rejected reason"],
-            [["x", "1", "approved", ""], ["y", "2", "rejected", ""]],
-            {"1": VisitData(VisitValidationStatus.approved), "2": VisitData(VisitValidationStatus.rejected)},
+            [["x", "1", "approved", ""], ["y", "2", "rejected", "bad form"]],
+            {
+                "1": VisitData(VisitValidationStatus.approved),
+                "2": VisitData(VisitValidationStatus.rejected, "bad form"),
+            },
+        ),
+        # A missing reason is checked against the visit later; here it is only cleaned up.
+        (
+            ["visit id", "status", "rejected reason"],
+            [["1", "rejected", None], ["2", "rejected", "  bad form  "]],
+            {
+                "1": VisitData(VisitValidationStatus.rejected, ""),
+                "2": VisitData(VisitValidationStatus.rejected, "bad form"),
+            },
+        ),
+        (
+            ["visit id", "status", "rejected reason"],
+            [["1", "aproved", ""], ["2", None, ""], ["3", "approved", ""]],
+            ImportException(
+                "2 rows have an invalid status: 1, 2. "
+                "Status must be one of: pending, approved, rejected, over_limit, duplicate, trial."
+            ),
+        ),
+        # The message is shown as HTML, so an id from the file must not carry markup into it.
+        (
+            ["visit id", "status", "rejected reason"],
+            [["<b>1</b>", "bad", ""]],
+            ImportException("1 row has an invalid status: &lt;b&gt;1&lt;/b&gt;."),
         ),
         (["a", "status"], [], ImportException("Missing required column(s): 'visit id'")),
         (["visit id", "a"], [], ImportException("Missing required column(s): 'status'")),
@@ -707,7 +835,7 @@ def test_network_manager_flagged_visit_review_status(mobile_user: User, opportun
         flagged=True,
     )
     dataset = Dataset(headers=["visit id", "status", "rejected reason", "justification"])
-    dataset.extend([[visit.xform_id, visit_status.value, "", "justification"] for visit in visits])
+    dataset.extend([[visit.xform_id, visit_status.value, "bad form", "justification"] for visit in visits])
     before_update = now()
     import_status = bulk_update_visit_status(opportunity.pk, dataset.headers, list(dataset))
     after_update = now()
@@ -1042,3 +1170,61 @@ class TestBulkReviewVisitImport:
             assert visit.review_status_modified_date >= before_update
         for visit in UserVisit.objects.filter(xform_id__in=[v.xform_id for v in locked_visits]):
             assert visit.review_status_modified_date == locked_modified_dates[visit.xform_id]
+
+
+def _zip_without_workbook():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("word/document.xml", "<document/>")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "file_format"),
+    [
+        (b"visit id,status\na,b,c\n", "csv"),  # rows of different lengths
+        (b"visit id,status\n\xff\xfe,approved\n", "csv"),  # not UTF-8
+        (b"not a spreadsheet", "xlsx"),
+        (_zip_without_workbook(), "xlsx"),  # e.g. a .docx renamed to .xlsx
+    ],
+)
+def test_get_imported_dataset_unreadable_file(content, file_format):
+    with pytest.raises(ImportException, match="The file could not be read"):
+        get_imported_dataset(io.BytesIO(content), file_format)
+
+
+_TEN_IDS = [f"visit-{i:02}" for i in range(MAX_LISTED_VISITS)]
+
+
+@pytest.mark.parametrize(
+    ("visits", "expected"),
+    [
+        ({"a"}, "1 visit was not found:<br>a"),
+        ({"a", "b"}, "2 visits were not found:<br>a, b"),
+        (set(_TEN_IDS), f"10 visits were not found:<br>{', '.join(_TEN_IDS)}"),
+        (set(_TEN_IDS) | {"visit-98", "visit-99"}, f"12 visits were not found:<br>{', '.join(_TEN_IDS)} and 2 more"),
+    ],
+)
+def test_import_status_missing_message(visits, expected):
+    status = VisitImportStatus(seen_visits=set(), missing_visits=visits, locked_visits=set())
+
+    assert status.get_missing_message() == expected
+
+
+def test_import_status_escapes_visit_ids():
+    status = VisitImportStatus(seen_visits=set(), missing_visits=set(), locked_visits={"<b>1</b>"})
+
+    assert "&lt;b&gt;1&lt;/b&gt;" in status.get_locked_message()
+
+
+@pytest.mark.parametrize(
+    ("approved", "rejected", "expected"),
+    [
+        (1, 1, "1 visit approved, 1 visit rejected."),
+        (2, 0, "2 visits approved, 0 visits rejected."),
+    ],
+)
+def test_import_status_summary_message(approved, rejected, expected):
+    status = VisitImportStatus(set(), set(), set(), approved_count=approved, rejected_count=rejected)
+
+    assert status.get_summary_message() == expected

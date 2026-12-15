@@ -1765,8 +1765,8 @@ class TestReviewInaccessibilityPanel(BaseMicroplanningFlagTest):
 
         if expect_notify:
             mock_notif.delay.assert_called_once()
-            notified_user_ids = mock_notif.delay.call_args[0][0]
-            assert notified_user_ids == [inacc_request.opportunity_access.user_id]
+            notified_usernames = mock_notif.delay.call_args[0][0]
+            assert notified_usernames == [inacc_request.opportunity_access.user.username]
             assert inacc_request.opportunity_access.user_id != org_user_admin.id
         else:
             mock_notif.delay.assert_not_called()
