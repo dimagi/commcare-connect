@@ -112,6 +112,7 @@ class SolicitationReviewsTable(tables.Table):
         return SolicitationReviewer.Role(value).label
 
 
+# The date headers are longer than the dates under them, so they wrap rather than widen the table.
 class SolicitationInvitationTable(tables.Table):
     select = select_column()
     index = IndexColumn()

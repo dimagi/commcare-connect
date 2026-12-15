@@ -97,6 +97,18 @@ def org_pm_required(view_func, *args, **kwargs):
     )
 
 
+def org_pm_admin_or_llo_directory_access_required(view_func):
+    """Lets in the organization's admins and users with access to the LLO Directory, only for program manager
+    organizations."""
+    return _get_decorated_function(
+        view_func,
+        lambda request, *args, **kwargs: (
+            org_is_program_manager(request.org)
+            and (user_is_org_admin(request.user, request.org) or request.user.can_access_organization_directory)
+        ),
+    )
+
+
 def org_profile_edit_access_required(view_func):
     return _get_decorated_function(view_func, lambda request, *args, **kwargs: can_edit_org_profile(request))
 
