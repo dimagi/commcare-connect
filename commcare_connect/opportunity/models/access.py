@@ -125,6 +125,14 @@ class OpportunityAccess(models.Model):
     def unique_completed_modules(self):
         return self.completedmodule_set.order_by("module", "date").distinct("module")
 
+    def accept_invite(self):
+        """Mark the worker as having accepted, and their invite too if they have one.
+
+        The invite is saved here; the access is not, so the caller saves it along with any other fields it changed.
+        """
+        self.accepted = True
+        UserInvite.objects.filter(opportunity_access=self).update(status=UserInviteStatus.accepted)
+
 
 class OpportunityClaim(models.Model):
     opportunity_access = models.OneToOneField(OpportunityAccess, on_delete=models.CASCADE)
