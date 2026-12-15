@@ -60,7 +60,9 @@ for the current worker when it differs from the requester. The map stops treatin
 as the sign of a denial and is told explicitly instead. Reviewing requests has no API today, and
 ADR-0016 says a gap like that is closed the next time its UI action changes. So the review logic
 moves out of the map's view into one function that the map and new API endpoints both call, and
-that move comes first so the behaviour change reaches both at once.
+that move comes first so the behaviour change reaches both at once. The same move starts a work
+area status service: one function that decides an area's next status for the review and for
+incoming visits. Other status changes move onto it in follow-up tickets.
 
 ## At a glance
 
@@ -74,6 +76,7 @@ that move comes first so the behaviour change reaches both at once.
 | Settings and feature flags | None. Stays behind the existing microplanning feature flag. |
 | Dependencies | None |
 | Templates and frontend | One line added to the review panel, and the map reads the denial from the response. See [Templates and frontend](#templates-and-frontend). |
+| Code structure | New `microplanning/work_area_status.py`, which decides a work area's next status. Review and visit recalculation use it; other status changes move onto it later. See [Work area status service](#work-area-status-service). |
 | App READMEs | `form_receiver/README.md` lists when an area's status is recalculated; a denial is added. |
 
 ## Product decisions
@@ -139,6 +142,47 @@ endpoints use the same rule and the microplanning feature flag:
   request photo if they have its id, as on the map today, where the photo download needs only
   view access.
 
+### Work area status service
+
+Today each caller sets a work area's status itself, in seven places across four modules:
+assigning (`microplanning/services.py`), unassigning on the map (`microplanning/helpers.py`) and
+through the API (inside `data_export/serializer.py`), excluding (`microplanning/helpers.py`),
+raising a request (`form_receiver/processor.py`), reviewing one (the map's view) and
+recalculating from visits (`WorkArea.recalculated_status()`). The rules for which changes are
+allowed are spread the same way, so no one place says what an area can move to.
+
+This work adds `microplanning/work_area_status.py` with one function that decides the next
+status:
+
+```python
+class WorkAreaEvent(TextChoices):
+    VISIT_RECORDED = ...
+    REQUEST_APPROVED = ...
+    REQUEST_DENIED = ...
+
+
+def next_status(work_area, event) -> WorkAreaStatus:
+    """Raises InvalidWorkAreaTransition if the event isn't allowed from the area's status."""
+```
+
+| Event | Allowed from | Next status |
+|---|---|---|
+| `REQUEST_APPROVED` | "request for inaccessible" | "inaccessible" |
+| `REQUEST_DENIED` | "request for inaccessible" | Worked out from the area's visits, starting from "not visited" (G2, P3) |
+| `VISIT_RECORDED` | Any status | Today's rule from `recalculated_status()`, unchanged: areas that aren't "not visited", "visited" or "expected visit count reached", or have no worker, keep their status |
+
+- `WorkArea.recalculated_status()` and `update_status()` call `next_status(self, VISIT_RECORDED)`
+  and keep their names, so the form receiver and visit approval don't change.
+- The shared review function gets the new status from `next_status` instead of the map view's
+  `_ACTION_TO_NEW_STATUS` table, which is removed.
+- The service decides; callers save. Saving differs by caller: a review records the reviewer in
+  the change history and a visit records the area's worker, and only some callers update the HQ
+  case. So saving, history and HQ stay where they are.
+
+The other status changes (assigning, unassigning, excluding, raising a request) move onto the
+service in follow-up tickets; see [Follow-up tickets](#follow-up-tickets). Until then, three
+events go through the service and those four don't.
+
 ### Behaviour
 
 #### Approving a request (G1)
@@ -182,8 +226,8 @@ recalculation may come to fix it. Ticket 1 therefore makes visit approval lock e
 area (in id order, so two approvals can't deadlock) and re-read it before recalculating.
 Whichever of the denial and the approval runs second then sees what the first one did.
 
-1. The area's status is set to "not visited", then recalculated from its visits with the same
-   rule used when a visit arrives (since CCCT-2956: every worker's visits count, rejected ones
+1. The area's status comes from `next_status(area, REQUEST_DENIED)`: it is set to "not
+   visited", then recalculated from its visits with the same rule used when a visit arrives (since CCCT-2956: every worker's visits count, rejected ones
    included). This applies
    to every denial, whether or not the area was reassigned (P3). The
    recalculation can't simply run on the area as it is: it leaves areas in "request for
@@ -229,7 +273,8 @@ start from them:
     and the API use;
   - locks the request's work area and checks the request is still pending and the area still
     "request for inaccessible";
-  - sets the new status, marks the request, updates the HQ case and, on denial, queues the
+  - gets the new status from `next_status`, saves it, marks the request, updates the HQ case
+    and, on denial, queues the
     notifications after commit (to the requester, and to the current worker if different);
   - returns the area's new status and whether the request was denied.
 
@@ -287,6 +332,7 @@ area's new status and whether the request was denied. Errors:
 
 | Decision | Alternative rejected | Reason |
 |---|---|---|
+| One function decides a work area's next status; callers save it. | Each caller sets the status itself. | Status rules are spread over seven places in four modules. Saving stays with the caller because the change history and HQ updates differ by caller. |
 | On denial, start from "not visited" and run the existing recalculation. | Write a separate status rule for denials. | One rule for status means denial and incoming visits always agree. |
 | Restore "not visited" first, then recalculate. | Let the recalculation handle "request for inaccessible" itself. | Visits arriving while a request is open must keep not changing status. Changing the recalculation would change that too. |
 | Send `denied` explicitly in the review response. | Keep inferring a denial from the status. | The status no longer tells you whether the request was denied. |
@@ -316,6 +362,9 @@ area's new status and whether the request was denied. Errors:
 Test the shared service and the visibility function directly; keep the view and API tests to
 checking how each one turns results and errors into responses.
 
+- `next_status` gives the expected status for each event from each starting status, and raises
+  `InvalidWorkAreaTransition` for an approval or denial on an area that isn't "request for
+  inaccessible".
 - Approving a request on a reassigned area leaves its current worker and makes it "inaccessible".
 - Denying with no visits gives "not visited"; with unapproved visits gives "visited"; with
   enough approved visits from the previous and new worker together gives "expected visit count
@@ -339,7 +388,7 @@ checking how each one turns results and errors into responses.
 
 | # | Ticket | Goals | Depends on |
 |---|---|---|---|
-| 0 | Shared review function and inaccessibility review API | G1, G6 | — |
+| 0 | Work area status service, shared review function and inaccessibility review API | G1, G6 | — |
 | 1 | Recalculate a work area's status when an inaccessibility request is denied | G2, G3, G5 | 0, CCCT-2956 (done) |
 | 2 | Show the current worker and recent visits in the review panel and the API | G4, Q1 | 0, Q1 answered |
 
@@ -347,20 +396,25 @@ Tickets 1 and 2 touch different code and can be built in parallel once ticket 0 
 None of them needs CCCT-2958 to be merged: the tests can give an area a different worker
 directly. The reassigned case can only happen in real use once CCCT-2958 is released.
 
-**0. Shared review function and API.** No change in behaviour.
+**0. Status service, shared review function and API.** No change in behaviour.
+- Add `microplanning/work_area_status.py` with `next_status` for the review and visit events,
+  giving today's results (a denial gives "not visited"). `WorkArea.recalculated_status()` and
+  `update_status()` call it.
 - Move approving and denying out of the map's view into `decide_inaccessibility_request`, with
-  the new not-pending error; the map's view calls it and keeps its responses.
+  the new not-pending error; it gets the new status from `next_status`. The map's view calls it
+  and keeps its responses.
 - Add `inaccessibility_requests_visible_to` and start the map's pending list from it.
 - Add the list and review endpoints with the permissions under
   [URLs and endpoints](#urls-and-endpoints), including a base for admin-only reads.
 - Let the attachment API serve inaccessibility request photos.
-- Tests: service and visibility tests with today's denial behaviour; approving a request on a
+- Tests: `next_status` for each event and starting status; service and visibility tests with
+  today's denial behaviour; approving a request on a
   reassigned area leaves its current worker in place (P1, G1); the API tests listed under
   [Tests](#tests).
 
 **1. Recalculate status on denial.**
-- In the shared review function, denying sets the area to "not visited" and recalculates its
-  status from its visits (P3). The API gets this without further changes.
+- In `next_status`, a denial sets the area to "not visited" and recalculates its status from
+  its visits (P3). The map and the API both get this through the shared review function.
 - The review response says whether the request was denied, and the map uses that instead of
   checking for "not visited". These two changes ship together, or the map shows denied areas
   wrongly.
@@ -393,3 +447,18 @@ on Q1; if the answer is slow, start with the first part, which doesn't depend on
 - Tests: the current-worker line shows only when the workers differ; plus the visit count or the
   refused approval, depending on Q1.
 
+### Follow-up tickets
+
+Not part of CCCT-2960. Each moves more status changes onto the work area status service, adding
+its event to `next_status` and its tests.
+
+- **Assigning and unassigning**: `prepare_work_area_assignments` in `microplanning/services.py`,
+  unassigning on the map in `microplanning/helpers.py`, and unassigning through the API, which
+  also takes the status change out of `data_export/serializer.py`.
+- **Excluding**: `microplanning/helpers.py`.
+- **Raising an inaccessibility request**: `process_work_area_update` in
+  `form_receiver/processor.py`, whose "only from not visited" rule becomes the event's allowed
+  status. Form ingest is a core flow (`docs/core-flows.md`), so this gets its own ticket.
+
+Once all three have landed, `WorkArea.NOT_REASSIGNABLE_STATUSES` and the form receiver's guard
+can be expressed through the service too.
