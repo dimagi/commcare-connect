@@ -63,7 +63,8 @@ class SolicitationApplyView(WaffleSwitchMixin, LoginRequiredMixin, TemplateView)
         """The current organization's application, unsaved if it has none yet. Only for a user with an organization."""
         organization = self.request.org
         # Through the solicitation's manager, so the application reuses the solicitation already loaded.
-        return self.solicitation.applications.filter(organization=organization).first() or SolicitationApplication(
+        application = self.solicitation.applications.filter(organization=organization).select_related("organization")
+        return application.first() or SolicitationApplication(
             solicitation=self.solicitation, organization=organization
         )
 
@@ -135,18 +136,18 @@ class SolicitationApplyView(WaffleSwitchMixin, LoginRequiredMixin, TemplateView)
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(form=form))
         try:
-            save_application(
+            application = save_application(
                 solicitation=self.solicitation,
                 organization=request.org,
                 answers=form,
                 user=request.user,
                 submit=submitting,
             )
-        except ApplicationNotEditable:
+        except ApplicationNotEditable as error:
             # Sent by another request while this one was being checked.
-            return redirect(self.application.applicant_url)
+            return redirect(error.application.applicant_url)
         if submitting:
             messages.success(request, _("Application submitted. We've emailed you a confirmation."))
         else:
             messages.success(request, _("Draft saved. You can come back and finish it before the deadline."))
-        return redirect(self.application.applicant_url)
+        return redirect(application.applicant_url)

@@ -49,7 +49,7 @@
       {% endif %}
       {% switch "solicitations" %}
         <div {% if not request.org %}class="mt-5"{% endif %}
-             x-data="{ open: {% sidenav_group_open 'solicitation' 'received_applications' 'solicitation_reviews' 'marketplace' %} }">
+             x-data="{ open: {% sidenav_group_open 'solicitation' 'received_applications' 'solicitation_reviews' 'my_applications' 'marketplace' %} }">
           {% translate "Solicitations" as solicitations_name %}
           {% include "components/sidenav-group-header.html" with name=solicitations_name icon="file-signature" %}
           <div x-show="open || !sidebarOpen"

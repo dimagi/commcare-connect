@@ -1,0 +1,23 @@
+{% load i18n %}
+{# A saved application's answers, one per question in order. Uploaded files link to their download. #}
+<section class="flex flex-col gap-3">
+  <h2 class="title">{% translate "Your answers" %}</h2>
+  <ol class="card_bg flex flex-col gap-6">
+    {% for question, answer in application.question_answers %}
+      <li class="flex flex-col gap-1">
+        <span class="hint">{% blocktranslate with number=forloop.counter %}Question {{ number }}{% endblocktranslate %}</span>
+        <span class="title-sm">{{ question.text }}</span>
+        {% if answer.file %}
+          <a class="underline text-sm"
+             href="{% url 'my_applications:answer_file' application.organization.slug application.application_id answer.pk %}">{{ answer.file_name }}</a>
+        {% elif answer.answer is not None and answer.answer != "" %}
+          <p class="card_description">{{ answer.answer|linebreaksbr }}</p>
+        {% else %}
+          <p class="hint">{% translate "Not answered" %}</p>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li class="card_description">{% translate "This solicitation asks no questions." %}</li>
+    {% endfor %}
+  </ol>
+</section>

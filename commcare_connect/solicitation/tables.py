@@ -167,6 +167,7 @@ class SolicitationApplicationTable(tables.Table):
     status = columns.TemplateColumn(
         verbose_name=_("Status"),
         template_name="solicitation/partials/application_status_badge.html",
+        extra_context={"poster_view": True},
         order_by=("status", "pk"),
     )
     shortlisted = columns.TemplateColumn(
