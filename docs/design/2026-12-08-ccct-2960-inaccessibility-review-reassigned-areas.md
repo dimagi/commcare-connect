@@ -107,9 +107,13 @@ organization.
 Options A and C need to know when the request arrived. Requests only store the date of visit
 from the worker's phone, so visits on the same day can't be placed before or after it. The work
 area's change history (django-pghistory, which tracks `WorkArea.status`) already records the
-moment Connect saved the area as "request for inaccessible", and an area has at most one pending
-request, so the latest such entry is the pending request's arrival time. Both options count the
-area's visits whose `date_created` (when Connect received them) is after it. Status has been
+moment Connect saved the area as "request for inaccessible". The history also gets a row when
+other tracked fields change, such as `opportunity_access` on a reassignment, and that row still
+shows "request for inaccessible". So the latest such row isn't the arrival time. The arrival time
+is the first row that moved into "request for inaccessible": the earliest such row after the
+latest row with any other status. An area has at most one pending request, so that row belongs to
+it. Both options count the area's visits whose `date_created` (when Connect received them) is
+after it. Status has been
 tracked since before inaccessibility requests existed, so every request, including those already
 pending at release, has this time; no migration is needed. A visit the requester made before
 asking but that reached Connect late would still be counted; that is rare and accepted.
@@ -495,7 +499,9 @@ on Q1; if the answer is slow, start with the first part, which doesn't depend on
 - Q1 option A or C: take the request's arrival time from the work area's change history (see
   [Open question](#open-question)); no migration.
 - Tests: the current-worker line shows only when the workers differ; plus the visit count or the
-  refused approval, depending on Q1, including for a request raised before release.
+  refused approval, depending on Q1, including for a request raised before release and for an
+  area reassigned while its request was open, where a visit received before the reassignment
+  is still counted.
 
 ### Follow-up tickets
 
