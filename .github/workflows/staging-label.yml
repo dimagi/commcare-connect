@@ -1,0 +1,28 @@
+name: Clear staging label
+
+# `deployed: staging` says a PR's latest commit runs on staging. A new commit makes that untrue until staging is
+# rebuilt and deployed, and the deploy in deploy.yml adds the label back. Without this, a push whose rebuild fails
+# would leave the label claiming the new commit is on staging.
+on:
+  pull_request:
+    types: [synchronize]
+
+permissions: {}
+
+jobs:
+  clear:
+    # Fork PRs get a read-only token, so they keep the label until the next staging deploy re-checks them
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'deployed: staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        # The label name, URL-encoded
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/deployed%3A%20staging" --silent
