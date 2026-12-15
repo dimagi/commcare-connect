@@ -233,6 +233,19 @@ two listed branches) above the branches it contains. Options: `--branch <name>`,
 
 `deploy/rebuildstaging --no-push` runs the same build locally without pushing.
 
+### Deploy labels on PRs
+
+`deploy.yml` labels PRs so reviewers can see where their code runs:
+
+- **`deployed: staging`**: after each successful staging deploy, every open PR whose latest commit is in the deployed
+  commit gets the label, and every other PR loses it, including PRs closed or merged since. A new commit on a PR
+  removes the label straight away (`staging-label.yml`), since staging still runs the older commit; the deploy that
+  follows the rebuild adds it back. PRs from forks keep it until that deploy.
+- **`deployed: production`**: after each production deploy, every PR merged since the previous release gets the
+  label. It is never removed.
+
+Labelling never fails a deploy; a problem shows as a warning in the run.
+
 ### What starts a rebuild
 
 Two repos take part. `dimagi/staging-branches` holds the branch list and the workflows that edit it.
