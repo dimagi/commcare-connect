@@ -14,12 +14,13 @@ from commcare_connect.flags.switch_names import ENABLE_PROGRAM_ACCESS_REDESIGN
 from commcare_connect.opportunity.forms import LEARN_APP_FIELDS
 from commcare_connect.opportunity.models import DeliverUnit, DeliverUnitFlagRules, DeliveryType, HQApiKey, Opportunity
 from commcare_connect.organization.forms import OrganizationChangeForm
-from commcare_connect.organization.models import Contact, Organization
+from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
 from commcare_connect.program.models import Program, ProgramApplication
 from commcare_connect.simulation.constants import SIM_DELIVER_APP_PREFIX, SIM_DOMAIN, SIM_LEARN_APP_PREFIX
 from commcare_connect.users.models import User
 from commcare_connect.utils.permission_const import LLO_DIRECTORY_MANAGEMENT_ACCESS, ORG_MANAGEMENT_SETTINGS_ACCESS
 
+from .browser import Browser
 from .form_data import management_form
 from .types import PaymentUnitSpec
 
@@ -50,6 +51,30 @@ class SetupSteps:
                 organization.refresh_from_db()
             self.log(f"Created organization {organization.slug}{' (program manager)' if program_manager else ''}")
         return organization
+
+    def org_member(self, organization, *, admin, email, password, role=UserOrganizationMembership.Role.MEMBER):
+        """Add ``email`` to ``organization`` as ``role``. Returns the member's ``User``.
+
+        ``admin`` sends the invite from Organization Home. Someone new accepts it as a logged-out visitor and sets
+        ``password``, so they can log in; an existing user, say from an earlier run, accepts it logged in and keeps
+        their password.
+        """
+        with self.step():
+            self.browser(admin).post(
+                reverse("organization:add_members", args=(organization.slug,)),
+                {"email": email, "role": role},
+                succeeded=_org_invited(organization, email),
+            )
+            invite = _org_invites(organization, email).get()
+        with self.step():
+            url = reverse("organization:accept_invite", args=(organization.slug, invite.token))
+            existing = User.objects.filter(email__iexact=email).first()
+            if existing:
+                self.browser(existing).post(url)
+            else:
+                Browser(None).post(url, {"password1": password, "password2": password, "agree": "on"})
+            self.log(f"Added {email} to {organization.slug} as {role}")
+        return User.objects.get(email__iexact=email)
 
     def org_profile(self, organization, *, admin, **changes):
         """Save ``organization``'s profile on Organization Home as ``admin``, changing only ``changes``.
@@ -269,6 +294,21 @@ def delivery_type(name="Simulation"):
         slug=slugify(name), defaults={"name": name, "description": f"{name}, created by the simulation"}
     )
     return found
+
+
+def _org_invites(organization, email):
+    return OrganizationInvite.objects.filter(
+        organization=organization, email__iexact=email, status=OrganizationInvite.Status.INVITED
+    )
+
+
+def _org_invited(organization, email):
+    """Organization Home redirects whether or not it sent the invite, so success is the invite existing."""
+
+    def succeeded(response):
+        return 300 <= response.status_code < 400 and _org_invites(organization, email).exists()
+
+    return succeeded
 
 
 def _invited(program, organization):

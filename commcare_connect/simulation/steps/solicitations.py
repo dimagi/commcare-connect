@@ -1,3 +1,4 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import resolve, reverse
 from django.utils.timezone import localtime
 from waffle import switch_is_active
@@ -13,10 +14,6 @@ from .setup import delivery_type as get_delivery_type
 DEADLINE_FORMAT = "%Y-%m-%dT%H:%M"
 # Weights must total 100 for the publish page to accept the solicitation.
 CRITERIA = (("Technical approach", 60), ("Cost", 40))
-QUESTIONS = (
-    ("Describe how you would deliver this work.", "text"),
-    ("How many frontline workers can you deploy?", "number"),
-)
 
 
 class SolicitationSteps:
@@ -39,7 +36,9 @@ class SolicitationSteps:
             solicitation = Solicitation.objects.get(solicitation_id=resolve(response.url).kwargs["solicitation_id"])
             step_args = (pm_org.slug, solicitation.solicitation_id)
             browser.post(reverse("solicitation:criteria", args=step_args), _criteria_data())
-            browser.post(reverse("solicitation:questions", args=step_args), _questions_data(solicitation))
+            browser.post(
+                reverse("solicitation:questions", args=step_args), _questions_data(solicitation, spec.questions)
+            )
             if publish:
                 browser.post(reverse("solicitation:publish", args=step_args), _publish_data(go_live))
             solicitation.refresh_from_db()
@@ -59,7 +58,8 @@ class SolicitationSteps:
     def apply_to_solicitation(self, solicitation, org, *, submit=True):
         """Apply to ``solicitation`` as ``org`` on its Apply page, as ``nm_admin``, who must be an admin of ``org``.
 
-        Answers every question; ``submit`` presses Submit, otherwise Save draft. Returns the application.
+        Answers every required question and uploads a file to every file question, leaving other optional ones blank;
+        ``submit`` presses Submit, otherwise Save draft. Returns the application.
         """
         require_solicitations_switch()
         url = solicitation.apply_url()
@@ -73,6 +73,16 @@ class SolicitationSteps:
             self.log(
                 f"{org.slug} {'submitted' if submit else 'saved a draft of'} its application to {solicitation.title}"
             )
+        return application
+
+    def withdraw_application(self, application):
+        """Withdraw ``application`` from its page as ``nm_admin``, an admin of the organization that applied."""
+        require_solicitations_switch()
+        url = reverse("my_applications:withdraw", args=(application.organization.slug, application.application_id))
+        with self.step():
+            self.browser(self.nm_admin).post(url)
+            application.refresh_from_db()
+            self.log(f"{application.organization.slug} withdrew its application to {application.solicitation.title}")
         return application
 
     def close_expired_solicitations(self):
@@ -137,21 +147,34 @@ def _criteria_data():
     return data
 
 
-def _questions_data(solicitation):
-    """One question per criterion, each linked to the criterion it is scored against."""
+def _questions_data(solicitation, questions):
+    """``questions`` in order. The first ones are each linked to a criterion, in order; any after those to none."""
     criteria = list(solicitation.criteria.order_by("pk"))
-    data = management_form("questions", total=len(QUESTIONS), max_num=1000)
-    for index, ((text, question_type), criterion) in enumerate(zip(QUESTIONS, criteria, strict=True)):
+    data = management_form("questions", total=len(questions), max_num=1000)
+    for index, question in enumerate(questions):
         data |= {
-            f"questions-{index}-text": text,
-            f"questions-{index}-question_type": question_type,
-            f"questions-{index}-required": "on",
-            f"questions-{index}-criterion": criterion.pk,
+            f"questions-{index}-text": question.text,
+            f"questions-{index}-question_type": question.type,
         }
+        if question.required:
+            data[f"questions-{index}-required"] = "on"
+        if index < len(criteria):
+            data[f"questions-{index}-criterion"] = criteria[index].pk
     return data
 
 
+# Answers to required questions, by question type.
+ANSWERS = {"text": "Our team has delivered similar work in three districts.", "number": "40"}
+
+
 def _answers_data(solicitation):
-    """An answer to each question, of the kind its type asks for."""
-    answers = {"text": "Our team has delivered similar work in three districts.", "number": "40"}
-    return {answer_field_name(question): answers[question.question_type] for question in solicitation.questions.all()}
+    """An answer to each required question and a file for each file question, of the kind its type asks for."""
+    data = {}
+    for question in solicitation.questions.all():
+        if question.question_type == "file":
+            data[answer_field_name(question)] = SimpleUploadedFile(
+                "budget.pdf", b"%PDF-1.4 simulated budget", content_type="application/pdf"
+            )
+        elif question.required:
+            data[answer_field_name(question)] = ANSWERS[question.question_type]
+    return data
