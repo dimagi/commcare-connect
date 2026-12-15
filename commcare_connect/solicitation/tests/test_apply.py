@@ -413,21 +413,28 @@ def test_clearing_an_answer_removes_it(applicant, solicitation, admin_org):
     "status", [SolicitationApplication.Status.SUBMITTED, SolicitationApplication.Status.WITHDRAWN]
 )
 def test_sent_application_cannot_be_changed(applicant, solicitation, admin_org, status):
-    SolicitationApplicationFactory(solicitation=solicitation, organization=admin_org, status=status)
+    application = SolicitationApplicationFactory(solicitation=solicitation, organization=admin_org, status=status)
 
     page = applicant.get(solicitation.apply_url())
     post = post_answers(applicant, solicitation=solicitation, organization=admin_org, data={"submit": ""})
 
     assert "form" not in page.context
     # Shown as it now stands, as after a second click on Submit, rather than an error page.
-    assert post.url == solicitation.apply_url()
+    assert post.url == application.applicant_url
 
 
 def test_submit_sent_by_another_request_shows_the_application(applicant, solicitation, admin_org):
-    with patch("commcare_connect.solicitation.views.apply.save_application", side_effect=ApplicationNotEditable):
+    def sent_meanwhile(**kwargs):
+        raise ApplicationNotEditable(
+            SolicitationApplicationFactory(
+                solicitation=solicitation, organization=admin_org, status=SolicitationApplication.Status.SUBMITTED
+            )
+        )
+
+    with patch("commcare_connect.solicitation.views.apply.save_application", side_effect=sent_meanwhile):
         response = post_answers(applicant, solicitation=solicitation, organization=admin_org, data={"submit": ""})
 
-    assert response.url == solicitation.apply_url()
+    assert response.url == SolicitationApplication.objects.get(organization=admin_org).applicant_url
 
 
 @pytest.mark.parametrize(
@@ -519,8 +526,8 @@ def test_one_application_per_organization(applicant, solicitation, admin_org, su
     post_answers(applicant, solicitation=solicitation, organization=admin_org, data={"submit": ""})
     second_submit = post_answers(applicant, solicitation=solicitation, organization=admin_org, data={"submit": ""})
 
-    assert second_submit.url == solicitation.apply_url()
-    assert SolicitationApplication.objects.filter(solicitation=solicitation, organization=admin_org).count() == 1
+    application = SolicitationApplication.objects.get(solicitation=solicitation, organization=admin_org)
+    assert second_submit.url == application.applicant_url
     assert submitted_email.delay_on_commit.call_count == 1
 
 
