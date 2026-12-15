@@ -1,0 +1,52 @@
+"""Turning a feature flag on or off for one opportunity.
+
+These don't check who is asking: callers check `flags.access.can_toggle` first.
+"""
+
+import logging
+
+from commcare_connect.flags.access import CUSTOMER_RULES
+from commcare_connect.flags.models import Flag
+from commcare_connect.opportunity.models import Opportunity
+
+logger = logging.getLogger(__name__)
+
+
+class FlagNotFound(Exception):
+    pass
+
+
+def enable_flag(flag_name: str, opportunity: Opportunity, user):
+    flag = _existing_flag(flag_name)
+    if flag is None:
+        # Customers can't create flags in Admin, so a customer-toggleable flag's row is created on first use.
+        flag, _ = Flag.objects.get_or_create(name=flag_name)
+    flag.opportunities.add(opportunity)
+    _log_change(flag_name, "enabled", opportunity, user)
+
+
+def disable_flag(flag_name: str, opportunity: Opportunity, user):
+    flag = _existing_flag(flag_name)
+    if flag is not None and flag.opportunities.filter(pk=opportunity.pk).exists():
+        flag.opportunities.remove(opportunity)
+        _log_change(flag_name, "disabled", opportunity, user)
+
+
+def flag_enabled(flag_name: str, opportunity: Opportunity) -> bool:
+    """Whether the flag is set on the opportunity itself. Reads the database, not waffle's cache, which can lag
+    behind a change made in this request."""
+    flag = _existing_flag(flag_name)
+    return flag is not None and flag.opportunities.filter(pk=opportunity.pk).exists()
+
+
+def _existing_flag(flag_name: str) -> Flag | None:
+    """The flag's row, or None for a customer-toggleable flag whose row hasn't been created yet.
+    Raises FlagNotFound for any other missing flag."""
+    flag = Flag.objects.filter(name=flag_name).first()
+    if flag is None and flag_name not in CUSTOMER_RULES:
+        raise FlagNotFound(flag_name)
+    return flag
+
+
+def _log_change(flag_name: str, change: str, opportunity: Opportunity, user):
+    logger.info("flag %s %s for opportunity %s by user %s", flag_name, change, opportunity.opportunity_id, user.pk)
