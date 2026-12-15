@@ -12,6 +12,7 @@ class Flags(Enum):
     ATTACHMENT_MISSING = "attachment_missing"
     DURATION = "duration"
     FORM_VALUE_NOT_FOUND = "form_value_not_found"
+    FORM_JSON_RULE_INVALID = "form_json_rule_invalid"
     USER_SUSPENDED = "user_suspended"
     PENDING_TASK = "pending_task"
 
@@ -24,6 +25,7 @@ class FlagDescription(Enum):
     FORM_SUBMISSION_PERIOD = "Form was submitted before the start time"
     ATTACHMENT_MISSING = "Form was submitted without attachements."
     DURATION = "The form was completed too quickly."
+    FORM_JSON_RULE_INVALID = "A validation rule has an invalid question path and could not be checked."
     USER_SUSPENDED = "This user is suspended from the opportunity."
     PENDING_TASK = "Worker has an incomplete assigned task."
 
@@ -48,6 +50,7 @@ class FlagLabels(Enum):
     ATTACHMENT_MISSING = "No Attachment"
     DURATION = "Duration"
     FORM_VALUE_NOT_FOUND = "Missing Form Value"
+    FORM_JSON_RULE_INVALID = "Invalid Rule"
     USER_SUSPENDED = "User Suspended"
     PENDING_TASK = "Pending Task"
 
