@@ -512,3 +512,17 @@ its event to `next_status` and its tests.
 
 Once all three have landed, `WorkArea.NOT_REASSIGNABLE_STATUSES` and the form receiver's guard
 can be expressed through the service too.
+
+### Future work
+
+Not part of CCCT-2960 and not yet ticketed.
+
+- **Inaccessibility history of a work area**: a UI element where a reviewer can see every
+  inaccessibility request made on an area, not only the pending one: who raised each, the reason
+  and photo, and whether it was approved or denied. Once areas can be reassigned and denied
+  areas can get new requests, an area can collect several requests from different workers, and
+  today the map only shows the pending one. `WorkAreaInaccessibilityRequest` keeps every request
+  and its outcome, but not who reviewed it or when, so showing that needs the model to record it
+  or to be tracked in the change history. Under ADR-0016 the same history must also be readable
+  through the data API; the list endpoint this spec adds may cover it once it can filter by work
+  area.
