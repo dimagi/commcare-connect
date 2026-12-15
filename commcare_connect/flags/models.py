@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Exists, OuterRef
 from django.db.models.signals import m2m_changed
 from django.utils.translation import gettext_lazy
@@ -137,6 +137,12 @@ def _flush_flag_relation_cache(sender, instance, action, **kwargs):
     from waffle.signals import flag_membership_changed
 
     flag_membership_changed(sender, instance, action, **kwargs)
+    # That flush runs before the transaction commits, so a request reading in between caches the old
+    # state again. Flush once more after the commit, as waffle does on save.
+    if action in ("post_add", "post_remove"):
+        flags = [instance] if isinstance(instance, Flag) else Flag.objects.filter(pk__in=kwargs["pk_set"])
+        for flag in flags:
+            transaction.on_commit(flag.flush)
 
 
 # Ties the custom flag relationships to the m2m_changed signal

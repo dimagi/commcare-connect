@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from django.core.cache import cache
 from django.test import RequestFactory
@@ -147,3 +149,20 @@ class TestFlagIsActiveRequest:
         request.opportunity = opportunity
 
         assert flag_is_active(request, flag.name) is False
+
+
+@pytest.mark.django_db
+class TestFlagCacheFlush:
+    @pytest.mark.parametrize("change", ["add", "remove"])
+    def test_flushes_again_after_commit(self, flag, opportunity, django_capture_on_commit_callbacks, change):
+        # The flush during the change runs before the transaction commits, so a request reading in between
+        # would cache the old state. Flushing again after the commit clears that.
+        if change == "remove":
+            flag.opportunities.add(opportunity)
+        with patch.object(Flag, "flush") as flush:
+            with django_capture_on_commit_callbacks() as callbacks:
+                getattr(flag.opportunities, change)(opportunity)
+            flush.reset_mock()
+            for callback in callbacks:
+                callback()
+        flush.assert_called_once()
