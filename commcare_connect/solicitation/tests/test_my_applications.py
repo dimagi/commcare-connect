@@ -1,3 +1,6 @@
+import datetime
+from urllib.parse import urlencode
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
@@ -12,6 +15,7 @@ from commcare_connect.solicitation.models import (
 )
 from commcare_connect.solicitation.services import ApplicationNotWithdrawable, withdraw_application
 from commcare_connect.solicitation.tests.factories import SolicitationApplicationFactory, SolicitationQuestionFactory
+from commcare_connect.users.tests.factories import MembershipFactory
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("solicitations_on")]
 
@@ -28,6 +32,16 @@ def member_client(client, org_user_member):
 def admin_client(client, org_user_admin):
     client.force_login(org_user_admin)
     return client
+
+
+def list_url(organization, **params):
+    url = reverse("my_applications:list", args=[organization.slug])
+    return f"{url}?{urlencode(params)}" if params else url
+
+
+def listed(client, url):
+    """The applications the list at `url` shows, in order."""
+    return [row.record for row in client.get(url).context["table"].page.object_list]
 
 
 def detail_url(application):
@@ -117,6 +131,72 @@ def assert_withdraw_refused(*, application, user, kept_status):
     assert application.withdrawn_date is None
 
 
+def test_list_shows_the_organizations_applications_drafts_first(admin_client, organization):
+    submitted_at = now()
+    older = SolicitationApplicationFactory(
+        organization=organization,
+        status=Status.SUBMITTED,
+        submitted_date=submitted_at - datetime.timedelta(days=1),
+    )
+    newer = SolicitationApplicationFactory(
+        organization=organization, status=Status.SUBMITTED, submitted_date=submitted_at
+    )
+    draft = SolicitationApplicationFactory(organization=organization)
+    SolicitationApplicationFactory(status=Status.SUBMITTED)
+
+    assert listed(admin_client, list_url(organization)) == [draft, newer, older]
+
+
+def test_list_follows_the_organization_in_the_url(admin_client, org_user_admin, organization):
+    other_org = MembershipFactory(user=org_user_admin).organization
+    other = SolicitationApplicationFactory(organization=other_org)
+    SolicitationApplicationFactory(organization=organization)
+
+    assert listed(admin_client, list_url(other_org)) == [other]
+
+
+def test_list_filters_by_type(admin_client, organization):
+    rfp = SolicitationApplicationFactory(organization=organization, solicitation__type=Solicitation.Type.RFP)
+    SolicitationApplicationFactory(organization=organization, solicitation__type=Solicitation.Type.EOI)
+
+    assert listed(admin_client, list_url(organization, type=Solicitation.Type.RFP)) == [rfp]
+
+
+def test_list_links_each_application_to_its_page(admin_client, organization):
+    application = SolicitationApplicationFactory(organization=organization)
+
+    assert detail_url(application) in admin_client.get(list_url(organization)).content.decode()
+
+
+def test_list_is_only_for_admins_of_the_organization(member_client, organization):
+    SolicitationApplicationFactory(organization=organization)
+
+    assert member_client.get(list_url(organization)).status_code == 404
+    assert member_client.get(list_url(SolicitationApplicationFactory().organization)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "role, has_applied, shown",
+    [("admin", True, True), ("admin", False, False), ("member", True, False)],
+)
+def test_sidebar_links_to_the_list_for_admins_once_the_organization_has_applied(
+    client, organization, role, has_applied, shown
+):
+    client.force_login(organization.memberships.get(role=role).user)
+    if has_applied:
+        SolicitationApplicationFactory(organization=organization)
+
+    content = client.get(reverse("opportunity:list", args=[organization.slug])).content.decode()
+
+    assert (list_url(organization) in content) is shown
+
+
+def test_page_breadcrumb_links_to_the_list(admin_client, organization):
+    application = SolicitationApplicationFactory(organization=organization)
+
+    assert f'href="{list_url(organization)}"' in detail_page(admin_client, application)
+
+
 def test_page_shows_status_and_answers(admin_client, organization):
     application = SolicitationApplicationFactory(
         organization=organization, status=Status.SUBMITTED, submitted_date=now()
@@ -146,6 +226,11 @@ def test_page_shows_the_withdrawal_date(admin_client, organization):
 
 
 @pytest.mark.parametrize(
+    "page",
+    [lambda client, application: client.get(list_url(application.organization)).content.decode(), detail_page],
+    ids=["list", "detail"],
+)
+@pytest.mark.parametrize(
     "status, badge_class",
     [
         (Status.DRAFT, "badge-amber"),
@@ -156,10 +241,10 @@ def test_page_shows_the_withdrawal_date(admin_client, organization):
         (Status.WITHDRAWN, "negative-light"),
     ],
 )
-def test_status_badge_is_coloured_by_status(admin_client, organization, status, badge_class):
+def test_status_badge_is_coloured_by_status(admin_client, organization, page, status, badge_class):
     application = SolicitationApplicationFactory(organization=organization, status=status)
 
-    content = detail_page(admin_client, application)
+    content = page(admin_client, application)
 
     assert f'<span class="badge badge-sm {badge_class}">{application.get_status_display()}</span>' in content
 
