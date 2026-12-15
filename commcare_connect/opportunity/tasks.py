@@ -532,28 +532,37 @@ def _get_claim_message(access: OpportunityAccess):
 
 
 def _get_learn_message(access: OpportunityAccess):
+    if _is_learning_stalled(access):
+        return _get_resume_learning_message(access)
+
+
+def _is_learning_stalled(access: OpportunityAccess) -> bool:
+    """The worker's last module was exactly 3 days ago and they haven't finished learning.
+
+    Workers who finished learning get the claim reminder instead (_claim_reminder_due).
+    """
     last_user_learn_module = access.completedmodule_set.order_by("date").last()
-    if (
-        last_user_learn_module
-        and is_date_before(last_user_learn_module.date, days=3)
-        # Workers who finished learning get the claim reminder instead (_claim_reminder_due).
-        and access.learn_progress != 100
-    ):
-        title = gettext(f"Resume your learning journey for {access.opportunity.name}")
-        body = gettext(
-            f"You have not completed your learning for {access.opportunity.name}. "
-            "Please complete the learning modules to start delivering visits."
-        )
-        return Message(
-            usernames=[access.user.username],
-            data={
-                "action": "ccc_learn_progress",
-                "opportunity_id": str(access.opportunity.id),
-                "opportunity_uuid": str(access.opportunity.opportunity_id),
-                "title": title,
-                "body": body,
-            },
-        )
+    if not last_user_learn_module or not is_date_before(last_user_learn_module.date, days=3):
+        return False
+    return access.learn_progress != 100
+
+
+def _get_resume_learning_message(access: OpportunityAccess):
+    title = gettext(f"Resume your learning journey for {access.opportunity.name}")
+    body = gettext(
+        f"You have not completed your learning for {access.opportunity.name}. "
+        "Please complete the learning modules to start delivering visits."
+    )
+    return Message(
+        usernames=[access.user.username],
+        data={
+            "action": "ccc_learn_progress",
+            "opportunity_id": str(access.opportunity.id),
+            "opportunity_uuid": str(access.opportunity.opportunity_id),
+            "title": title,
+            "body": body,
+        },
+    )
 
 
 def _check_deliver_inactive(access: OpportunityAccess):
