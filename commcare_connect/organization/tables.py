@@ -161,6 +161,7 @@ class ContactDirectoryTable(DirectoryTable):
         return _("No") if value else _("Yes")
 
 
+# The date headers are longer than the dates under them, so they wrap rather than widen the table.
 WRAPPING_HEADER_ATTRS = {"th": {"class": "whitespace-normal"}}
 
 
