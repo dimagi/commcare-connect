@@ -1,7 +1,7 @@
 from collections.abc import Collection, Iterable
 from enum import IntEnum
 
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.http import Http404
 
 from commcare_connect.cache import quickcache
@@ -166,6 +166,18 @@ def user_is_opportunity_pm(user, opportunity):
         organization_id__in=orgs_ids_with_admin_access_to_opportunity(opportunity) - {opportunity.organization_id},
         role=UserOrganizationMembership.Role.ADMIN,
     ).exists()
+
+
+def opportunities_user_is_pm_of(user) -> QuerySet[Opportunity]:
+    """The opportunities `user_is_opportunity_pm` is true for, without its ALL_ORG_ACCESS shortcut. Keep the two
+    in step: the user is an admin of an org with admin access to the opportunity, other than the org running it."""
+    admin_orgs = UserOrganizationMembership.objects.filter(
+        user=user, role=UserOrganizationMembership.Role.ADMIN
+    ).values("organization_id")
+    managed = Q()
+    for field in ("supervising_organization", "program__organization", "program__funder"):
+        managed |= Q(**{f"{field}__in": admin_orgs}) & ~Q(**{field: F("organization")})
+    return Opportunity.objects.filter(managed)
 
 
 def opportunity_by_id(opp_id) -> Opportunity | None:
