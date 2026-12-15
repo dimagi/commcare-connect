@@ -24,5 +24,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        # The label name, URL-encoded
-        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/deployed%3A%20staging" --silent
+        # The label name, URL-encoded. The labels in the event payload are a snapshot from the push, so the label may
+        # already be gone (an earlier push's run or a staging deploy removed it); GitHub then answers 404.
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/deployed%3A%20staging" --silent \
+            || echo "::warning::Could not remove the deployed: staging label (it may already be gone)"
