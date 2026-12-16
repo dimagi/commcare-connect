@@ -310,13 +310,13 @@ class TestMicroplanningEnablement:
         waffle_cache.assert_not_called()
         relation_cache.assert_not_called()
 
-    def test_logs_only_changes(self, pm_opportunity, user, caplog):
+    def test_logs_each_request(self, pm_opportunity, user, caplog):
         with caplog.at_level(logging.INFO, logger="commcare_connect.microplanning.services"):
             set_microplanning(pm_opportunity, True, user)
             set_microplanning(pm_opportunity, True, user)
             set_microplanning(pm_opportunity, False, user)
-            set_microplanning(pm_opportunity, False, user)
         assert [r.getMessage().split(" for ")[0] for r in caplog.records] == [
-            "microplanning enabled",
-            "microplanning disabled",
+            "microplanning set on",
+            "microplanning set on",
+            "microplanning set off",
         ]

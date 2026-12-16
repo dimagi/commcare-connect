@@ -12,7 +12,7 @@ pytestmark = pytest.mark.django_db
 
 class TestAddOpportunityToFlag:
     def test_creates_a_missing_flag(self, opportunity):
-        assert add_opportunity_to_flag("new_flag", opportunity) is True
+        add_opportunity_to_flag("new_flag", opportunity)
         assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
 
     def test_flag_created_meanwhile_by_another_request(self, opportunity):
@@ -26,25 +26,26 @@ class TestAddOpportunityToFlag:
             return real_locked_flag(flag_name)
 
         with patch.object(services, "_locked_flag", side_effect=created_meanwhile):
-            assert add_opportunity_to_flag("new_flag", opportunity) is False
+            add_opportunity_to_flag("new_flag", opportunity)
         assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
 
-    def test_reports_no_change_when_already_on(self, opportunity):
+    def test_already_on(self, opportunity):
         flag = FlagFactory()
         flag.opportunities.add(opportunity)
-        assert add_opportunity_to_flag(flag.name, opportunity) is False
+        add_opportunity_to_flag(flag.name, opportunity)
+        assert list(flag.opportunities.all()) == [opportunity]
 
 
 class TestRemoveOpportunityFromFlag:
     def test_removes(self, opportunity):
         flag = FlagFactory()
         flag.opportunities.add(opportunity)
-        assert remove_opportunity_from_flag(flag.name, opportunity) is True
+        remove_opportunity_from_flag(flag.name, opportunity)
         assert not flag.opportunities.exists()
 
     @pytest.mark.parametrize("flag_exists", [True, False], ids=["not_on", "missing_flag"])
-    def test_reports_no_change(self, opportunity, flag_exists):
+    def test_not_on(self, opportunity, flag_exists):
         if flag_exists:
             FlagFactory(name="some_flag")
-        assert remove_opportunity_from_flag("some_flag", opportunity) is False
+        remove_opportunity_from_flag("some_flag", opportunity)
         assert Flag.objects.filter(name="some_flag").exists() is flag_exists

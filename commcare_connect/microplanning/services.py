@@ -118,13 +118,13 @@ def assign_work_areas_and_sync_to_hq(opportunity, work_areas, user):
 def set_microplanning(opportunity, enabled: bool, user):
     """Turn microplanning on or off for the opportunity itself (see `microplanning_enabled`)."""
     change = add_opportunity_to_flag if enabled else remove_opportunity_from_flag
-    if change(MICROPLANNING, opportunity):
-        logger.info(
-            "microplanning %s for opportunity %s by user %s",
-            "enabled" if enabled else "disabled",
-            opportunity.opportunity_id,
-            user.pk,
-        )
+    change(MICROPLANNING, opportunity)
+    logger.info(
+        "microplanning set %s for opportunity %s by user %s",
+        "on" if enabled else "off",
+        opportunity.opportunity_id,
+        user.pk,
+    )
 
 
 def microplanning_enabled(opportunity) -> bool:
