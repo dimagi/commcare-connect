@@ -26,7 +26,7 @@ from oauth2_provider.models import get_application_model
 from commcare_connect.commcarehq.management.commands.run_fake_hq import FAKE_HQ_URL
 from commcare_connect.commcarehq.models import HQServer
 from commcare_connect.flags.flag_names import MICROPLANNING
-from commcare_connect.flags.models import Flag
+from commcare_connect.flags.services import add_opportunity_to_flag
 from commcare_connect.microplanning.const import (
     NO_CHILDREN_WORK_AREA_UNIT_SLUG,
     SERVICE_DELIVERY_UNIT_SLUG,
@@ -420,8 +420,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Superuser {admin.username} ({'created' if created else 'updated'})")
 
     def ensure_flag(self, opportunity):
-        flag, _ = Flag.objects.get_or_create(name=MICROPLANNING)
-        flag.opportunities.add(opportunity)
+        add_opportunity_to_flag(MICROPLANNING, opportunity, create=True)
         self.stdout.write(f"Flag {MICROPLANNING} enabled for this opportunity")
 
     def check_names_available(self, opportunity, options):

@@ -1,13 +1,19 @@
+import logging
 from unittest.mock import call, patch
 
 import pytest
 
+from commcare_connect.flags.flag_names import MICROPLANNING
+from commcare_connect.flags.models import Flag
+from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.models import WorkArea, WorkAreaStatus
 from commcare_connect.microplanning.services import (
     assign_work_areas_and_sync_to_hq,
+    microplanning_enabled,
     prepare_work_area_assignments,
     save_work_area_assignments,
+    set_microplanning,
 )
 from commcare_connect.microplanning.tests.factories import WorkAreaFactory
 from commcare_connect.microplanning.tests.utils import patch_pushes
@@ -255,3 +261,76 @@ class TestAssignWorkAreasAndSyncToHQ:
             wa.refresh_from_db()
             assert wa.opportunity_access == access
             assert wa.status == WorkAreaStatus.NOT_VISITED
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("clear_flag_cache")
+class TestMicroplanningEnablement:
+    @pytest.fixture
+    def microplanning_flag(self):
+        return FlagFactory(name=MICROPLANNING)
+
+    @pytest.mark.usefixtures("microplanning_flag")
+    def test_enable_and_disable(self, pm_opportunity, user):
+        assert not microplanning_enabled(pm_opportunity)
+        set_microplanning(pm_opportunity, True, user)
+        assert microplanning_enabled(pm_opportunity)
+        set_microplanning(pm_opportunity, False, user)
+        assert not microplanning_enabled(pm_opportunity)
+
+    @pytest.mark.parametrize(
+        "flag_kwargs, set_flag",
+        [
+            ({}, lambda flag, opp: flag.programs.add(opp.program)),
+            ({"everyone": True}, lambda flag, opp: None),
+        ],
+        ids=["program", "everyone"],
+    )
+    def test_on_through_program_or_everyone_survives_disable(self, pm_opportunity, user, flag_kwargs, set_flag):
+        set_flag(FlagFactory(name=MICROPLANNING, **flag_kwargs), pm_opportunity)
+        assert microplanning_enabled(pm_opportunity)
+        set_microplanning(pm_opportunity, False, user)
+        assert microplanning_enabled(pm_opportunity)
+
+    @pytest.mark.parametrize("org", ["organization", "program_manager_org"])
+    def test_organizations_dont_count(self, request, pm_opportunity, org):
+        # Waffle checks the org the caller is acting as, so it is on for some callers only.
+        FlagFactory(name=MICROPLANNING).organizations.add(request.getfixturevalue(org))
+        assert not microplanning_enabled(pm_opportunity)
+
+    def test_enable_without_the_flag(self, pm_opportunity, user):
+        with pytest.raises(Flag.DoesNotExist):
+            set_microplanning(pm_opportunity, True, user)
+        set_microplanning(pm_opportunity, False, user)
+        assert not microplanning_enabled(pm_opportunity)
+
+    def test_opportunity_without_program(self, opportunity, user):
+        FlagFactory(name=MICROPLANNING)
+        assert not microplanning_enabled(opportunity)
+        set_microplanning(opportunity, True, user)
+        assert microplanning_enabled(opportunity)
+
+    @pytest.mark.usefixtures("microplanning_flag")
+    def test_state_is_read_from_the_database(self, pm_opportunity, user):
+        assert not microplanning_enabled(pm_opportunity)
+        set_microplanning(pm_opportunity, True, user)
+        # Neither waffle's flag cache nor Connect's relation cache.
+        with (
+            patch("waffle.models.get_cache") as waffle_cache,
+            patch("commcare_connect.flags.models.get_cache") as relation_cache,
+        ):
+            assert microplanning_enabled(pm_opportunity)
+        waffle_cache.assert_not_called()
+        relation_cache.assert_not_called()
+
+    @pytest.mark.usefixtures("microplanning_flag")
+    def test_logs_each_request(self, pm_opportunity, user, caplog):
+        with caplog.at_level(logging.INFO, logger="commcare_connect.microplanning.services"):
+            set_microplanning(pm_opportunity, True, user)
+            set_microplanning(pm_opportunity, True, user)
+            set_microplanning(pm_opportunity, False, user)
+        assert [r.getMessage().split(" for ")[0] for r in caplog.records] == [
+            "microplanning set on",
+            "microplanning set on",
+            "microplanning set off",
+        ]

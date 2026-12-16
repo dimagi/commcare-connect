@@ -3,6 +3,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter, SimpleRouter
 
 from commcare_connect.form_receiver.views import FormReceiver
+from commcare_connect.microplanning.api.views import MicroplanningEnablementView
 from commcare_connect.opportunity.api.views.automation import (
     InviteUsersView,
     OpportunityActivateView,
@@ -48,7 +49,7 @@ urlpatterns = [
     path("opportunity/<slug:pk>/delivery_progress", DeliveryProgressView.as_view(), name="deliver_progress"),
     path("payment/<slug:pk>/confirm", ConfirmPaymentView.as_view(), name="confirm_payment"),
     path("payment/confirm", ConfirmPaymentsView.as_view(), name="confirm_payments"),
-    # Automation API (programs, program opportunities, payment units, user invites)
+    # Automation API (programs, program opportunities, payment units, user invites, microplanning)
     path("programs/", ProgramCreateView.as_view(), name="program_create"),
     path(
         "programs/<uuid:program_id>/applications/",
@@ -94,5 +95,10 @@ urlpatterns = [
         "opportunities/<uuid:opportunity_id>/workers/message/",
         WorkerMessageView.as_view(),
         name="workers_message",
+    ),
+    path(
+        "opportunities/<uuid:opportunity_id>/microplanning/",
+        MicroplanningEnablementView.as_view(),
+        name="microplanning_enablement",
     ),
 ]
