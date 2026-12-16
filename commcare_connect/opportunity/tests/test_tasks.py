@@ -71,6 +71,7 @@ from commcare_connect.opportunity.tests.factories import (
     TaskTypeFactory,
     UserVisitFactory,
 )
+from commcare_connect.opportunity.utils.invoice import invoice_review_url
 from commcare_connect.opportunity.visit_import import bulk_update_visit_status
 from commcare_connect.users.models import User
 from commcare_connect.users.tests.factories import MembershipFactory, ProgramManagerOrgWithUsersFactory
@@ -915,11 +916,7 @@ class TestSendInvoiceSubmittedMail:
         assert "INV-123" in mail.subject
         assert pm_opportunity.name in mail.subject
         assert f"{pm_opportunity.currency_code} 250" in mail.body
-        review_path = (
-            f"/a/{program_manager_org.slug}/opportunity/{pm_opportunity.opportunity_id}"
-            f"/invoice/{invoice.payment_invoice_id}/review/"
-        )
-        assert review_path in mail.body
+        assert invoice_review_url(program_manager_org.slug, invoice) in mail.body
 
     def test_skips_when_program_managers_have_no_email(self, mailoutbox, pm_opportunity, program_manager_org):
         program_manager_org.memberships.all().delete()

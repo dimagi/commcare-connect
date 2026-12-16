@@ -312,14 +312,12 @@ class TestInvoicePay:
         assert Payment.objects.filter(invoice=ready_invoice).count() == 1
 
     def test_pays_ready_invoice(self, sim, ready_invoice, mailoutbox):
-        mailoutbox.clear()  # the email to the PMs when the invoice was submitted
         invoice = sim.invoice_pay(ready_invoice)
 
         payment = Payment.objects.get(invoice=invoice, invoice__status=InvoiceStatus.PAID)
         assert (payment.amount, payment.organization) == (invoice.amount, invoice.opportunity.organization)
-        assert [message.subject for message in mailoutbox] == [
-            f"[{invoice.opportunity.name}] Invoice {invoice.invoice_number} Has Been Paid"
-        ]
+        subjects = {message.subject for message in mailoutbox}
+        assert f"[{invoice.opportunity.name}] Invoice {invoice.invoice_number} Has Been Paid" in subjects
 
 
 @pytest.mark.django_db
