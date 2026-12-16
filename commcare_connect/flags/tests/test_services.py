@@ -53,18 +53,18 @@ class TestFlagEnabled:
         FlagFactory(name=MICROPLANNING).opportunities.add(pm_opportunity)
         assert flag_enabled(MICROPLANNING, pm_opportunity)
 
+    @pytest.mark.usefixtures("opp_orgs")
     @pytest.mark.parametrize(
-        "relation, target",
+        "set_flag",
         [
-            ("programs", lambda opp: opp.program),
-            ("organizations", lambda opp: opp.organization),
-            ("organizations", lambda opp: opp.supervising_organization),
+            lambda flag, opp: flag.programs.add(opp.program),
+            lambda flag, opp: flag.organizations.add(opp.organization),
+            lambda flag, opp: flag.organizations.add(opp.supervising_organization),
         ],
         ids=["program", "organization", "supervising_organization"],
     )
-    def test_on_through_program_or_organization(self, opp_orgs, pm_opportunity, user, relation, target):
-        flag = FlagFactory(name=MICROPLANNING)
-        getattr(flag, relation).add(target(pm_opportunity))
+    def test_on_through_program_or_organization(self, pm_opportunity, user, set_flag):
+        set_flag(FlagFactory(name=MICROPLANNING), pm_opportunity)
         assert flag_enabled(MICROPLANNING, pm_opportunity)
         # Disabling only clears the opportunity's own setting.
         disable_flag(MICROPLANNING, pm_opportunity, user)
