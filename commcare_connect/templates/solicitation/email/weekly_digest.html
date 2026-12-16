@@ -10,7 +10,7 @@
       {{ summary.solicitation.get_status_display }}, deadline {{ summary.solicitation.application_deadline|date:"j M Y" }}
     </p>
     <ul>
-      <li>{{ summary.awaiting_review_count }} application{{ summary.awaiting_review_count|pluralize }} awaiting review</li>
+      <li>{{ summary.pending_review_count }} application{{ summary.pending_review_count|pluralize }} awaiting review</li>
       {% if summary.draft_count %}
         <li>{{ summary.draft_count }} draft application{{ summary.draft_count|pluralize }} not yet submitted</li>
       {% endif %}

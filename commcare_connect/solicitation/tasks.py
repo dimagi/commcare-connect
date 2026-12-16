@@ -150,7 +150,7 @@ class SolicitationSummary:
     """One solicitation's section of an organization's weekly digest email."""
 
     solicitation: Solicitation
-    awaiting_review_count: int
+    pending_review_count: int
     draft_count: int
     # Highest average score first.
     scored_applications: list[SolicitationApplication]
@@ -184,7 +184,7 @@ def build_solicitation_summaries(
     summaries = defaultdict(list)
     for solicitation in solicitations:
         summary = _summarise_solicitation(solicitation, solicitation.listed_applications)
-        if summary.awaiting_review_count or summary.draft_count or summary.scored_applications:
+        if summary.pending_review_count or summary.draft_count or summary.scored_applications:
             summaries[solicitation.organization].append(summary)
     return dict(summaries)
 
@@ -195,7 +195,7 @@ def _summarise_solicitation(
     return SolicitationSummary(
         solicitation=solicitation,
         # Undecided and not scored yet, or scored by only some of the solicitation's reviewers.
-        awaiting_review_count=sum(
+        pending_review_count=sum(
             application.status in SolicitationApplication.UNDECIDED_STATUSES
             and (application.average_score is None or application.reviewed_count < application.reviewer_count)
             for application in applications

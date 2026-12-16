@@ -48,7 +48,7 @@ def test_summary_counts_applications_and_lists_scores(solicitation):
     [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
 
     assert summary.solicitation == solicitation
-    assert summary.awaiting_review_count == 3
+    assert summary.pending_review_count == 3
     assert summary.draft_count == 1
     assert [(application, application.average_score) for application in summary.scored_applications] == [
         (high, Decimal("85")),
@@ -57,7 +57,7 @@ def test_summary_counts_applications_and_lists_scores(solicitation):
     ]
 
 
-def test_partly_reviewed_application_is_awaiting_review_and_scored(solicitation):
+def test_partly_reviewed_application_is_pending_review_and_scored(solicitation):
     reviewer, _other_reviewer = SolicitationReviewerFactory.create_batch(2, solicitation=solicitation)
     application = _application(solicitation)
     SolicitationApplicationReviewFactory(
@@ -66,7 +66,7 @@ def test_partly_reviewed_application_is_awaiting_review_and_scored(solicitation)
 
     [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
 
-    assert summary.awaiting_review_count == 1
+    assert summary.pending_review_count == 1
     assert summary.scored_applications == [application]
 
 
@@ -77,7 +77,7 @@ def test_closed_solicitation_leaves_out_drafts(program_manager_org):
 
     [summary] = build_solicitation_summaries([program_manager_org])[program_manager_org]
 
-    assert (summary.awaiting_review_count, summary.draft_count) == (1, 0)
+    assert (summary.pending_review_count, summary.draft_count) == (1, 0)
 
 
 @pytest.mark.parametrize(
