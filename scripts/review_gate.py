@@ -105,7 +105,7 @@ def parse_args(argv):
     parser.add_argument("--post", action="store_true", help="post the verdict on the PR and to the log issue")
     parser.add_argument("--skip-django", action="store_true", help="leave out checks that run manage.py")
     args = parser.parse_args(argv)
-    if args.post and not (args.repo and args.pr):
+    if args.post and None in (args.repo, args.pr):
         parser.error("--post needs --repo and --pr")
     return args
 
@@ -188,11 +188,8 @@ def model_ast_diff(diff):
     for path in diff.changed_python_files("commcare_connect/**/*.py"):
         if is_test_or_migration(path) or diff.is_persistence_path(path):
             continue
-        base_models = model_classes(diff.base_source(path))
-        head_models = model_classes(diff.head_source(path))
-        for name in sorted(base_models.keys() | head_models.keys()):
-            if base_models.get(name) != head_models.get(name):
-                details.append(f"model `{name}` in `{path}` changed")
+        changed = changed_keys(model_classes(diff.base_source(path)), model_classes(diff.head_source(path)))
+        details += [f"model `{name}` in `{path}` changed" for name in changed]
     return details
 
 
