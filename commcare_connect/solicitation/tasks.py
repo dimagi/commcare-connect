@@ -1,11 +1,19 @@
 import logging
+from collections import defaultdict
+from dataclasses import dataclass
 
 from allauth.utils import build_absolute_uri
 from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Prefetch, Q
 from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
+from waffle import switch_is_active
 
+from commcare_connect.flags.flag_names import SOLICITATION_WEEKLY_DIGEST
+from commcare_connect.flags.models import Flag
+from commcare_connect.flags.switch_names import SOLICITATIONS
+from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.solicitation.models import (
     Solicitation,
     SolicitationApplication,
@@ -119,3 +127,104 @@ def _take_scheduled_solicitations_live():
     if live_ids:
         logger.info("Took %s scheduled solicitation(s) live", len(live_ids))
     send_solicitation_invite_emails(held_invitation_ids)
+
+
+@celery_app.task()
+def send_weekly_application_digests():
+    """Runs weekly to email the admins of each organization on the SOLICITATION_WEEKLY_DIGEST flag a summary of the
+    applications to its solicitations."""
+    if not switch_is_active(SOLICITATIONS):
+        logger.info("The solicitations switch is off; no weekly digests to send.")
+        return
+    try:
+        flag = Flag.objects.get(name=SOLICITATION_WEEKLY_DIGEST)
+    except Flag.DoesNotExist:
+        logger.info("SOLICITATION_WEEKLY_DIGEST flag is not configured; nothing to do.")
+        return
+
+    # The digest links to pages only program manager organizations can open.
+    organizations = flag.organizations.filter(program_manager=True)
+    for organization, digests in build_weekly_digests(organizations).items():
+        try:
+            _send_weekly_digest_email(organization, digests)
+        except Exception:
+            logger.exception("Failed to send the weekly solicitation digest for organization %s", organization.pk)
+
+
+@dataclass
+class SolicitationDigest:
+    solicitation: Solicitation
+    awaiting_review_count: int
+    draft_count: int
+    # Highest average score first.
+    scored_applications: list[SolicitationApplication]
+    applications_url: str
+
+
+def build_weekly_digests(organizations):
+    """Returns each organization's digests, one per solicitation that still has applications to review or that is
+    open and has applications. Organizations with nothing to report are left out."""
+    undecided = SolicitationApplication.objects.filter(
+        solicitation=OuterRef("pk"), status__in=SolicitationApplication.UNDECIDED_STATUSES
+    )
+    applications = (
+        SolicitationApplication.objects.exclude(status=SolicitationApplication.Status.WITHDRAWN)
+        .with_review_summary()
+        .select_related("organization")
+        .order_by(F("average_score").desc(nulls_last=True), "pk")
+    )
+    solicitations = (
+        Solicitation.objects.filter(organization__in=organizations)
+        .filter(Q(status=Solicitation.Status.ACTIVE) | Q(Exists(undecided), status=Solicitation.Status.CLOSED))
+        .select_related("organization")
+        .prefetch_related(Prefetch("applications", queryset=applications, to_attr="digest_applications"))
+        .order_by("application_deadline", "pk")
+    )
+
+    digests = defaultdict(list)
+    for solicitation in solicitations:
+        digest = _solicitation_digest(solicitation, solicitation.digest_applications)
+        if digest.awaiting_review_count or digest.draft_count or digest.scored_applications:
+            digests[solicitation.organization].append(digest)
+    return dict(digests)
+
+
+def _solicitation_digest(solicitation, applications):
+    return SolicitationDigest(
+        solicitation=solicitation,
+        # Undecided and not scored yet, or scored by only some of the solicitation's reviewers.
+        awaiting_review_count=sum(
+            application.status in SolicitationApplication.UNDECIDED_STATUSES
+            and (application.average_score is None or application.reviewed_count < application.reviewer_count)
+            for application in applications
+        ),
+        # Drafts on a closed solicitation can no longer be submitted.
+        draft_count=sum(application.status == SolicitationApplication.Status.DRAFT for application in applications)
+        if solicitation.is_open
+        else 0,
+        # TODO: leave scores out for reviewers who haven't submitted yet once hide_scores_until_submit is enforced;
+        # the received applications page doesn't enforce it either.
+        scored_applications=[application for application in applications if application.average_score is not None],
+        applications_url=build_absolute_uri(
+            None,
+            reverse(
+                "received_applications:list",
+                args=[solicitation.organization.slug],
+                query={"solicitation": solicitation.solicitation_id},
+            ),
+        ),
+    )
+
+
+def _send_weekly_digest_email(organization, digests):
+    recipient_emails = organization.get_member_emails(role=UserOrganizationMembership.Role.ADMIN)
+    if not recipient_emails:
+        return
+
+    context = {"organization": organization, "digests": digests}
+    send_mail_async.delay(
+        subject=f"Weekly summary of applications to {organization.name}'s solicitations",
+        message=render_to_string("solicitation/email/weekly_digest.txt", context),
+        recipient_list=recipient_emails,
+        html_message=render_to_string("solicitation/email/weekly_digest.html", context),
+    )

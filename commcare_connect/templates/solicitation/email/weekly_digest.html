@@ -1,0 +1,54 @@
+{% extends "email/base.html" %}
+{% block content %}
+  <p>Hi,</p>
+  <p>Here is this week's summary of the applications to {{ organization.name }}'s solicitations.</p>
+  {% for digest in digests %}
+    <h3 style="margin: 24px 0 4px 0; font-size: 16px;">
+      <a href="{{ digest.applications_url }}">{{ digest.solicitation.title }}</a>
+    </h3>
+    <p style="margin: 0 0 8px 0; color: #666666;">
+      {{ digest.solicitation.get_status_display }}, deadline {{ digest.solicitation.application_deadline|date:"j M Y" }}
+    </p>
+    <ul>
+      <li>{{ digest.awaiting_review_count }} application{{ digest.awaiting_review_count|pluralize }} awaiting review</li>
+      {% if digest.draft_count %}
+        <li>{{ digest.draft_count }} draft application{{ digest.draft_count|pluralize }} not yet submitted</li>
+      {% endif %}
+    </ul>
+    {% if digest.scored_applications %}
+      <table style="width: 100%; border-collapse: collapse;">
+        <tr>
+          <th style="text-align: left;
+                     padding: 4px;
+                     border-bottom: 1px solid #dddddd">Applicant</th>
+          <th style="text-align: left;
+                     padding: 4px;
+                     border-bottom: 1px solid #dddddd">Status</th>
+          <th style="text-align: right;
+                     padding: 4px;
+                     border-bottom: 1px solid #dddddd">Average score</th>
+          <th style="text-align: right;
+                     padding: 4px;
+                     border-bottom: 1px solid #dddddd">Reviews</th>
+        </tr>
+        {% for application in digest.scored_applications %}
+          <tr>
+            <td style="padding: 4px;">
+              {{ application.organization.name }}
+              {% if application.shortlisted %}(shortlisted){% endif %}
+            </td>
+            <td style="padding: 4px;">{{ application.get_status_display }}</td>
+            <td style="text-align: right; padding: 4px;">{{ application.average_score|floatformat:0 }}/100</td>
+            <td style="text-align: right; padding: 4px;">
+              {% if application.reviewer_count %}
+                {{ application.reviewed_count }}/{{ application.reviewer_count }}
+              {% else %}
+                No reviewers
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% endif %}
+  {% endfor %}
+{% endblock %}
