@@ -172,7 +172,7 @@ from commcare_connect.utils.commcarehq_api import CommCareHQAPIException
 from commcare_connect.utils.datetime import get_start_end_date_range_with_time
 from commcare_connect.utils.db import get_object_by_uuid_or_int
 from commcare_connect.utils.file import get_file_extension
-from commcare_connect.utils.flags import FlagLabels, Flags
+from commcare_connect.utils.flags import Flags
 from commcare_connect.utils.security_log import log_denied_as_not_found
 from commcare_connect.utils.tables import (
     DATE_TIME_FORMAT,
@@ -1729,10 +1729,10 @@ def user_visit_details(request, org_slug, opp_id, pk):
     attachment_flagged = False
     if user_visit.flagged and user_visit.flag_reason:
         for flag, description in user_visit.flag_reason.get("flags", []):
-            if flag == Flags.ATTACHMENT_MISSING.value:
+            if flag == Flags.ATTACHMENT_MISSING:
                 attachment_flagged = True
                 continue
-            flags.append((FlagLabels.get_label(flag), description))
+            flags.append((Flags(flag).label, description))
     flag_count = len(flags) + attachment_flagged
 
     return render(

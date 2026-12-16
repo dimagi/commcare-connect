@@ -91,7 +91,7 @@ from commcare_connect.utils.celery import (
     CELERY_TASK_SUCCESS,
     get_task_progress_message,
 )
-from commcare_connect.utils.flags import FlagLabels
+from commcare_connect.utils.flags import Flags
 from commcare_connect.utils.tables import (
     get_duration_min,
     get_validated_page_size,
@@ -133,7 +133,7 @@ class WorkerPageView(OpportunityObjectMixin, TemplateView):
         flagged_info = defaultdict(lambda: {"name": "", "approved": 0, "pending": 0, "rejected": 0})
         for visit in visits_queryset.filter(flagged=True, flag_reason__isnull=False):
             for flag, _description in visit.flag_reason.get("flags", []):
-                flag_label = FlagLabels.get_label(flag)
+                flag_label = Flags(flag).label
                 if visit.status == VisitValidationStatus.approved:
                     if visit.review_created_on is not None:
                         if visit.review_status == VisitReviewStatus.agree:
