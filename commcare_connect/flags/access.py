@@ -14,6 +14,7 @@ from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.flags.models import Flag
 from commcare_connect.opportunity.models import Opportunity
 from commcare_connect.program.utils import opportunities_user_is_pm_of, user_is_opportunity_pm
+from commcare_connect.users.models import User
 from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, PRODUCT_FEATURES_ACCESS
 
 
@@ -55,7 +56,7 @@ def _flag_set_on(flag_name: str) -> Exists:
     return Exists(through.filter(flag__name=flag_name, opportunity_id=OuterRef("pk")))
 
 
-def _opportunities_managed_by(user) -> QuerySet[Opportunity] | None:
+def _opportunities_managed_by(user: User) -> QuerySet[Opportunity] | None:
     # ALL_ORG_ACCESS users pass `user_is_opportunity_pm` everywhere; listing every opportunity would be useless.
     if user.has_perm(ALL_ORG_ACCESS):
         return None
