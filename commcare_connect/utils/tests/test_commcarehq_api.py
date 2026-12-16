@@ -84,11 +84,15 @@ class TestAppAccessErrors:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("url", ["http://[::1", "http://example.com:99999"])
-def test_app_structure_fetch_with_a_malformed_server_url_raises_hq_exception(url):
-    """httpx raises these outside RequestError, so the fetch must turn them into an HQ error, not a 500."""
+@pytest.mark.usefixtures("httpx_mock")
+def test_app_structure_fetch_with_a_malformed_server_url_raises_hq_exception():
+    """httpx raises InvalidURL outside RequestError, so the fetch must turn it into an HQ error, not a 500.
+
+    Unlike the async access check, the sync fetch doesn't reject an out-of-range port: getaddrinfo wraps it
+    (99999 becomes 34463) and httpx really connects, so that case isn't tested here. `httpx_mock` keeps any
+    request from reaching the network."""
     key = HQApiKeyFactory()
-    key.hq_server.url = url
+    key.hq_server.url = "http://[::1"
     with pytest.raises(CommCareHQAPIException):
         get_app_structure(key, SimpleNamespace(cc_domain="dom", cc_app_id="app1"))
 
