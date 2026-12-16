@@ -13,7 +13,7 @@ from commcare_connect.data_export.pagination import IdKeysetPagination
 from commcare_connect.opportunity.models import (
     Opportunity,
 )
-from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
+from commcare_connect.program.utils import user_is_managing_org_admin, user_is_opportunity_admin
 from commcare_connect.utils.file import EchoWriter
 from commcare_connect.utils.security_log import log_data_export, log_denied_as_not_found
 
@@ -65,7 +65,7 @@ class OpportunityAdminView(OpportunityPermissionMixin, BaseDataWriteView):
 class OpportunityPMView(OpportunityPermissionMixin, BaseDataWriteView):
     def check_opportunity_permission(self, user):
         super().check_opportunity_permission(user)
-        if not user_is_opportunity_pm(user, self.opportunity):
+        if not user_is_managing_org_admin(user, self.opportunity):
             log_denied_as_not_found()
             raise NotFound()
 

@@ -28,7 +28,7 @@ from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.models import ImplementationArea, WorkArea, WorkAreaGroup
 from commcare_connect.microplanning.tasks import ImplementationAreaCSVImporter, WorkAreaCSVImporter
-from commcare_connect.program.utils import user_is_opportunity_pm
+from commcare_connect.program.utils import user_is_managing_org_admin
 from commcare_connect.utils.commcarehq_api import CommCareHQAPIException
 
 BULK_MAX_ITEMS = 100  # JSON bulk-update: per-item FK validation + possible HQ sync/notification
@@ -113,7 +113,7 @@ class WorkAreaBulkUpdateView(MicroplanningFlagRequiredMixin, OpportunityAdminVie
         serializer.is_valid(raise_exception=True)
 
         assigning_access = any("opportunity_access" in item for item in serializer.validated_data)
-        if assigning_access and not user_is_opportunity_pm(request.user, self.opportunity):
+        if assigning_access and not user_is_managing_org_admin(request.user, self.opportunity):
             raise NotFound()
 
         try:

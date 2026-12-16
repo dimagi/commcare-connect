@@ -13,7 +13,7 @@ from django.db.models import BooleanField, ExpressionWrapper, QuerySet
 from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.flags.models import Flag, flag_on_for_opportunity
 from commcare_connect.opportunity.models import Opportunity
-from commcare_connect.program.utils import opportunities_user_is_pm_of, user_is_opportunity_pm
+from commcare_connect.program.utils import opportunities_where_user_is_managing_org_admin, user_is_managing_org_admin
 from commcare_connect.users.models import User
 from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, PRODUCT_FEATURES_ACCESS
 
@@ -53,10 +53,10 @@ def toggleable_flags(user) -> list[ToggleableFlag]:
 
 
 def _opportunities_managed_by(user: User) -> QuerySet[Opportunity] | None:
-    # ALL_ORG_ACCESS users pass `user_is_opportunity_pm` everywhere; listing every opportunity would be useless.
+    # ALL_ORG_ACCESS users pass `user_is_managing_org_admin` everywhere; listing every opportunity would be useless.
     if user.has_perm(ALL_ORG_ACCESS):
         return None
-    return opportunities_user_is_pm_of(user)
+    return opportunities_where_user_is_managing_org_admin(user)
 
 
 @dataclass(frozen=True)
@@ -67,5 +67,5 @@ class CustomerRule:
 
 
 CUSTOMER_RULES: dict[str, CustomerRule] = {
-    MICROPLANNING: CustomerRule(user_is_opportunity_pm, _opportunities_managed_by),
+    MICROPLANNING: CustomerRule(user_is_managing_org_admin, _opportunities_managed_by),
 }

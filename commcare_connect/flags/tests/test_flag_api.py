@@ -19,7 +19,7 @@ def _put(api_client, url, enabled=True):
 
 
 class TestToggle:
-    def test_pm_enables_and_disables(self, api_client, program_manager_org_user_admin, pm_opportunity):
+    def test_managing_org_admin_enables_and_disables(self, api_client, program_manager_org_user_admin, pm_opportunity):
         api_client.force_authenticate(program_manager_org_user_admin)
         url = _url(pm_opportunity)
         assert _put(api_client, url).data == {"enabled": True}
@@ -40,14 +40,16 @@ class TestToggle:
         assert api_client.get(url).data == {"enabled": True}
         assert _put(api_client, url, enabled=False).data == {"enabled": True}
 
-    def test_pm_cannot_toggle_other_flags(self, api_client, program_manager_org_user_admin, pm_opportunity):
+    def test_managing_org_admin_cannot_toggle_other_flags(
+        self, api_client, program_manager_org_user_admin, pm_opportunity
+    ):
         flag = FlagFactory(name="session_tracking")
         api_client.force_authenticate(program_manager_org_user_admin)
         assert _put(api_client, _url(pm_opportunity, "session_tracking")).status_code == 404
         assert not flag.opportunities.exists()
 
     @pytest.mark.parametrize("who", ["org_user_admin", "program_manager_org_user_member", "user"])
-    def test_non_pm_gets_404(self, request, api_client, pm_opportunity, who):
+    def test_others_get_404(self, request, api_client, pm_opportunity, who):
         api_client.force_authenticate(request.getfixturevalue(who))
         assert _put(api_client, _url(pm_opportunity)).status_code == 404
         assert not Flag.objects.filter(name=MICROPLANNING).exists()
@@ -128,7 +130,7 @@ class TestToggle:
 
 
 class TestList:
-    def test_list_for_pm(self, api_client, program_manager_org_user_admin, pm_opportunity):
+    def test_list_for_managing_org_admin(self, api_client, program_manager_org_user_admin, pm_opportunity):
         FlagFactory(name=MICROPLANNING).opportunities.add(pm_opportunity)
         api_client.force_authenticate(program_manager_org_user_admin)
         response = api_client.get("/api/flags/")
@@ -148,7 +150,9 @@ class TestList:
         [flag] = api_client.get("/api/flags/").json()
         assert flag["opportunities"][0]["enabled"] is True
 
-    def test_list_for_pm_before_flag_exists(self, api_client, program_manager_org_user_admin, pm_opportunity):
+    def test_list_for_managing_org_admin_before_flag_exists(
+        self, api_client, program_manager_org_user_admin, pm_opportunity
+    ):
         api_client.force_authenticate(program_manager_org_user_admin)
         [flag] = api_client.get("/api/flags/").json()
         assert flag["opportunities"][0]["enabled"] is False

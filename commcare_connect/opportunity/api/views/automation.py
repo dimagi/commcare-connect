@@ -26,7 +26,7 @@ from commcare_connect.opportunity.services import (
 )
 from commcare_connect.opportunity.tasks import add_connect_users
 from commcare_connect.organization.decorators import user_is_org_admin
-from commcare_connect.program.utils import user_is_opportunity_admin, user_is_opportunity_pm
+from commcare_connect.program.utils import user_is_managing_org_admin, user_is_opportunity_admin
 from commcare_connect.utils.security_log import log_denied_as_not_found
 
 
@@ -85,7 +85,7 @@ class OpportunityAdminAPIView(RestrictedOpportunityAPIView):
 class OpportunityPMAPIView(RestrictedOpportunityAPIView):
     """Only for program manager admins (and ALL_ORG_ACCESS users)."""
 
-    has_access = staticmethod(user_is_opportunity_pm)
+    has_access = staticmethod(user_is_managing_org_admin)
 
 
 class PaymentUnitCreateView(OpportunityAPIView):

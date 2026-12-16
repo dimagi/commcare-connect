@@ -157,8 +157,9 @@ def user_is_opportunity_admin(user, opportunity):
     ).exists()
 
 
-def user_is_opportunity_pm(user, opportunity):
-    """Admin of an org that manages this opportunity."""
+def user_is_managing_org_admin(user, opportunity):
+    """Admin of an org that manages this opportunity: its supervising org, its program's org or its funder, but
+    never the org running it, even when that org also holds one of those roles. ALL_ORG_ACCESS users always pass."""
     if user.has_perm(ALL_ORG_ACCESS):
         return True
     return UserOrganizationMembership.objects.filter(
@@ -168,8 +169,8 @@ def user_is_opportunity_pm(user, opportunity):
     ).exists()
 
 
-def opportunities_user_is_pm_of(user) -> QuerySet[Opportunity]:
-    """The opportunities `user_is_opportunity_pm` is true for, without its ALL_ORG_ACCESS shortcut. Keep the two
+def opportunities_where_user_is_managing_org_admin(user) -> QuerySet[Opportunity]:
+    """The opportunities `user_is_managing_org_admin` is true for, without its ALL_ORG_ACCESS shortcut. Keep the two
     in step: the user is an admin of an org with admin access to the opportunity, other than the org running it."""
     admin_orgs = UserOrganizationMembership.objects.filter(
         user=user, role=UserOrganizationMembership.Role.ADMIN
