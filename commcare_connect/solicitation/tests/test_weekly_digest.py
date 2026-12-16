@@ -126,6 +126,21 @@ def test_sends_digest_to_organization_admins(solicitation, mock_send_mail, solic
         assert "No reviewers" in body
 
 
+def test_sends_one_digest_per_organization_listing_each_solicitation(
+    solicitation, program_manager_org, mock_send_mail, solicitations_on
+):
+    other = SolicitationFactory(organization=program_manager_org, status=Status.ACTIVE)
+    _application(solicitation)
+    _application(other)
+
+    send_weekly_application_digests()
+
+    [call] = mock_send_mail.delay.call_args_list
+    for body in (call.kwargs["message"], call.kwargs["html_message"]):
+        assert solicitation.title in body
+        assert other.title in body
+
+
 def test_one_failed_digest_does_not_stop_the_others(solicitation, mock_send_mail, solicitations_on):
     other = SolicitationFactory(organization=ProgramManagerOrgWithUsersFactory(), status=Status.ACTIVE)
     _application(solicitation)
