@@ -133,6 +133,22 @@ class Flag(AbstractUserFlag):
         return False
 
 
+def flag_on_for_opportunity(flag_name: str) -> models.Q:
+    """For an Opportunity queryset: whether the flag is on for each opportunity, because it is set on the
+    opportunity, its program, its organization or its supervising organization. Reads the database, not waffle's
+    cache. Waffle checks the organization in the page's URL, which may be either of those two organizations."""
+    return (
+        Exists(Flag.opportunities.through.objects.filter(flag__name=flag_name, opportunity_id=OuterRef("pk")))
+        | Exists(Flag.programs.through.objects.filter(flag__name=flag_name, program_id=OuterRef("program_id")))
+        | Exists(
+            Flag.organizations.through.objects.filter(flag__name=flag_name).filter(
+                models.Q(organization_id=OuterRef("organization_id"))
+                | models.Q(organization_id=OuterRef("supervising_organization_id"))
+            )
+        )
+    )
+
+
 def _flush_flag_relation_cache(sender, instance, action, **kwargs):
     from waffle.signals import flag_membership_changed
 

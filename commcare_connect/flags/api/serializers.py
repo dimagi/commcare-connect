@@ -1,15 +1,20 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+ENABLED_HELP = (
+    "Whether the flag is on for this opportunity: set on it, its program, its organization or its supervising "
+    "organization. A PUT sets it on the opportunity itself."
+)
+
 
 class FlagStateSerializer(serializers.Serializer):
-    enabled = serializers.BooleanField(help_text="Whether the flag is set on this opportunity.")
+    enabled = serializers.BooleanField(help_text=ENABLED_HELP)
 
 
 class ToggleableOpportunitySerializer(serializers.Serializer):
     id = serializers.UUIDField(source="opportunity_id")
     name = serializers.CharField()
-    enabled = serializers.BooleanField(help_text="Whether the flag is set on this opportunity.")
+    enabled = serializers.BooleanField(help_text=ENABLED_HELP)
 
 
 # The field is either the string "any" or a list, which drf-spectacular can't infer from a method field.

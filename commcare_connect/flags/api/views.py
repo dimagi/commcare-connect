@@ -27,8 +27,9 @@ class FlagListView(APIView):
 
 
 class FlagToggleView(APIView):
-    """GET shows whether the flag is set on the opportunity, PUT {"enabled": true|false} sets it. PUT can be
-    repeated safely. An opportunity or flag the caller may not toggle, or a flag that doesn't exist, is a 404."""
+    """GET shows whether the flag is on for the opportunity, PUT {"enabled": true|false} sets it on the opportunity
+    itself and answers whether it is now on. PUT can be repeated safely. An opportunity or flag the caller may not
+    toggle, or a flag that doesn't exist, is a 404."""
 
     permission_classes = [IsAuthenticatedOrTokenHasScope]
     # JSON only: in a form-encoded body DRF reads a missing boolean as false, which would turn the flag off.
@@ -48,12 +49,12 @@ class FlagToggleView(APIView):
         opportunity = self.opportunity
         serializer = FlagStateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        enabled = serializer.validated_data["enabled"]
-        if enabled:
+        if serializer.validated_data["enabled"]:
             enable_flag(flag_name, opportunity, request.user)
         else:
             disable_flag(flag_name, opportunity, request.user)
-        return self._respond(enabled)
+        # Not the requested value: a disable leaves the flag on when its program or an organization has it.
+        return self._respond(flag_enabled(flag_name, opportunity))
 
     def handle_exception(self, exc):
         # The caller may toggle this flag, so a missing flag is a plain 404, not a refusal.

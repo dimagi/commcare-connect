@@ -6,6 +6,7 @@ from commcare_connect.flags.flag_names import MICROPLANNING
 from commcare_connect.flags.models import Flag
 from commcare_connect.flags.services import FlagNotFound, disable_flag, enable_flag, flag_enabled
 from commcare_connect.flags.tests.factories import FlagFactory
+from commcare_connect.opportunity.tests.factories import OpportunityFactory
 
 
 @pytest.mark.django_db
@@ -52,10 +53,30 @@ class TestFlagEnabled:
         FlagFactory(name=MICROPLANNING).opportunities.add(pm_opportunity)
         assert flag_enabled(MICROPLANNING, pm_opportunity)
 
-    def test_set_only_on_program_or_organization(self, pm_opportunity):
+    @pytest.mark.parametrize(
+        "relation, target",
+        [
+            ("programs", lambda opp: opp.program),
+            ("organizations", lambda opp: opp.organization),
+            ("organizations", lambda opp: opp.supervising_organization),
+        ],
+        ids=["program", "organization", "supervising_organization"],
+    )
+    def test_on_through_program_or_organization(self, opp_orgs, pm_opportunity, user, relation, target):
         flag = FlagFactory(name=MICROPLANNING)
-        flag.programs.add(pm_opportunity.program)
-        flag.organizations.add(pm_opportunity.organization)
+        getattr(flag, relation).add(target(pm_opportunity))
+        assert flag_enabled(MICROPLANNING, pm_opportunity)
+        # Disabling only clears the opportunity's own setting.
+        disable_flag(MICROPLANNING, pm_opportunity, user)
+        assert flag_enabled(MICROPLANNING, pm_opportunity)
+
+    @pytest.mark.parametrize("org", ["program_manager_org", "funder_org", "watcher_org"])
+    def test_off_for_other_related_orgs(self, request, opp_orgs, pm_opportunity, org):
+        FlagFactory(name=MICROPLANNING).organizations.add(request.getfixturevalue(org))
+        assert not flag_enabled(MICROPLANNING, pm_opportunity)
+
+    def test_off_when_set_on_another_opportunity(self, pm_opportunity):
+        FlagFactory(name=MICROPLANNING).opportunities.add(OpportunityFactory())
         assert not flag_enabled(MICROPLANNING, pm_opportunity)
 
     def test_customer_flag_without_row(self, pm_opportunity):

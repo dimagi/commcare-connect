@@ -81,7 +81,7 @@ The Toggles page saves a flag's whole opportunity list, so it refuses to save if
 { "enabled": true }
 ```
 
-- `enabled` says whether the flag is set on the opportunity itself. It doesn't look at the flag's program, organization, user or everyone settings, so the feature can still be on after `{"enabled": false}`.
+- `enabled` says whether the flag is on for the opportunity: set on the opportunity itself, its program, its organization or its supervising organization (`flag_on_for_opportunity` in `flags/models.py`; the list endpoint uses it too). A `PUT` changes only the opportunity's own setting and answers the state after the change, so `{"enabled": false}` can answer `{"enabled": true}` when the flag comes from the program or an organization. Turn it off there on the Toggles page or in Admin. The flag's user and everyone settings depend on who is signed in, so `enabled` ignores them.
 - `PUT` can be repeated safely; it answers 200 whether or not anything changed.
 - A flag or opportunity the caller may not toggle, or that doesn't exist, answers 404. A customer-toggleable flag whose row doesn't exist yet counts as off, not missing.
 - A body without a boolean `enabled` answers 400. The body must be JSON: other content types answer 415, because DRF reads a missing boolean in a form as false.

@@ -8,10 +8,10 @@ module, so they always agree.
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import BooleanField, ExpressionWrapper, QuerySet
 
 from commcare_connect.flags.flag_names import MICROPLANNING
-from commcare_connect.flags.models import Flag
+from commcare_connect.flags.models import Flag, flag_on_for_opportunity
 from commcare_connect.opportunity.models import Opportunity
 from commcare_connect.program.utils import opportunities_user_is_pm_of, user_is_opportunity_pm
 from commcare_connect.users.models import User
@@ -21,7 +21,8 @@ from commcare_connect.utils.permission_const import ALL_ORG_ACCESS, PRODUCT_FEAT
 @dataclass(frozen=True)
 class ToggleableFlag:
     name: str
-    # The opportunities the user may toggle it on, each annotated with `enabled`; None means any opportunity.
+    # The opportunities the user may toggle it on, each annotated with `enabled` (see `flag_on_for_opportunity`);
+    # None means any opportunity.
     opportunities: list[Opportunity] | None = None
 
 
@@ -44,16 +45,11 @@ def toggleable_flags(user) -> list[ToggleableFlag]:
         if opportunities is None:
             flags.append(ToggleableFlag(name))
             continue
-        opportunities = list(opportunities.annotate(enabled=_flag_set_on(name)).order_by("name"))
+        enabled = ExpressionWrapper(flag_on_for_opportunity(name), output_field=BooleanField())
+        opportunities = list(opportunities.annotate(enabled=enabled).order_by("name"))
         if opportunities:
             flags.append(ToggleableFlag(name, opportunities))
     return flags
-
-
-def _flag_set_on(flag_name: str) -> Exists:
-    """Annotation: whether the flag is set on each opportunity of a queryset."""
-    through = Flag.opportunities.through.objects
-    return Exists(through.filter(flag__name=flag_name, opportunity_id=OuterRef("pk")))
 
 
 def _opportunities_managed_by(user: User) -> QuerySet[Opportunity] | None:

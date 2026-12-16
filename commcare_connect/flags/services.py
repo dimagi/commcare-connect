@@ -6,7 +6,7 @@ These don't check who is asking: callers check `flags.access.can_toggle` first.
 import logging
 
 from commcare_connect.flags.access import CUSTOMER_RULES
-from commcare_connect.flags.models import Flag
+from commcare_connect.flags.models import Flag, flag_on_for_opportunity
 from commcare_connect.opportunity.models import Opportunity
 
 logger = logging.getLogger(__name__)
@@ -33,10 +33,12 @@ def disable_flag(flag_name: str, opportunity: Opportunity, user):
 
 
 def flag_enabled(flag_name: str, opportunity: Opportunity) -> bool:
-    """Whether the flag is set on the opportunity itself. Reads the database, not waffle's cache, which can lag
-    behind a change made in this request."""
-    flag = _existing_flag(flag_name)
-    return flag is not None and flag.opportunities.filter(pk=opportunity.pk).exists()
+    """Whether the flag is on for the opportunity, which `disable_flag` alone can't change when it comes from the
+    program or an organization (see `flag_on_for_opportunity`). Reads the database, not waffle's cache, which can
+    lag behind a change made in this request."""
+    if _existing_flag(flag_name) is None:
+        return False
+    return Opportunity.objects.filter(flag_on_for_opportunity(flag_name), pk=opportunity.pk).exists()
 
 
 def _existing_flag(flag_name: str, lock: bool = False) -> Flag | None:

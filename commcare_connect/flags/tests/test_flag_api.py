@@ -31,6 +31,15 @@ class TestToggle:
         assert response.data == {"enabled": False}
         assert _put(api_client, url, enabled=False).status_code == 200
 
+    def test_disable_answers_on_when_organization_has_flag(
+        self, api_client, program_manager_org_user_admin, pm_opportunity
+    ):
+        FlagFactory(name=MICROPLANNING).organizations.add(pm_opportunity.organization)
+        api_client.force_authenticate(program_manager_org_user_admin)
+        url = _url(pm_opportunity)
+        assert api_client.get(url).data == {"enabled": True}
+        assert _put(api_client, url, enabled=False).data == {"enabled": True}
+
     def test_pm_cannot_toggle_other_flags(self, api_client, program_manager_org_user_admin, pm_opportunity):
         flag = FlagFactory(name="session_tracking")
         api_client.force_authenticate(program_manager_org_user_admin)
@@ -132,6 +141,12 @@ class TestList:
                 ],
             }
         ]
+
+    def test_list_shows_flag_on_through_program(self, api_client, program_manager_org_user_admin, pm_opportunity):
+        FlagFactory(name=MICROPLANNING).programs.add(pm_opportunity.program)
+        api_client.force_authenticate(program_manager_org_user_admin)
+        [flag] = api_client.get("/api/flags/").json()
+        assert flag["opportunities"][0]["enabled"] is True
 
     def test_list_for_pm_before_flag_exists(self, api_client, program_manager_org_user_admin, pm_opportunity):
         api_client.force_authenticate(program_manager_org_user_admin)
