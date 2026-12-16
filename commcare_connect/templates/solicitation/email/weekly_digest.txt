@@ -4,8 +4,8 @@
 Here is this week's summary of the applications to {{ organization.name }}'s solicitations.
 {% for summary in summaries %}
 {{ summary.solicitation.title }} ({{ summary.solicitation.get_status_display }}, deadline {{ summary.solicitation.application_deadline|date:"j M Y" }})
-{{ summary.applications_url }}
-- {{ summary.pending_review_count }} application{{ summary.pending_review_count|pluralize }} awaiting review{% if summary.draft_count %}
+{{ summary.applications_url }}{% if summary.pending_review_count %}
+- {{ summary.pending_review_count }} application{{ summary.pending_review_count|pluralize }} pending review{% endif %}{% if summary.draft_count %}
 - {{ summary.draft_count }} draft application{{ summary.draft_count|pluralize }} not yet submitted{% endif %}{% if summary.scored_applications %}
 
 Scored applications (average score, reviews submitted):{% for application in summary.scored_applications %}

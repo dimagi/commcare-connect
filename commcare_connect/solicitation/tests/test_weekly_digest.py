@@ -38,7 +38,7 @@ def test_summary_counts_applications_and_lists_scores(solicitation):
     _application(solicitation, status=AppStatus.SUBMITTED)
     _application(solicitation, status=AppStatus.UNDER_REVIEW)
     _application(solicitation, status=AppStatus.WITHDRAWN)
-    # A review still in draft is not a score, so its application is still awaiting review.
+    # A review still in draft is not a score, so its application is still pending review.
     draft_reviewed = _application(solicitation)
     SolicitationApplicationReviewFactory(application=draft_reviewed, overall_score=90)
     low = _application(solicitation, scores=[40])
@@ -139,6 +139,17 @@ def test_sends_one_digest_per_organization_listing_each_solicitation(
     for body in (call.kwargs["message"], call.kwargs["html_message"]):
         assert solicitation.title in body
         assert other.title in body
+
+
+def test_digest_leaves_out_zero_pending_review_count(solicitation, mock_send_mail, solicitations_on):
+    _application(solicitation, status=AppStatus.DRAFT)
+
+    send_weekly_application_digests()
+
+    [call] = mock_send_mail.delay.call_args_list
+    for body in (call.kwargs["message"], call.kwargs["html_message"]):
+        assert "1 draft application not yet submitted" in body
+        assert "pending review" not in body
 
 
 def test_one_failed_digest_does_not_stop_the_others(solicitation, mock_send_mail, solicitations_on):
