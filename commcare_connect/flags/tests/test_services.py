@@ -11,9 +11,21 @@ pytestmark = pytest.mark.django_db
 
 
 class TestAddOpportunityToFlag:
-    def test_creates_a_missing_flag(self, opportunity):
-        add_opportunity_to_flag("new_flag", opportunity)
-        assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
+    def test_adds(self, opportunity):
+        flag = FlagFactory()
+        add_opportunity_to_flag(flag.name, opportunity)
+        assert list(flag.opportunities.all()) == [opportunity]
+
+    def test_missing_flag_is_not_created(self, opportunity):
+        with pytest.raises(Flag.DoesNotExist):
+            add_opportunity_to_flag("new_flag", opportunity)
+        assert not Flag.objects.filter(name="new_flag").exists()
+
+    def test_creates_a_missing_flag_when_asked(self, opportunity):
+        add_opportunity_to_flag("new_flag", opportunity, create=True)
+        flag = Flag.objects.get(name="new_flag")
+        assert flag.everyone is None
+        assert list(flag.opportunities.all()) == [opportunity]
 
     def test_flag_created_meanwhile_by_another_request(self, opportunity):
         # The first locked lookup finds nothing, then another request creates the flag and adds the opportunity.
@@ -26,7 +38,7 @@ class TestAddOpportunityToFlag:
             return real_locked_flag(flag_name)
 
         with patch.object(services, "_locked_flag", side_effect=created_meanwhile):
-            add_opportunity_to_flag("new_flag", opportunity)
+            add_opportunity_to_flag("new_flag", opportunity, create=True)
         assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
 
     def test_already_on(self, opportunity):

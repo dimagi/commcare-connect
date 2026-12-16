@@ -1,8 +1,10 @@
 from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 
+from commcare_connect.flags.models import Flag
 from commcare_connect.microplanning.api.serializers import MicroplanningStateSerializer
 from commcare_connect.microplanning.services import microplanning_enabled, set_microplanning
 from commcare_connect.opportunity.api.views.automation import OpportunityPMAPIView
@@ -30,7 +32,11 @@ class MicroplanningEnablementView(OpportunityPMAPIView):
         opportunity = self.get_opportunity()
         serializer = MicroplanningStateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        set_microplanning(opportunity, serializer.validated_data["enabled"], request.user)
+        try:
+            set_microplanning(opportunity, serializer.validated_data["enabled"], request.user)
+        except Flag.DoesNotExist:
+            # Not a 404: that already means the caller can't see the opportunity.
+            raise ValidationError("Microplanning isn't set up on this server.")
         return self._state_response(opportunity)
 
     @staticmethod

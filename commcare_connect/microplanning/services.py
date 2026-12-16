@@ -116,7 +116,8 @@ def assign_work_areas_and_sync_to_hq(opportunity, work_areas, user):
 
 
 def set_microplanning(opportunity, enabled: bool, user):
-    """Turn microplanning on or off for the opportunity itself (see `microplanning_enabled`)."""
+    """Turn microplanning on or off for the opportunity itself (see `microplanning_enabled`). Raises
+    `Flag.DoesNotExist` when turning it on if the microplanning flag hasn't been created on this server."""
     change = add_opportunity_to_flag if enabled else remove_opportunity_from_flag
     change(MICROPLANNING, opportunity)
     logger.info(

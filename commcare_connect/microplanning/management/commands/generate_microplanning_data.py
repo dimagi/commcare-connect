@@ -420,7 +420,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Superuser {admin.username} ({'created' if created else 'updated'})")
 
     def ensure_flag(self, opportunity):
-        add_opportunity_to_flag(MICROPLANNING, opportunity)
+        add_opportunity_to_flag(MICROPLANNING, opportunity, create=True)
         self.stdout.write(f"Flag {MICROPLANNING} enabled for this opportunity")
 
     def check_names_available(self, opportunity, options):

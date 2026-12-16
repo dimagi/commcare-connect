@@ -4,6 +4,7 @@ from unittest.mock import call, patch
 import pytest
 
 from commcare_connect.flags.flag_names import MICROPLANNING
+from commcare_connect.flags.models import Flag
 from commcare_connect.flags.tests.factories import FlagFactory
 from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.models import WorkArea, WorkAreaStatus
@@ -265,6 +266,11 @@ class TestAssignWorkAreasAndSyncToHQ:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("clear_flag_cache")
 class TestMicroplanningEnablement:
+    @pytest.fixture
+    def microplanning_flag(self):
+        return FlagFactory(name=MICROPLANNING)
+
+    @pytest.mark.usefixtures("microplanning_flag")
     def test_enable_and_disable(self, pm_opportunity, user):
         assert not microplanning_enabled(pm_opportunity)
         set_microplanning(pm_opportunity, True, user)
@@ -292,12 +298,19 @@ class TestMicroplanningEnablement:
         FlagFactory(name=MICROPLANNING).organizations.add(request.getfixturevalue(org))
         assert not microplanning_enabled(pm_opportunity)
 
+    def test_enable_without_the_flag(self, pm_opportunity, user):
+        with pytest.raises(Flag.DoesNotExist):
+            set_microplanning(pm_opportunity, True, user)
+        set_microplanning(pm_opportunity, False, user)
+        assert not microplanning_enabled(pm_opportunity)
+
     def test_opportunity_without_program(self, opportunity, user):
         FlagFactory(name=MICROPLANNING)
         assert not microplanning_enabled(opportunity)
         set_microplanning(opportunity, True, user)
         assert microplanning_enabled(opportunity)
 
+    @pytest.mark.usefixtures("microplanning_flag")
     def test_state_is_read_from_the_database(self, pm_opportunity, user):
         assert not microplanning_enabled(pm_opportunity)
         set_microplanning(pm_opportunity, True, user)
@@ -310,6 +323,7 @@ class TestMicroplanningEnablement:
         waffle_cache.assert_not_called()
         relation_cache.assert_not_called()
 
+    @pytest.mark.usefixtures("microplanning_flag")
     def test_logs_each_request(self, pm_opportunity, user, caplog):
         with caplog.at_level(logging.INFO, logger="commcare_connect.microplanning.services"):
             set_microplanning(pm_opportunity, True, user)

@@ -17,11 +17,17 @@ def _put(client, opportunity, body):
 
 
 @pytest.fixture
+def microplanning_flag():
+    return Flag.objects.create(name=MICROPLANNING)
+
+
+@pytest.fixture
 def pm_client(api_client, program_manager_org_user_admin):
     add_token_credentials(api_client, program_manager_org_user_admin)
     return api_client
 
 
+@pytest.mark.usefixtures("microplanning_flag")
 class TestMicroplanningEnablementView:
     def test_turns_on_and_off(self, pm_client, pm_opportunity):
         assert pm_client.get(_url(pm_opportunity)).json() == {"enabled": False}
@@ -33,16 +39,16 @@ class TestMicroplanningEnablementView:
         response = _put(pm_client, pm_opportunity, {"enabled": False})
         assert (response.status_code, response.json()) == (200, {"enabled": False})
 
-    def test_off_answers_on_when_the_program_has_it(self, pm_client, pm_opportunity):
-        Flag.objects.create(name=MICROPLANNING).programs.add(pm_opportunity.program)
+    def test_off_answers_on_when_the_program_has_it(self, pm_client, pm_opportunity, microplanning_flag):
+        microplanning_flag.programs.add(pm_opportunity.program)
         assert _put(pm_client, pm_opportunity, {"enabled": False}).json() == {"enabled": True}
 
     @pytest.mark.parametrize("caller", ["org_user_admin", "program_manager_org_user_member"])
-    def test_only_managing_org_admins(self, request, api_client, pm_opportunity, caller):
+    def test_only_managing_org_admins(self, request, api_client, pm_opportunity, microplanning_flag, caller):
         add_token_credentials(api_client, request.getfixturevalue(caller))
         assert api_client.get(_url(pm_opportunity)).status_code == 404
         assert _put(api_client, pm_opportunity, {"enabled": True}).status_code == 404
-        assert not Flag.objects.filter(name=MICROPLANNING).exists()
+        assert not microplanning_flag.opportunities.exists()
 
     def test_signed_in_session_works(self, api_client, pm_opportunity, program_manager_org_user_admin):
         api_client.force_login(program_manager_org_user_admin)
@@ -79,3 +85,14 @@ class TestMicroplanningEnablementView:
         add_token_credentials(api_client, program_manager_org_user_admin, scope="read")
         assert api_client.get(_url(pm_opportunity)).status_code == 200
         assert _put(api_client, pm_opportunity, {"enabled": True}).status_code == 403
+
+
+class TestMicroplanningEnablementWithoutTheFlag:
+    def test_turning_on_is_400(self, pm_client, pm_opportunity):
+        response = _put(pm_client, pm_opportunity, {"enabled": True})
+        assert response.status_code == 400
+        assert not Flag.objects.filter(name=MICROPLANNING).exists()
+
+    def test_turning_off_and_reading_work(self, pm_client, pm_opportunity):
+        assert pm_client.get(_url(pm_opportunity)).json() == {"enabled": False}
+        assert _put(pm_client, pm_opportunity, {"enabled": False}).json() == {"enabled": False}
