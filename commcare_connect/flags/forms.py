@@ -66,7 +66,8 @@ class FlagForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        if self.data.get("loaded_opportunities", "") != self._opportunities_token():
+        # A missing field (a page opened before this check shipped) is refused too: it can't show what was loaded.
+        if self.data.get("loaded_opportunities") != self._opportunities_token():
             raise forms.ValidationError(
                 _("Its opportunities changed after you opened this page. Reload the page and try again."),
                 code="stale",

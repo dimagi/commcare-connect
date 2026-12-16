@@ -53,7 +53,11 @@ class TestStaleOpportunities:
         flag.opportunities.add(opportunity)
         assert not _submit(flag, [opportunity], loaded).is_valid()
 
-    def test_empty_flag_saves_without_loaded_value(self, opportunity):
+    def test_empty_flag_saves_with_empty_loaded_value(self, opportunity):
         flag = FlagFactory()
-        form = _submit(flag, [opportunity], None)
+        form = _submit(flag, [opportunity], _loaded_value(flag))
         assert form.is_valid(), form.errors
+
+    def test_empty_flag_refuses_missing_loaded_value(self, opportunity):
+        # A page opened before the check shipped has no such field, so it can't show the list was empty then.
+        assert not _submit(FlagFactory(), [opportunity], None).is_valid()
