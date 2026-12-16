@@ -120,16 +120,20 @@ def evaluate(repo, policy, base, head, run_django=True):
     """Run every trigger in the policy on the diff from `base` to `head`."""
     diff = Diff(repo, base, head)
     verdict = Verdict(head_sha=head, base_sha=base, mode=policy.get("mode", "shadow"))
+    fail_closed = policy.get("fail_closed", True)
     for trigger, config in (policy.get("triggers") or {}).items():
-        if trigger == "protected_flows":
-            verdict.reasons += protected_flow_reasons(diff, config)
-            continue
-        verdict.reasons += path_reasons(trigger, diff.changed_paths, config.get("paths", []))
-        for check in config.get("checks", []):
-            if check in DJANGO_CHECKS and not run_django:
-                continue
-            verdict.reasons += run_check(trigger, check, diff, policy.get("fail_closed", True))
+        verdict.reasons += trigger_reasons(trigger, config, diff, fail_closed, run_django)
     return verdict
+
+
+def trigger_reasons(trigger, config, diff, fail_closed, run_django):
+    if trigger == "protected_flows":
+        return protected_flow_reasons(diff, config)
+    checks = [check for check in config.get("checks", []) if run_django or check not in DJANGO_CHECKS]
+    reasons = path_reasons(trigger, diff.changed_paths, config.get("paths", []))
+    for check in checks:
+        reasons += run_check(trigger, check, diff, fail_closed)
+    return reasons
 
 
 def run_check(trigger, check, diff, fail_closed):
@@ -400,19 +404,21 @@ def imported_apps(path, source):
     if tree is None:
         return set()
     package = path.removesuffix(".py").split("/")[:-1]
-    apps = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            modules = [resolve_import(package, node.module, node.level)]
-        else:
-            continue
-        for module in modules:
-            parts = module.split(".")
-            if len(parts) > 1 and parts[0] == "commcare_connect":
-                apps.add(parts[1])
-    return apps
+    modules = [module for node in ast.walk(tree) for module in imported_modules(node, package)]
+    return {app for module in modules if (app := app_of_module(module))}
+
+
+def imported_modules(node, package):
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [resolve_import(package, node.module, node.level)]
+    return []
+
+
+def app_of_module(module):
+    parts = module.split(".")
+    return parts[1] if len(parts) > 1 and parts[0] == "commcare_connect" else None
 
 
 def resolve_import(package, module, level):
@@ -447,17 +453,20 @@ def flows_from_core_flows_doc(markdown):
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
         if len(cells) < 2 or not (name := re.match(r"\*\*(.+?)\*\*", cells[0])):
             continue
-        paths, folder = [], ""
-        for token in re.findall(r"`([^`]+)`", cells[1]):
-            if "/" in token:
-                folder = token.rsplit("/", 1)[0]
-                paths.append(token)
-            elif token.endswith(".py") and folder:
-                paths.append(f"{folder}/{token}")
-        files = [f"commcare_connect/{path}" for path in paths if path.endswith(".py")]
-        if files:
+        if files := python_files_in_cell(cells[1]):
             flows[name.group(1)] = files
     return flows
+
+
+def python_files_in_cell(cell):
+    paths, folder = [], ""
+    for token in re.findall(r"`([^`]+)`", cell):
+        if "/" in token:
+            folder = token.rsplit("/", 1)[0]
+            paths.append(token)
+        elif token.endswith(".py") and folder:
+            paths.append(f"{folder}/{token}")
+    return [f"commcare_connect/{path}" for path in paths if path.endswith(".py")]
 
 
 # ---- Path patterns ----
@@ -471,28 +480,14 @@ def matches(path, pattern):
     return glob_to_regex(pattern).fullmatch(path) is not None
 
 
+GLOB_TOKENS = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+
+
 @cache
 def glob_to_regex(pattern):
     """`**` spans folders, `*` and `?` stay inside one."""
-    regex = ""
-    index = 0
-    while index < len(pattern):
-        if pattern.startswith("**/", index):
-            regex += "(?:.*/)?"
-            index += 3
-        elif pattern.startswith("**", index):
-            regex += ".*"
-            index += 2
-        elif pattern[index] == "*":
-            regex += "[^/]*"
-            index += 1
-        elif pattern[index] == "?":
-            regex += "[^/]"
-            index += 1
-        else:
-            regex += re.escape(pattern[index])
-            index += 1
-    return re.compile(regex)
+    tokens = re.findall(r"\*\*/|\*\*|\*|\?|[^*?]+", pattern)
+    return re.compile("".join(GLOB_TOKENS.get(token) or re.escape(token) for token in tokens))
 
 
 # ---- Running manage.py ----
