@@ -10,10 +10,8 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from waffle import switch_is_active
 
-from commcare_connect.flags.flag_names import SOLICITATION_WEEKLY_DIGEST
-from commcare_connect.flags.models import Flag
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.organization.models import UserOrganizationMembership
+from commcare_connect.organization.models import Organization, UserOrganizationMembership
 from commcare_connect.solicitation.models import (
     Solicitation,
     SolicitationApplication,
@@ -131,19 +129,14 @@ def _take_scheduled_solicitations_live():
 
 @celery_app.task()
 def send_weekly_application_digests():
-    """Runs weekly to email the admins of each organization on the SOLICITATION_WEEKLY_DIGEST flag a summary of the
-    applications to its solicitations."""
+    """Runs weekly to email the admins of each program manager organization a summary of the applications to its
+    solicitations."""
     if not switch_is_active(SOLICITATIONS):
         logger.info("The solicitations switch is off; no weekly digests to send.")
         return
-    try:
-        flag = Flag.objects.get(name=SOLICITATION_WEEKLY_DIGEST)
-    except Flag.DoesNotExist:
-        logger.info("SOLICITATION_WEEKLY_DIGEST flag is not configured; nothing to do.")
-        return
 
     # The digest links to pages only program manager organizations can open.
-    organizations = flag.organizations.filter(program_manager=True)
+    organizations = Organization.objects.filter(program_manager=True)
     for organization, digests in build_weekly_digests(organizations).items():
         try:
             _send_weekly_digest_email(organization, digests)

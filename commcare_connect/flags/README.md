@@ -18,7 +18,6 @@ Connect uses both [switches](https://waffle.readthedocs.io/en/stable/types/switc
 - Switches and flags should be as **short-lived** as possible, existing through the release, but removed once the feature is out.
 - All switches and flags should have a **detailed description** in the note field of the model, describing the feature they control.
 - Exception: `delivery_stats_monthly_export` is a long-lived recipient list, not a release toggle. Its users receive the monthly Delivery Stats CSV email (managed from Internal Features → Delivery Stats Monthly Export). Don't remove it as a stale flag.
-- Exception: `solicitation_weekly_digest` is a long-lived recipient list, not a release toggle. The admins of the program manager organizations on it receive the weekly email summarising applications to their solicitations (`send_weekly_application_digests` in `solicitation/tasks.py`). Until the flag is created, no digests are sent. Don't remove it as a stale flag.
 
 ## Configuration Details
 

@@ -3,8 +3,6 @@ from decimal import Decimal
 import pytest
 from waffle.testutils import override_switch
 
-from commcare_connect.flags.flag_names import SOLICITATION_WEEKLY_DIGEST
-from commcare_connect.flags.models import Flag
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
@@ -26,13 +24,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def solicitation(program_manager_org):
     return SolicitationFactory(organization=program_manager_org, status=Status.ACTIVE)
-
-
-@pytest.fixture
-def digest_flag(program_manager_org):
-    flag, _ = Flag.objects.get_or_create(name=SOLICITATION_WEEKLY_DIGEST)
-    flag.organizations.add(program_manager_org)
-    return flag
 
 
 def _application(solicitation, status=AppStatus.UNDER_REVIEW, scores=()):
@@ -120,7 +111,7 @@ def test_digest_leaves_out_other_organizations(solicitation, program_manager_org
     assert list(build_weekly_digests([program_manager_org])) == [program_manager_org]
 
 
-def test_sends_digest_to_organization_admins(digest_flag, solicitation, mock_send_mail, solicitations_on):
+def test_sends_digest_to_organization_admins(solicitation, mock_send_mail, solicitations_on):
     _application(solicitation, scores=[84.6])
 
     send_weekly_application_digests()
@@ -135,9 +126,8 @@ def test_sends_digest_to_organization_admins(digest_flag, solicitation, mock_sen
         assert "No reviewers" in body
 
 
-def test_one_failed_digest_does_not_stop_the_others(digest_flag, solicitation, mock_send_mail, solicitations_on):
+def test_one_failed_digest_does_not_stop_the_others(solicitation, mock_send_mail, solicitations_on):
     other = SolicitationFactory(organization=ProgramManagerOrgWithUsersFactory(), status=Status.ACTIVE)
-    digest_flag.organizations.add(other.organization)
     _application(solicitation)
     _application(other)
     mock_send_mail.delay.side_effect = [Exception("mail server down"), None]
@@ -147,9 +137,7 @@ def test_one_failed_digest_does_not_stop_the_others(digest_flag, solicitation, m
     assert mock_send_mail.delay.call_count == 2
 
 
-def test_no_digest_for_organization_no_longer_program_manager(
-    digest_flag, solicitation, mock_send_mail, solicitations_on
-):
+def test_no_digest_for_organization_no_longer_program_manager(solicitation, mock_send_mail, solicitations_on):
     _application(solicitation)
     solicitation.organization.program_manager = False
     solicitation.organization.save()
@@ -159,17 +147,14 @@ def test_no_digest_for_organization_no_longer_program_manager(
     mock_send_mail.delay.assert_not_called()
 
 
-def test_no_digest_for_organization_not_on_flag(digest_flag, mock_send_mail, solicitations_on):
-    _application(SolicitationFactory(status=Status.ACTIVE))
-
+def test_no_digest_for_organization_without_solicitations(program_manager_org, mock_send_mail, solicitations_on):
     send_weekly_application_digests()
 
     mock_send_mail.delay.assert_not_called()
 
 
-def test_no_digest_for_organization_without_admins(digest_flag, mock_send_mail, solicitations_on):
+def test_no_digest_for_organization_without_admins(mock_send_mail, solicitations_on):
     organization = OrganizationFactory(program_manager=True)
-    digest_flag.organizations.add(organization)
     _application(SolicitationFactory(organization=organization, status=Status.ACTIVE))
 
     send_weekly_application_digests()
@@ -177,15 +162,7 @@ def test_no_digest_for_organization_without_admins(digest_flag, mock_send_mail, 
     mock_send_mail.delay.assert_not_called()
 
 
-def test_no_digest_without_flag(solicitation, mock_send_mail, solicitations_on):
-    _application(solicitation)
-
-    send_weekly_application_digests()
-
-    mock_send_mail.delay.assert_not_called()
-
-
-def test_no_digest_while_solicitations_switched_off(digest_flag, solicitation, mock_send_mail):
+def test_no_digest_while_solicitations_switched_off(solicitation, mock_send_mail):
     _application(solicitation)
 
     with override_switch(SOLICITATIONS, active=False):
