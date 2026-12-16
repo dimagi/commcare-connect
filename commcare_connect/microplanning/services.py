@@ -1,13 +1,17 @@
-"""Services that change work areas. Other apps write microplanning models only through these
-(see docs/code-organization.md)."""
+"""Services that change work areas, and that turn microplanning on or off for an opportunity. Other apps write
+microplanning models only through these (see docs/code-organization.md)."""
 
 import logging
 from dataclasses import dataclass, field
 
 import pghistory
 from django.db import transaction
+from django.db.models import Q
 
 from commcare_connect.commcarehq.api import bulk_create_or_update_cases_by_work_areas
+from commcare_connect.flags.flag_names import MICROPLANNING
+from commcare_connect.flags.models import Flag
+from commcare_connect.flags.services import add_opportunity_to_flag, remove_opportunity_from_flag
 from commcare_connect.microplanning.const import HQ_ASSIGN_BULK_CHUNK_SIZE
 from commcare_connect.microplanning.exceptions import WorkAreasNotReassignable
 from commcare_connect.microplanning.models import WorkArea, WorkAreaStatus
@@ -109,6 +113,30 @@ def assign_work_areas_and_sync_to_hq(opportunity, work_areas, user):
             continue
         assigned_ids.extend(wa.id for wa in chunk)
     return {"assigned_ids": assigned_ids, "failed_ids": failed_ids}
+
+
+def set_microplanning(opportunity, enabled: bool, user):
+    """Turn microplanning on or off for the opportunity itself (see `microplanning_enabled`)."""
+    change = add_opportunity_to_flag if enabled else remove_opportunity_from_flag
+    if change(MICROPLANNING, opportunity):
+        logger.info(
+            "microplanning %s for opportunity %s by user %s",
+            "enabled" if enabled else "disabled",
+            opportunity.opportunity_id,
+            user.pk,
+        )
+
+
+def microplanning_enabled(opportunity) -> bool:
+    """Whether microplanning is on for the opportunity whoever looks: the flag is on for everyone, or set on the
+    opportunity or its program. A flag set on an organization or a user also turns it on, but only for some
+    callers, so those aren't counted.
+
+    Reads the database, not waffle's cache, which can hold another request's state until this one commits."""
+    on_for_opportunity = Q(everyone=True) | Q(opportunities=opportunity)
+    if opportunity.program_id:
+        on_for_opportunity |= Q(programs=opportunity.program_id)
+    return Flag.objects.filter(on_for_opportunity, name=MICROPLANNING).exists()
 
 
 def _notify_after_commit(access_ids, push_task):
