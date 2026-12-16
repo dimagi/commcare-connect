@@ -19,10 +19,10 @@ from .payments import PaymentSteps
 from .review import ReviewSteps
 from .setup import SetupSteps
 from .solicitations import SolicitationSteps
-from .types import PaymentUnitSpec, SolicitationSpec
+from .types import PaymentUnitSpec, QuestionSpec, SolicitationSpec
 from .workers import WorkerSteps
 
-__all__ = ["Sim", "PaymentUnitSpec", "SolicitationSpec"]
+__all__ = ["Sim", "PaymentUnitSpec", "QuestionSpec", "SolicitationSpec"]
 
 
 class Sim(SetupSteps, WorkerSteps, ReviewSteps, PaymentSteps, SolicitationSteps):

@@ -298,6 +298,8 @@ class SolicitationApplication(BaseModel):
 
     # Drafts haven't been sent yet and withdrawn applications were taken back, so neither is a response.
     NON_RESPONSE_STATUSES = (Status.DRAFT, Status.WITHDRAWN)
+    # Sent and not yet decided. Withdrawing an awarded application also releases its award, so that is separate.
+    WITHDRAWABLE_STATUSES = (Status.SUBMITTED, Status.UNDER_REVIEW)
 
     application_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="applications")
@@ -326,9 +328,21 @@ class SolicitationApplication(BaseModel):
         ]
 
     @property
+    def applicant_status(self):
+        """The status the applying organization sees: shortlisting shows while the application is under review."""
+        if self.status == self.Status.UNDER_REVIEW and self.shortlisted:
+            return _("Shortlisted")
+        return self.get_status_display()
+
+    @property
     def applicant_url(self):
-        """Where the applying organization follows this application: its Apply page, which shows it once sent."""
-        return self.solicitation.apply_url()
+        """Where the applying organization follows this application. It names the organization, so it opens the
+        right one whichever organization the user is working in."""
+        return reverse("my_applications:detail", args=[self.organization.slug, self.application_id])
+
+    @property
+    def can_withdraw(self):
+        return self.status in self.WITHDRAWABLE_STATUSES
 
     @property
     def is_editable(self):

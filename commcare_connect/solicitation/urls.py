@@ -8,6 +8,9 @@ from commcare_connect.solicitation.views import (
     MarketplaceAttachmentView,
     MarketplaceDetailView,
     MarketplaceListView,
+    MyApplicationAnswerFileView,
+    MyApplicationDetailView,
+    MyApplicationWithdrawView,
     MyReviewsView,
     ReceivedApplicationsView,
     SolicitationApplyView,
@@ -69,6 +72,17 @@ received_application_urlpatterns = [
     path("shortlist/", view=ApplicationShortlistView.as_view(), name="shortlist"),
     path("unshortlist/", view=ApplicationUnshortlistView.as_view(), name="unshortlist"),
     path("reject/", view=ApplicationRejectView.as_view(), name="reject"),
+]
+
+# An applying organization's own applications.
+my_application_urlpatterns = [
+    path("<uuid:application_id>/", view=MyApplicationDetailView.as_view(), name="detail"),
+    path("<uuid:application_id>/withdraw/", view=MyApplicationWithdrawView.as_view(), name="withdraw"),
+    path(
+        "<uuid:application_id>/answers/<int:answer_id>/file/",
+        view=MyApplicationAnswerFileView.as_view(),
+        name="answer_file",
+    ),
 ]
 
 # Own namespace, so the sidebar doesn't also highlight "My solicitations" on this page.

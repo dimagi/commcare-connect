@@ -3,7 +3,6 @@
 
 {{ application.organization.name }} submitted its application to "{{ application.solicitation.title }}" on {{ application.submitted_date|date:"F j, Y H:i T" }}.
 
-To follow its status, sign in to Connect, switch to {{ application.organization.name }} as your organization, and open this link:
-{{ application_url }}
+Follow its status: {{ application_url }}
 
 For questions, contact {{ application.solicitation.contact_email }}.{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}
+  {{ solicitation.title }}
+{% endblock title %}
+{% block content %}
+  <div class="flex flex-col gap-4 w-full pb-8">
+    {% include "components/breadcrumbs.html" with path=path %}
+    <div class="w-full max-w-3xl mx-auto flex flex-col gap-6 min-w-0">
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            {% include "solicitation/partials/type_badge.html" %}
+            {% include "solicitation/partials/application_status_badge.html" with record=application %}
+          </div>
+          <h1 class="card_title">{{ solicitation.title }}</h1>
+          <div class="card_description flex flex-wrap items-center gap-x-5 gap-y-2">
+            <span>{% translate "Posted by" %} <span class="title-sm">{{ solicitation.organization.name }}</span></span>
+            <span>{% translate "Applied as" %} <span class="title-sm">{{ application.organization.name }}</span></span>
+            <span>{% translate "Closes" %} <span class="title-sm">{{ solicitation.application_deadline|date:"j M Y, H:i" }} UTC</span></span>
+            {# The marketplace only shows open solicitations. #}
+            {% if solicitation.is_open %}
+              <a class="underline whitespace-nowrap"
+                 href="{% url 'marketplace:detail' solicitation.solicitation_id %}">{% translate "See details" %}</a>
+            {% endif %}
+          </div>
+        </div>
+        <div class="flex gap-3">
+          {% if application.is_editable %}
+            {# Opening this page made its organization the current one, which is the one the Apply page uses. #}
+            <a class="button button-md primary-dark"
+               href="{{ solicitation.apply_url }}">{% translate "Continue editing" %}</a>
+          {% endif %}
+          {% if application.can_withdraw %}
+            <form method="post"
+                  action="{% url 'my_applications:withdraw' request.org.slug application.application_id %}"
+                  x-data
+                  x-ref="withdrawForm">
+              {% csrf_token %}
+              <button type="button"
+                      class="button button-md negative-dark"
+                      @click="$store.confirmModal.show({title: '{{ _("Withdraw application")|escapejs }}', message: '{{ _("Withdraw this application? It can't be sent again, and the program manager will no longer consider it.")|escapejs }}', confirmBtnText: '{{ _("Withdraw")|escapejs }}', confirmBtnRed: true, formRef: $refs.withdrawForm})">
+                {% translate "Withdraw" %}
+              </button>
+            </form>
+          {% endif %}
+        </div>
+      </header>
+      {# Only sent applications have dates to show; a withdrawn one was sent first. #}
+      {% if application.submitted_date %}
+        <section class="card_bg">
+          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt class="text-gray-500">{% translate "Submitted" %}</dt>
+            <dd>
+              {{ application.submitted_date|date:"j M Y, H:i" }} UTC · {{ application.submitter_name }}
+            </dd>
+            {% if application.withdrawn_date %}
+              <dt class="text-gray-500">{% translate "Withdrawn" %}</dt>
+              <dd>
+                {{ application.withdrawn_date|date:"j M Y, H:i" }} UTC
+              </dd>
+            {% endif %}
+          </dl>
+        </section>
+      {% endif %}
+      {% include "solicitation/partials/application_answers.html" %}
+    </div>
+  </div>
+  {% include "components/confirm_modal.html" %}
+{% endblock content %}

@@ -55,7 +55,10 @@ class MarketplaceListView(WaffleSwitchMixin, FiltersAppliedMixin, FilterView):
         return solicitations.prefetch_related(
             Prefetch(
                 "applications",
-                queryset=SolicitationApplication.objects.filter(organization=self.request.org),
+                # With the organization, which each card's link to the application names.
+                queryset=SolicitationApplication.objects.filter(organization=self.request.org).select_related(
+                    "organization"
+                ),
                 to_attr="own_applications",
             )
         )
@@ -104,7 +107,7 @@ class MarketplaceDetailView(WaffleSwitchMixin, DetailView):
         # Only admins can apply as an organization or open its application.
         if not self.request.org_access_level.has_admin:
             return {"application": None, "apply_url": None}
-        application = self.object.applications.filter(organization=organization).first()
+        application = self.object.applications.filter(organization=organization).select_related("organization").first()
         if application is not None:
             return {"application": application, "apply_url": None}
         if self.object.cannot_apply_reason(organization):

@@ -8,6 +8,10 @@ from commcare_connect.solicitation.tasks import send_application_submitted_email
 class ApplicationNotEditable(Exception):
     """The application was already sent, so its answers can't change."""
 
+    def __init__(self, application):
+        super().__init__(application)
+        self.application = application
+
 
 @transaction.atomic
 def save_application(*, solicitation, organization, answers, user, submit):
@@ -26,7 +30,7 @@ def save_application(*, solicitation, organization, answers, user, submit):
         defaults={"created_by": user.email},
     )
     if application.status != SolicitationApplication.Status.DRAFT:
-        raise ApplicationNotEditable()
+        raise ApplicationNotEditable(application)
     application.submitted_by = user
     application.submitter_name = user.name or user.email
     application.submitter_email = user.email
@@ -39,3 +43,26 @@ def save_application(*, solicitation, organization, answers, user, submit):
     if submit:
         send_application_submitted_email.delay_on_commit(application.pk)
     return application
+
+
+class ApplicationNotWithdrawable(Exception):
+    """The application isn't sent, or was already decided or withdrawn."""
+
+
+def withdraw_application(*, application, user):
+    """Withdraws `application` for `user` and records when. Raises ApplicationNotWithdrawable unless it is sent and
+    not yet decided.
+
+    The status is checked in the same UPDATE, so a PM rejecting it at the same moment can't be overwritten.
+    """
+    withdrawn_date = now()
+    updated = SolicitationApplication.objects.filter(
+        pk=application.pk, status__in=SolicitationApplication.WITHDRAWABLE_STATUSES
+    ).update(
+        status=SolicitationApplication.Status.WITHDRAWN,
+        withdrawn_date=withdrawn_date,
+        modified_by=user.email,
+        date_modified=withdrawn_date,
+    )
+    if not updated:
+        raise ApplicationNotWithdrawable()

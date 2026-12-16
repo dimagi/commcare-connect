@@ -26,7 +26,7 @@ class StepRequestError(RuntimeError):
 
 
 class Browser:
-    """``user``'s session in the web app.
+    """``user``'s session in the web app, or a logged-out visitor's when ``user`` is None.
 
     A request succeeds when the page ends it the way a successful submit does: a redirect, or for htmx requests
     one of the headers that send the browser on. Anything else raises ``StepRequestError`` with the form errors
@@ -37,8 +37,9 @@ class Browser:
         self.user = user
         # The client's default host, "testserver", is only allowed while tests run; local settings allow localhost.
         self.client = Client(SERVER_NAME=settings.ALLOWED_HOSTS[0])
-        # Stands in for logging in on the login page; no password is needed or set.
-        self.client.force_login(user)
+        if user is not None:
+            # Stands in for logging in on the login page; no password is needed or set.
+            self.client.force_login(user)
         # Steps move the clock across weeks of history (Sim.at), so a session that expires on the usual schedule
         # would log the admin out part way through a scenario.
         session = self.client.session
@@ -76,7 +77,8 @@ class Browser:
 
     def _describe(self, method, url, response):
         details = _errors(response) or _text(response)[:300]
-        return f"{method} {url} as {self.user.email}: {response.status_code}. {details}"
+        who = self.user.email if self.user else "a logged-out visitor"
+        return f"{method} {url} as {who}: {response.status_code}. {details}"
 
 
 def _redirected(response):

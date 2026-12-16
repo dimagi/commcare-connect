@@ -21,6 +21,11 @@ from commcare_connect.solicitation.views.marketplace import (
     MarketplaceDetailView,
     MarketplaceListView,
 )
+from commcare_connect.solicitation.views.my_applications import (
+    MyApplicationAnswerFileView,
+    MyApplicationDetailView,
+    MyApplicationWithdrawView,
+)
 from commcare_connect.solicitation.views.participants import (
     SolicitationInvitationDeleteView,
     SolicitationInvitationsView,
@@ -37,6 +42,9 @@ __all__ = [
     "MarketplaceAttachmentView",
     "MarketplaceDetailView",
     "MarketplaceListView",
+    "MyApplicationAnswerFileView",
+    "MyApplicationDetailView",
+    "MyApplicationWithdrawView",
     "MyReviewsView",
     "ReceivedApplicationsView",
     "SolicitationApplyView",

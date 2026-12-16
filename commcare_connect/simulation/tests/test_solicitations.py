@@ -5,9 +5,9 @@ from django.utils.timezone import now
 from waffle.testutils import override_switch
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
-from commcare_connect.simulation.steps import SolicitationSpec
+from commcare_connect.simulation.steps import QuestionSpec, SolicitationSpec
 from commcare_connect.simulation.steps.browser import StepRequestError
-from commcare_connect.solicitation.models import Solicitation
+from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
 
 pytestmark = pytest.mark.django_db
 
@@ -118,3 +118,40 @@ def test_program_is_linked(sim, pm_org):
     )
 
     assert solicitation.program == program
+
+
+def test_application_answers_file_questions_and_leaves_optional_ones_blank(sim, pm_org, user):
+    nm_org = sim.org("Sim NM", admin=user)
+    questions = (
+        QuestionSpec("Plan"),
+        QuestionSpec("Workers", type="number"),
+        QuestionSpec("Budget", type="file", required=False),
+        QuestionSpec("Anything else?", required=False),
+    )
+    solicitation = sim.solicitation(
+        pm_org, SolicitationSpec(title="With a file", deadline=_in_days(30), questions=questions)
+    )
+
+    application = sim.apply_to_solicitation(solicitation, nm_org)
+
+    answers = {answer.question.text: answer for answer in application.answers.select_related("question")}
+    assert set(answers) == {"Plan", "Workers", "Budget"}
+    assert answers["Budget"].file.name.endswith(".pdf")
+    # Questions past the criteria are linked to none.
+    assert [question.criterion is not None for question in solicitation.ordered_questions()] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_withdraw_application(sim, pm_org, user):
+    nm_org = sim.org("Sim NM", admin=user)
+    solicitation = sim.solicitation(pm_org, SolicitationSpec(title="Open", deadline=_in_days(30)))
+    application = sim.apply_to_solicitation(solicitation, nm_org)
+
+    sim.withdraw_application(application)
+
+    assert application.status == SolicitationApplication.Status.WITHDRAWN
+    assert application.withdrawn_date is not None

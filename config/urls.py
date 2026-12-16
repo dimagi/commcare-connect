@@ -13,6 +13,7 @@ from commcare_connect.organization.urls import directory_urlpatterns
 from commcare_connect.organization.views import context_selector_tree, no_organization, organization_create
 from commcare_connect.solicitation.urls import (
     marketplace_urlpatterns,
+    my_application_urlpatterns,
     received_application_urlpatterns,
     review_urlpatterns,
 )
@@ -62,6 +63,7 @@ urlpatterns = [
     path("a/<slug:org_slug>/solicitations/reviews/", include((review_urlpatterns, "solicitation_reviews"))),
     path("a/<slug:org_slug>/solicitations/", include("commcare_connect.solicitation.urls", namespace="solicitation")),
     path("a/<slug:org_slug>/applications/", include((received_application_urlpatterns, "received_applications"))),
+    path("a/<slug:org_slug>/my-applications/", include((my_application_urlpatterns, "my_applications"))),
     path(
         "a/<slug:org_slug>/microplanning/", include("commcare_connect.microplanning.urls", namespace="microplanning")
     ),
