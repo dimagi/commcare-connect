@@ -234,18 +234,20 @@ def outbound_calls(diff):
 
 
 def app_import_graph_diff(diff):
-    details = []
-    new_edges = set()
+    first_seen = {}
     for path in diff.changed_python_files("commcare_connect/**/*.py"):
-        app = app_of(path)
-        if app is None or is_test_or_migration(path):
-            continue
-        head_targets = imported_apps(path, diff.head_source(path)) - {app}
-        for target in sorted(head_targets - diff.base_app_imports(app)):
-            if (app, target) not in new_edges:
-                new_edges.add((app, target))
-                details.append(f"`{app}` now imports `{target}` (first seen in `{path}`)")
-    return details
+        for edge in new_app_imports(diff, path):
+            first_seen.setdefault(edge, path)
+    return [f"`{app}` now imports `{target}` (first seen in `{path}`)" for (app, target), path in first_seen.items()]
+
+
+def new_app_imports(diff, path):
+    """(app, imported app) pairs in `path` that the app never had on the base commit."""
+    app = app_of(path)
+    if app is None or is_test_or_migration(path):
+        return []
+    targets = imported_apps(path, diff.head_source(path)) - {app} - diff.base_app_imports(app)
+    return [(app, target) for target in sorted(targets)]
 
 
 CHECKS = {
