@@ -162,6 +162,7 @@ class TestFlagCacheFlush:
         with patch.object(Flag, "flush") as flush:
             with django_capture_on_commit_callbacks() as callbacks:
                 getattr(flag.opportunities, change)(opportunity)
+            flush.assert_called_once()  # waffle's flush, before the commit
             flush.reset_mock()
             for callback in callbacks:
                 callback()
