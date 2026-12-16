@@ -1,5 +1,8 @@
+from unittest.mock import patch
+
 import pytest
 
+from commcare_connect.flags import services
 from commcare_connect.flags.models import Flag
 from commcare_connect.flags.services import add_opportunity_to_flag, remove_opportunity_from_flag
 from commcare_connect.flags.tests.factories import FlagFactory
@@ -10,6 +13,20 @@ pytestmark = pytest.mark.django_db
 class TestAddOpportunityToFlag:
     def test_creates_a_missing_flag(self, opportunity):
         assert add_opportunity_to_flag("new_flag", opportunity) is True
+        assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
+
+    def test_flag_created_meanwhile_by_another_request(self, opportunity):
+        # The first locked lookup finds nothing, then another request creates the flag and adds the opportunity.
+        real_locked_flag = services._locked_flag
+
+        def created_meanwhile(flag_name):
+            if not Flag.objects.filter(name=flag_name).exists():
+                FlagFactory(name=flag_name).opportunities.add(opportunity)
+                return None
+            return real_locked_flag(flag_name)
+
+        with patch.object(services, "_locked_flag", side_effect=created_meanwhile):
+            assert add_opportunity_to_flag("new_flag", opportunity) is False
         assert list(Flag.objects.get(name="new_flag").opportunities.all()) == [opportunity]
 
     def test_reports_no_change_when_already_on(self, opportunity):

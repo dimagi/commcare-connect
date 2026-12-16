@@ -10,8 +10,10 @@ def add_opportunity_to_flag(flag_name: str, opportunity: Opportunity) -> bool:
     changed."""
     flag = _locked_flag(flag_name)
     if flag is None:
-        flag, _ = Flag.objects.get_or_create(name=flag_name)
-    elif flag.opportunities.filter(pk=opportunity.pk).exists():
+        # Another request may create it at the same moment, so lock whichever row exists afterwards.
+        Flag.objects.get_or_create(name=flag_name)
+        flag = _locked_flag(flag_name)
+    if flag.opportunities.filter(pk=opportunity.pk).exists():
         return False
     flag.opportunities.add(opportunity)
     return True
