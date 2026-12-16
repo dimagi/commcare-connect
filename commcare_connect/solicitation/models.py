@@ -253,6 +253,11 @@ class SolicitationApplicationQuerySet(models.QuerySet):
             "pk",
         )
 
+    def drafts_first(self):
+        """Drafts, which have no submitted date, first, then most recently submitted; pk breaks ties so rows don't
+        move between pages."""
+        return self.order_by(F("submitted_date").desc(nulls_first=True), "-pk")
+
     def responses(self):
         return self.exclude(status__in=SolicitationApplication.NON_RESPONSE_STATUSES)
 

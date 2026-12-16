@@ -102,3 +102,15 @@ class ReceivedApplicationFilterSet(django_filters.FilterSet):
             "status",
             Field("shortlisted", css_class=CHECKBOX_CLASS, wrapper_class=TOGGLE_WRAPPER_CLASS),
         )
+
+
+class MyApplicationFilterSet(django_filters.FilterSet):
+    type = django_filters.ChoiceFilter(
+        label=_("Type"),
+        field_name="solicitation__type",
+        choices=Solicitation.Type.choices,
+        empty_label=_("All types"),
+    )
+
+    class Meta:
+        form = CSRFExemptForm

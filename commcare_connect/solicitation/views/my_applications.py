@@ -3,18 +3,45 @@
 from django.contrib import messages
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import DetailView
+from django_filters.views import FilterView
+from django_tables2 import SingleTableMixin
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.decorators import org_admin_access_required
+from commcare_connect.solicitation.filters import MyApplicationFilterSet
 from commcare_connect.solicitation.models import SolicitationApplication
 from commcare_connect.solicitation.services import ApplicationNotWithdrawable, withdraw_application
+from commcare_connect.solicitation.tables import MyApplicationTable
+from commcare_connect.solicitation.views.management import FiltersAppliedMixin
 from commcare_connect.utils.file import stored_file_response
 from commcare_connect.utils.security_log import log_denied_as_not_found
+from commcare_connect.utils.tables import get_validated_page_size
+
+
+@method_decorator(org_admin_access_required, name="dispatch")
+class MyApplicationsView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
+    """Lists the organization's applications, drafts included, with their status."""
+
+    waffle_switch = SOLICITATIONS
+    table_class = MyApplicationTable
+    filterset_class = MyApplicationFilterSet
+    template_name = "solicitation/my_applications.html"
+
+    def get_queryset(self):
+        return (
+            SolicitationApplication.objects.filter(organization=self.request.org)
+            .select_related("solicitation", "organization")
+            .drafts_first()
+        )
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
 
 
 @method_decorator(org_admin_access_required, name="dispatch")
@@ -31,8 +58,7 @@ class MyApplicationDetailView(WaffleSwitchMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         path = [
-            # The list of applications comes in CCCT-2621, so this names it without linking.
-            {"title": _("My applications"), "url": None},
+            {"title": _("My applications"), "url": reverse("my_applications:list", args=[self.request.org.slug])},
             {"title": self.object.solicitation.title, "url": self.request.path},
         ]
         return super().get_context_data(solicitation=self.object.solicitation, path=path, **kwargs)
