@@ -58,6 +58,8 @@ Staff with `product_features_access` can toggle any flag on any opportunity. Oth
 
 `can_toggle` and `toggleable_flags` in `flags/access.py` read the same rules, so the list never offers something the toggle refuses. Changes go through `enable_flag` / `disable_flag` in `flags/services.py`, which log each change at info level. To let customers toggle another flag, add an entry to `CUSTOMER_RULES`.
 
+The Toggles page saves a flag's whole opportunity list, so it refuses to save if the list changed after the page was opened (for example, through the API). Reload the page and save again. Both sides lock the flag's row while they change it, so the check can't miss a change made at the same moment.
+
 ### Endpoints
 
 `GET /api/flags/` lists the flags the caller may toggle. `"opportunities": "any"` means any opportunity (staff, and `all_org_access` users for customer rules). Otherwise it lists the opportunities the caller may toggle it on, and whether it is on for each:

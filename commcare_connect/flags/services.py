@@ -17,7 +17,7 @@ class FlagNotFound(Exception):
 
 
 def enable_flag(flag_name: str, opportunity: Opportunity, user):
-    flag = _existing_flag(flag_name)
+    flag = _existing_flag(flag_name, lock=True)
     if flag is None:
         # Customers can't create flags in Admin, so a customer-toggleable flag's row is created on first use.
         flag, _ = Flag.objects.get_or_create(name=flag_name)
@@ -26,7 +26,7 @@ def enable_flag(flag_name: str, opportunity: Opportunity, user):
 
 
 def disable_flag(flag_name: str, opportunity: Opportunity, user):
-    flag = _existing_flag(flag_name)
+    flag = _existing_flag(flag_name, lock=True)
     if flag is not None and flag.opportunities.filter(pk=opportunity.pk).exists():
         flag.opportunities.remove(opportunity)
         _log_change(flag_name, "disabled", opportunity, user)
@@ -39,10 +39,14 @@ def flag_enabled(flag_name: str, opportunity: Opportunity) -> bool:
     return flag is not None and flag.opportunities.filter(pk=opportunity.pk).exists()
 
 
-def _existing_flag(flag_name: str) -> Flag | None:
+def _existing_flag(flag_name: str, lock: bool = False) -> Flag | None:
     """The flag's row, or None for a customer-toggleable flag whose row hasn't been created yet.
-    Raises FlagNotFound for any other missing flag."""
-    flag = Flag.objects.filter(name=flag_name).first()
+    Raises FlagNotFound for any other missing flag.
+
+    With lock, the row stays locked until the transaction ends, so a save from the Toggles page can't
+    interleave with the change (see `FlagForm.loaded_opportunities`)."""
+    flags = Flag.objects.select_for_update() if lock else Flag.objects
+    flag = flags.filter(name=flag_name).first()
     if flag is None and flag_name not in CUSTOMER_RULES:
         raise FlagNotFound(flag_name)
     return flag
