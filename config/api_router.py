@@ -2,6 +2,7 @@ from django.conf import settings
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter, SimpleRouter
 
+from commcare_connect.flags.api.views import FlagListView, FlagToggleView
 from commcare_connect.form_receiver.views import FormReceiver
 from commcare_connect.opportunity.api.views.automation import (
     InviteUsersView,
@@ -94,5 +95,12 @@ urlpatterns = [
         "opportunities/<uuid:opportunity_id>/workers/message/",
         WorkerMessageView.as_view(),
         name="workers_message",
+    ),
+    # Feature flags: list what the caller may toggle, and turn a flag on or off for one opportunity
+    path("flags/", FlagListView.as_view(), name="flag_list"),
+    path(
+        "flags/<str:flag_name>/opportunities/<uuid:opportunity_id>/",
+        FlagToggleView.as_view(),
+        name="flag_toggle",
     ),
 ]
