@@ -121,9 +121,9 @@ class UserVisit(XFormBaseModel):
     @property
     def flags(self):
         if self.flag_reason is not None:
-            from commcare_connect.utils.flags import FlagLabels
+            from commcare_connect.utils.flags import Flags
 
-            flags = [FlagLabels.get_label(flag) for flag, _ in self.flag_reason.get("flags", [])]
+            flags = [Flags(flag).label for flag, _ in self.flag_reason.get("flags", [])]
             return flags
         return []
 

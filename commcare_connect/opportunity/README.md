@@ -62,6 +62,7 @@ When a delivery form is received, it is checked against the opportunity's `Oppor
 | `duration`               | Form completed too quickly       | `DeliverUnitFlagRules`         |
 | `attachment_missing`     | Required attachments missing     | `DeliverUnitFlagRules`         |
 | `form_value_not_found`   | Custom form validation failed    | `FormJsonValidationRules`      |
+| `form_json_rule_invalid` | Rule's question path is invalid  | `FormJsonValidationRules`      |
 | `user_suspended`         | User is suspended                | `OpportunityAccess.suspended`  |
 | `pending_task`           | Worker has an incomplete task    | Always on (`AssignedTask`)     |
 

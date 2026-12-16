@@ -53,6 +53,7 @@ from commcare_connect.opportunity.tasks import (
 from commcare_connect.opportunity.visit_import import update_payment_accrued_for_user
 from commcare_connect.organization.context_selector import clear_visit_stats_cache
 from commcare_connect.users.models import User
+from commcare_connect.utils.flags import Flags
 
 logger = logging.getLogger(__name__)
 
@@ -366,11 +367,11 @@ def clean_form_submission(user_visit: UserVisit, xform: XForm) -> list[list[str]
     opportunity_flags, _ = OpportunityVerificationFlags.objects.get_or_create(opportunity=user_visit.opportunity)
     if user_visit.status == VisitValidationStatus.duplicate:
         if opportunity_flags.duplicate:
-            flags.append(["duplicate", "A beneficiary with the same identifier already exists"])
+            flags.append([Flags.DUPLICATE, "A beneficiary with the same identifier already exists"])
         else:
             user_visit.status = VisitValidationStatus.pending
     if opportunity_flags.gps and user_visit.location is None:
-        flags.append(["gps", "GPS data is missing"])
+        flags.append([Flags.GPS, "GPS data is missing"])
     if opportunity_flags.location > 0 and user_visit.location:
         user_visits = (
             UserVisit.objects.filter(opportunity=user_visit.opportunity, deliver_unit=user_visit.deliver_unit)
@@ -384,18 +385,18 @@ def clean_form_submission(user_visit: UserVisit, xform: XForm) -> list[list[str]
             lat, lon, *_ = visit["location"].split(" ")
             dist = distance((lat, lon), (cur_lat, cur_lon))
             if dist.m <= opportunity_flags.location:
-                flags.append(["location", f"Visit location is {dist.m}m from another visit"])
+                flags.append([Flags.LOCATION, f"Visit location is {dist.m}m from another visit"])
                 break
     if (
         opportunity_flags.form_submission_start
         and opportunity_flags.form_submission_start > xform.metadata.timeStart.time()
     ):
-        flags.append(["form_submission_period", "Form was submitted before the start time"])
+        flags.append([Flags.FORM_SUBMISSION_PERIOD, "Form was submitted before the start time"])
     if (
         opportunity_flags.form_submission_end
         and opportunity_flags.form_submission_end < xform.metadata.timeStart.time()
     ):
-        flags.append(["form_submission_period", "Form was submitted after the end time"])
+        flags.append([Flags.FORM_SUBMISSION_PERIOD, "Form was submitted after the end time"])
 
     deliver_unit_flags = DeliverUnitFlagRules.objects.filter(
         opportunity=user_visit.opportunity, deliver_unit=user_visit.deliver_unit
@@ -405,12 +406,12 @@ def clean_form_submission(user_visit: UserVisit, xform: XForm) -> list[list[str]
             attachments = user_visit.form_json.get("attachments", {})
             attachments.pop("form.xml", None)
             if len(attachments) == 0:
-                flags.append(["attachment_missing", "Form was submitted without attachements."])
+                flags.append([Flags.ATTACHMENT_MISSING, "Form was submitted without attachements."])
 
         if deliver_unit_flags.duration > 0 and xform.metadata.duration < datetime.timedelta(
             minutes=deliver_unit_flags.duration
         ):
-            flags.append(["duration", "The form was completed too quickly."])
+            flags.append([Flags.DURATION, "The form was completed too quickly."])
 
     flags.extend(_get_form_json_rule_flags(user_visit))
     return flags
@@ -441,12 +442,12 @@ def _check_form_json_rule(form_json_rule: FormJsonValidationRules, form_json: di
             form_json_rule.opportunity_id,
         )
         return [
-            "form_json_rule_invalid",
+            Flags.FORM_JSON_RULE_INVALID,
             f"Validation rule {form_json_rule.name} has an invalid question path and could not be checked.",
         ]
     if any(match.value == form_json_rule.question_value for match in json_path.find(form_json)):
         return None
-    return ["form_value_not_found", f"Form does not satisfy {form_json_rule.name} validation rule."]
+    return [Flags.FORM_VALUE_NOT_FOUND, f"Form does not satisfy {form_json_rule.name} validation rule."]
 
 
 def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Opportunity, deliver_unit_block: dict):
@@ -546,12 +547,12 @@ def process_deliver_unit(user, xform: XForm, app: CommCareApp, opportunity: Oppo
 
         flags = clean_form_submission(user_visit, xform)
         if access.suspended:
-            flags.append(["user_suspended", "This user is suspended from the opportunity."])
+            flags.append([Flags.USER_SUSPENDED, "This user is suspended from the opportunity."])
             user_visit.status = VisitValidationStatus.rejected
             if completed_work is not None:
                 completed_work.status = CompletedWorkStatus.rejected
         if _has_blocking_pending_task(access, app):
-            flags.append(["pending_task", "Worker has an incomplete assigned task."])
+            flags.append([Flags.PENDING_TASK, "Worker has an incomplete assigned task."])
             user_visit.status = VisitValidationStatus.rejected
             if completed_work is not None:
                 completed_work.status = CompletedWorkStatus.rejected
