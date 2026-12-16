@@ -18,6 +18,6 @@ class StrictBooleanField(serializers.BooleanField):
 
 class MicroplanningStateSerializer(serializers.Serializer):
     enabled = StrictBooleanField(
-        help_text="Whether microplanning is on for this opportunity: set on it, its program or its organization. "
+        help_text="Whether microplanning is on for this opportunity: set on it or its program, or on for everyone. "
         "A PUT sets it on the opportunity itself."
     )
