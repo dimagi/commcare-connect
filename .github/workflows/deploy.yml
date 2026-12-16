@@ -297,6 +297,43 @@ jobs:
                   || echo "::warning::Could not label #${pr}"
               done
 
+      # Marks the open PRs whose latest commit is part of what staging now runs, and unmarks the rest, so reviewers
+      # can see on a PR whether its code is on staging. A PR loses the label when it gets a new commit, until the
+      # rebuild that push starts has deployed it.
+      - name: Label PRs deployed to staging
+        if: ${{ success() && env.DEPLOY_ENV == 'staging' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: 'deployed: staging'
+        run: |
+          gh label create "${LABEL}" --repo "${GITHUB_REPOSITORY}" --force --color 1d76db \
+            --description 'Latest commit of this open PR is running on staging' \
+            || echo "::warning::Could not create the ${LABEL} label"
+          # The checkout is shallow; with the full history, a commit staging runs is an ancestor of DEPLOY_SHA
+          git fetch --quiet --unshallow --no-tags origin
+          gh pr list --repo "${GITHUB_REPOSITORY}" --state open --limit 1000 --json number,headRefOid \
+            --jq '.[] | "\(.number) \(.headRefOid)"' > "${RUNNER_TEMP}/open-prs"
+          gh pr list --repo "${GITHUB_REPOSITORY}" --state all --label "${LABEL}" --limit 1000 --json number \
+            --jq '.[].number' | sort -u > "${RUNNER_TEMP}/labelled"
+          # A missing commit object (exit 128) means it isn't in staging's history either
+          while read -r pr sha; do
+            if git merge-base --is-ancestor "${sha}" "${DEPLOY_SHA}" 2> /dev/null; then
+              echo "${pr}"
+            fi
+          done < "${RUNNER_TEMP}/open-prs" | sort -u > "${RUNNER_TEMP}/deployed"
+
+          comm -13 "${RUNNER_TEMP}/labelled" "${RUNNER_TEMP}/deployed" | while read -r pr; do
+            echo "Labelling #${pr}"
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${pr}/labels" -f "labels[]=${LABEL}" --silent \
+              || echo "::warning::Could not label #${pr}"
+          done
+          comm -23 "${RUNNER_TEMP}/labelled" "${RUNNER_TEMP}/deployed" | while read -r pr; do
+            echo "Unlabelling #${pr}"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${pr}/labels/$(jq -rn --arg l "${LABEL}" '$l|@uri')" \
+              --silent || echo "::warning::Could not unlabel #${pr}"
+          done
+
       - name: Notify Deploy End
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         if: always()

@@ -26,17 +26,24 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.http import require_GET
-from django.views.generic import CreateView, UpdateView, View
+from django.views.generic import CreateView, FormView, UpdateView, View
 from django.views.generic.detail import SingleObjectMixin
 from django_filters.views import FilterView
 from django_tables2 import RequestConfig, SingleTableMixin
 from rest_framework.decorators import api_view
+from waffle import switch_is_active
+from waffle.mixins import WaffleSwitchMixin
 
+from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.opportunity.forms import ExportFormatForm
 from commcare_connect.opportunity.helpers import opportunities_orphaned_by_removal
 from commcare_connect.organization.context_selector import selector_tree
 from commcare_connect.organization.decorators import org_admin_access_required, org_profile_edit_access_required
-from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
+from commcare_connect.organization.filters import (
+    ContactFilterSet,
+    OrganizationFilterSet,
+    SolicitationDirectoryFilterSet,
+)
 from commcare_connect.organization.forms import (
     ContactForm,
     ContactPocChangeForm,
@@ -45,6 +52,7 @@ from commcare_connect.organization.forms import (
     OrganizationCreateForm,
     OrganizationDirectoryForm,
     OrganizationInviteForm,
+    SolicitationOrganizationForm,
 )
 from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
 from commcare_connect.organization.tables import (
@@ -52,10 +60,11 @@ from commcare_connect.organization.tables import (
     OrganizationDirectoryTable,
     OrgMemberTable,
     PendingInviteTable,
+    SolicitationDirectoryTable,
 )
 from commcare_connect.organization.tasks import export_contacts, send_org_invite
 from commcare_connect.program.utils import AccessLevel, org_access_level_from_request
-from commcare_connect.solicitation.models import SolicitationReviewer
+from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
 from commcare_connect.users.helpers import remember_organization
 from commcare_connect.users.models import User
 from commcare_connect.utils.celery import download_export_file, render_export_status
@@ -380,6 +389,9 @@ class LLODirectoryAccessMixin(LoginRequiredMixin, UserPassesTestMixin):
 class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView):
     """A filtered, paginated directory table under the directory's tab bar."""
 
+    tab_title = None
+    tab_url_name = None
+
     def get_paginate_by(self, table_data):
         return get_validated_page_size(self.request)
 
@@ -390,8 +402,17 @@ class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView
                 "organizations_count": OrganizationFilterSet(queryset=Organization.objects.all()).qs.count(),
                 "contacts_count": ContactFilterSet(queryset=Contact.objects.all()).qs.count(),
                 "result_count": context["table"].paginator.count,
+                "path": [
+                    {"title": gettext("Admin"), "url": reverse("users:internal_features")},
+                    {"title": self.tab_title, "url": reverse(self.tab_url_name)},
+                ],
             }
         )
+        # The Solicitations tab, and so its count, only shows while the switch is on.
+        if switch_is_active(SOLICITATIONS):
+            context["solicitations_count"] = SolicitationDirectoryFilterSet(
+                queryset=Solicitation.objects.all()
+            ).qs.count()
         return context
 
 
@@ -399,36 +420,42 @@ class OrganizationListView(LLODirectoryListView):
     table_class = OrganizationDirectoryTable
     filterset_class = OrganizationFilterSet
     template_name = "organization/directory/organization_list.html"
+    tab_title = gettext_lazy("Organizations")
+    tab_url_name = "organization_directory:list"
 
     def get_queryset(self):
         return Organization.objects.prefetch_related("countries", "primary_sectors").order_by("-date_created")
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["path"] = [
-            {"title": gettext("Admin"), "url": reverse("users:internal_features")},
-            {"title": gettext("Organizations"), "url": reverse("organization_directory:list")},
-        ]
-        return context
 
 
 class ContactListView(LLODirectoryListView):
     table_class = ContactDirectoryTable
     filterset_class = ContactFilterSet
     template_name = "organization/directory/contact_list.html"
+    tab_title = gettext_lazy("Contacts")
+    tab_url_name = "organization_directory:contacts"
 
     def get_queryset(self):
         return Contact.objects.select_related("organization").order_by("name")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["path"] = [
-            {"title": gettext("Admin"), "url": reverse("users:internal_features")},
-            {"title": gettext("Contacts"), "url": reverse("organization_directory:contacts")},
-        ]
         context["export_task_id"] = self.request.GET.get("export_task_id")
         context["export_form"] = ExportFormatForm()
         return context
+
+
+class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
+    """The LLO Directory's Solicitations tab."""
+
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationDirectoryTable
+    filterset_class = SolicitationDirectoryFilterSet
+    template_name = "organization/directory/solicitation_list.html"
+    tab_title = gettext_lazy("Solicitations")
+    tab_url_name = "organization_directory:solicitations"
+
+    def get_queryset(self):
+        return Solicitation.objects.select_related("organization", "program").order_by("-date_created")
 
 
 class LLODirectoryFormMixin(LLODirectoryAccessMixin):
@@ -492,6 +519,19 @@ class ContactCreateView(ContactFormMixin, CreateView):
 
 class ContactUpdateView(ContactFormMixin, UpdateView):
     success_message = gettext_lazy("Contact {name} updated.")
+
+
+class SolicitationDirectoryCreateView(WaffleSwitchMixin, LLODirectoryFormMixin, FormView):
+    """Asks which organization posts a new solicitation, then sends staff to that organization's solicitation form."""
+
+    waffle_switch = SOLICITATIONS
+    form_class = SolicitationOrganizationForm
+    template_name = "organization/directory/solicitation_form.html"
+    list_url_name = "organization_directory:solicitations"
+
+    def form_valid(self, form):
+        url = reverse("solicitation:create", args=[form.cleaned_data["organization"].slug])
+        return HttpResponse(headers={"HX-Redirect": url})
 
 
 class ContactPocWarningView(LLODirectoryAccessMixin, View):
