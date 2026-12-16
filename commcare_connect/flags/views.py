@@ -45,11 +45,15 @@ def toggle_switch(request, switch_name):
 @permission_required(PRODUCT_FEATURES_ACCESS)
 @require_POST
 def update_flag(request, flag_name):
-    flag = get_object_or_404(Flag, name=flag_name)
+    # Locked so an API toggle can't change the opportunities between the form's check and its save.
+    flag = get_object_or_404(Flag.objects.select_for_update(), name=flag_name)
     form = FlagForm(request.POST, instance=flag)
     if form.is_valid():
         form.save()
         messages.success(request, _("Toggle '%(name)s' saved.") % {"name": flag.name})
     else:
-        messages.error(request, _("Toggle '%(name)s' was not saved. Please try again.") % {"name": flag.name})
+        reason = " ".join(form.non_field_errors()) or _("Please try again.")
+        messages.error(
+            request, _("Toggle '%(name)s' was not saved. %(reason)s") % {"name": flag.name, "reason": reason}
+        )
     return redirect("flags:feature_flags")
