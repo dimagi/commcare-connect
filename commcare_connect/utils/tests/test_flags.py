@@ -19,11 +19,22 @@ def test_flag_is_stored_as_its_code():
 
 
 def test_app_code_uses_flags_enum_for_flag_codes():
-    """Flag codes must come from the Flags enum, so every stored code is one it knows and can label.
+    """Fail if application code writes a visit flag code as a plain string instead of using ``Flags``.
 
-    Flags this in application code (tests and migrations are skipped):
-    * a [code, reason] pair, the shape stored in UserVisit.flag_reason
-    * a comparison of a code literal with something named like a flag, e.g. ``flag == "gps"``
+    Pages look up each stored code with ``Flags(code).label``, which raises ValueError for a code
+    that isn't in ``Flags``. Writing codes as ``Flags.GPS`` rather than ``"gps"`` means a code
+    missing from the enum raises AttributeError where the flag is created, which tests catch,
+    instead of being stored and failing later as a 500 on a page.
+
+    The test parses every .py file under commcare_connect/ and reports two patterns:
+    * a two-item list or tuple of a code string and a reason string, such as
+      ``["gps", "GPS data is missing"]``; this is the shape of each entry in UserVisit.flag_reason
+    * a comparison between a code string and an expression whose source contains "flag", such
+      as ``flag == "gps"`` or ``flag[0] != "duplicate"``
+
+    The "flag" name check keeps out words that are also field or status names, such as
+    ``status == "duplicate"``. Tests, migrations, conftest.py and utils/flags.py (where the codes
+    are defined) are skipped.
     """
     offenders = []
     for path in sorted(APP_ROOT.rglob("*.py")):
