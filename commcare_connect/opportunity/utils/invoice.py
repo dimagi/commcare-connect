@@ -3,7 +3,9 @@ import datetime
 import secrets
 from urllib.parse import urlencode
 
+from allauth.utils import build_absolute_uri
 from django.db.models import Count, Min, Q
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
@@ -132,6 +134,21 @@ def invoice_month_param(selected_month):
 def with_invoice_month(url, month_param):
     """Append the invoice list's `month` so pages reached from the list can return to the same month."""
     return f"{url}?{urlencode({'month': month_param})}" if month_param else url
+
+
+def invoice_review_url(org_slug, invoice):
+    """Absolute link to the invoice's review page, opened as a member of `org_slug`. Used in emails."""
+    return build_absolute_uri(
+        None,
+        reverse(
+            "opportunity:invoice_review",
+            kwargs={
+                "org_slug": org_slug,
+                "opp_id": invoice.opportunity.opportunity_id,
+                "pk": invoice.payment_invoice_id,
+            },
+        ),
+    )
 
 
 def generate_invoice_number():

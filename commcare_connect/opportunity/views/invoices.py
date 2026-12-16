@@ -49,6 +49,7 @@ from commcare_connect.opportunity.tasks import (
     generate_invoice_pdf_zip_export,
     generate_invoice_summary_export,
     send_invoice_paid_mail,
+    send_invoice_submitted_mail,
     submit_invoice_finance_request,
 )
 from commcare_connect.opportunity.utils.breadcrumbs import opportunity_breadcrumbs
@@ -536,6 +537,7 @@ def invoice_update_status(request, org_slug, opp_id):
             attestation_certified=True,
         ):
             invoice.save(update_fields=update_fields)
+        send_invoice_submitted_mail.delay_on_commit(invoice.pk)
     else:
         invoice.save(update_fields=update_fields)
 

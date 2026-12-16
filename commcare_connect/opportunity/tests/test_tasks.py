@@ -48,6 +48,7 @@ from commcare_connect.opportunity.tasks import (
     generate_visit_export,
     notify_user_for_scored_assessment,
     save_export,
+    send_invoice_submitted_mail,
     send_payment_notification,
     send_task_assignment_notification,
     send_task_completion_notification,
@@ -70,8 +71,10 @@ from commcare_connect.opportunity.tests.factories import (
     TaskTypeFactory,
     UserVisitFactory,
 )
+from commcare_connect.opportunity.utils.invoice import invoice_review_url
 from commcare_connect.opportunity.visit_import import bulk_update_visit_status
 from commcare_connect.users.models import User
+from commcare_connect.users.tests.factories import MembershipFactory, ProgramManagerOrgWithUsersFactory
 
 
 class TestConnectUserCreation:
@@ -896,3 +899,29 @@ def test_sync_skips_learn_half_without_learn_app(opportunity, monkeypatch):
     sync_learn_modules_and_deliver_units(opportunity)
 
     assert list(DeliverUnit.objects.filter(app=opportunity.deliver_app).values_list("slug", flat=True)) == ["du1"]
+
+
+@pytest.mark.django_db
+class TestSendInvoiceSubmittedMail:
+    def test_emails_the_program_managers(self, mailoutbox, pm_opportunity, program_manager_org):
+        MembershipFactory(organization=program_manager_org, role="viewer")
+        ProgramManagerOrgWithUsersFactory()  # another PM org, which must not be emailed
+        invoice = PaymentInvoiceFactory(opportunity=pm_opportunity, invoice_number="INV-123", amount=250)
+
+        send_invoice_submitted_mail(invoice.pk)
+
+        assert len(mailoutbox) == 1
+        mail = mailoutbox[0]
+        assert sorted(mail.to) == sorted(program_manager_org.get_member_emails(exclude_viewer=True))
+        assert "INV-123" in mail.subject
+        assert pm_opportunity.name in mail.subject
+        assert f"{pm_opportunity.currency_code} 250" in mail.body
+        assert invoice_review_url(program_manager_org.slug, invoice) in mail.body
+
+    def test_skips_when_program_managers_have_no_email(self, mailoutbox, pm_opportunity, program_manager_org):
+        program_manager_org.memberships.all().delete()
+        invoice = PaymentInvoiceFactory(opportunity=pm_opportunity)
+
+        send_invoice_submitted_mail(invoice.pk)
+
+        assert mailoutbox == []

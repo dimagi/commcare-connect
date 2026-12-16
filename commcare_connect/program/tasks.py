@@ -12,6 +12,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
     PaymentInvoice,
 )
+from commcare_connect.opportunity.utils.invoice import invoice_review_url
 from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.program.models import ProgramApplication
 from commcare_connect.utils.tasks import send_mail_async
@@ -209,24 +210,13 @@ def _send_pm_invoice_review_reminder_email(pm_org, invoices):
 
     invoice_items = []
     for invoice in invoices:
-        invoice_url = build_absolute_uri(
-            None,
-            reverse(
-                "opportunity:invoice_review",
-                kwargs={
-                    "org_slug": pm_org.slug,
-                    "opp_id": invoice.opportunity.opportunity_id,
-                    "pk": invoice.payment_invoice_id,
-                },
-            ),
-        )
         invoice_items.append(
             {
                 "invoice": invoice,
                 "opportunity": invoice.opportunity,
                 "program": invoice.opportunity.program,
                 "status_label": invoice.get_status_display(),
-                "invoice_url": invoice_url,
+                "invoice_url": invoice_review_url(pm_org.slug, invoice),
             }
         )
 

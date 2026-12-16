@@ -1,0 +1,30 @@
+{% extends "email/base.html" %}
+{% load i18n %}
+{% block content %}
+  <p>{% trans "Hi," %}</p>
+  <p>
+    {% blocktrans with opp_name=opportunity.name %}
+        A Network Manager has submitted an invoice for the Opportunity <strong>{{ opp_name }}</strong> for your review.
+    {% endblocktrans %}
+  </p>
+  <p>
+    <strong>{% trans "Invoice Details" %}</strong>
+  </p>
+  <ul>
+    <li>
+      <strong>{% trans "Invoice Number" %}:</strong> {{ invoice.invoice_number }}
+    </li>
+    <li>
+      <strong>{% trans "Amount" %}:</strong> {{ opportunity.currency_code }} {{ invoice.amount }}
+    </li>
+  </ul>
+  <p style="margin: 24px 0;">
+    <a href="{{ invoice_url }}"
+       style="background-color: #3843d0;
+              color: #ffffff;
+              padding: 10px 15px;
+              text-decoration: none;
+              border-radius: 6px;
+              display: inline-block">{% trans "Review Invoice" %}</a>
+  </p>
+{% endblock %}
