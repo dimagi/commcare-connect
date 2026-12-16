@@ -6,7 +6,7 @@ from waffle.testutils import override_switch
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.models import UserOrganizationMembership
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
-from commcare_connect.solicitation.tasks import build_weekly_digests, send_weekly_application_digests
+from commcare_connect.solicitation.tasks import build_solicitation_summaries, send_weekly_application_digests
 from commcare_connect.solicitation.tests.factories import (
     SolicitationApplicationFactory,
     SolicitationApplicationReviewFactory,
@@ -33,7 +33,7 @@ def _application(solicitation, status=AppStatus.UNDER_REVIEW, scores=()):
     return application
 
 
-def test_digest_counts_applications_and_lists_scores(solicitation):
+def test_summary_counts_applications_and_lists_scores(solicitation):
     _application(solicitation, status=AppStatus.DRAFT)
     _application(solicitation, status=AppStatus.SUBMITTED)
     _application(solicitation, status=AppStatus.UNDER_REVIEW)
@@ -45,12 +45,12 @@ def test_digest_counts_applications_and_lists_scores(solicitation):
     high = _application(solicitation, scores=[80, 90])
     rejected = _application(solicitation, status=AppStatus.REJECTED, scores=[20])
 
-    [digest] = build_weekly_digests([solicitation.organization])[solicitation.organization]
+    [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
 
-    assert digest.solicitation == solicitation
-    assert digest.awaiting_review_count == 3
-    assert digest.draft_count == 1
-    assert [(application, application.average_score) for application in digest.scored_applications] == [
+    assert summary.solicitation == solicitation
+    assert summary.awaiting_review_count == 3
+    assert summary.draft_count == 1
+    assert [(application, application.average_score) for application in summary.scored_applications] == [
         (high, Decimal("85")),
         (low, Decimal("40")),
         (rejected, Decimal("20")),
@@ -64,10 +64,10 @@ def test_partly_reviewed_application_is_awaiting_review_and_scored(solicitation)
         application=application, reviewer=reviewer.user, overall_score=70, submitted=True
     )
 
-    [digest] = build_weekly_digests([solicitation.organization])[solicitation.organization]
+    [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
 
-    assert digest.awaiting_review_count == 1
-    assert digest.scored_applications == [application]
+    assert summary.awaiting_review_count == 1
+    assert summary.scored_applications == [application]
 
 
 def test_closed_solicitation_leaves_out_drafts(program_manager_org):
@@ -75,9 +75,9 @@ def test_closed_solicitation_leaves_out_drafts(program_manager_org):
     _application(solicitation)
     _application(solicitation, status=AppStatus.DRAFT)
 
-    [digest] = build_weekly_digests([program_manager_org])[program_manager_org]
+    [summary] = build_solicitation_summaries([program_manager_org])[program_manager_org]
 
-    assert (digest.awaiting_review_count, digest.draft_count) == (1, 0)
+    assert (summary.awaiting_review_count, summary.draft_count) == (1, 0)
 
 
 @pytest.mark.parametrize(
@@ -92,23 +92,23 @@ def test_closed_solicitation_leaves_out_drafts(program_manager_org):
         (Status.CANCELLED, AppStatus.UNDER_REVIEW, False),
     ],
 )
-def test_digest_includes_solicitations_with_work_left(program_manager_org, status, application_status, included):
+def test_summaries_include_solicitations_with_work_left(program_manager_org, status, application_status, included):
     solicitation = SolicitationFactory(organization=program_manager_org, status=status)
     if application_status:
         _application(solicitation, status=application_status)
 
-    digests = build_weekly_digests([program_manager_org])
+    summaries = build_solicitation_summaries([program_manager_org])
 
-    assert [digest.solicitation for digest in digests.get(program_manager_org, [])] == (
+    assert [summary.solicitation for summary in summaries.get(program_manager_org, [])] == (
         [solicitation] if included else []
     )
 
 
-def test_digest_leaves_out_other_organizations(solicitation, program_manager_org):
+def test_summaries_leave_out_other_organizations(solicitation, program_manager_org):
     _application(SolicitationFactory(status=Status.ACTIVE))
     _application(solicitation)
 
-    assert list(build_weekly_digests([program_manager_org])) == [program_manager_org]
+    assert list(build_solicitation_summaries([program_manager_org])) == [program_manager_org]
 
 
 def test_sends_digest_to_organization_admins(solicitation, mock_send_mail, solicitations_on):

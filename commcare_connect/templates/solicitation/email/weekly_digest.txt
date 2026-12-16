@@ -2,12 +2,12 @@
 {% block content %}Hi,
 
 Here is this week's summary of the applications to {{ organization.name }}'s solicitations.
-{% for digest in digests %}
-{{ digest.solicitation.title }} ({{ digest.solicitation.get_status_display }}, deadline {{ digest.solicitation.application_deadline|date:"j M Y" }})
-{{ digest.applications_url }}
-- {{ digest.awaiting_review_count }} application{{ digest.awaiting_review_count|pluralize }} awaiting review{% if digest.draft_count %}
-- {{ digest.draft_count }} draft application{{ digest.draft_count|pluralize }} not yet submitted{% endif %}{% if digest.scored_applications %}
+{% for summary in summaries %}
+{{ summary.solicitation.title }} ({{ summary.solicitation.get_status_display }}, deadline {{ summary.solicitation.application_deadline|date:"j M Y" }})
+{{ summary.applications_url }}
+- {{ summary.awaiting_review_count }} application{{ summary.awaiting_review_count|pluralize }} awaiting review{% if summary.draft_count %}
+- {{ summary.draft_count }} draft application{{ summary.draft_count|pluralize }} not yet submitted{% endif %}{% if summary.scored_applications %}
 
-Scored applications (average score, reviews submitted):{% for application in digest.scored_applications %}
+Scored applications (average score, reviews submitted):{% for application in summary.scored_applications %}
 - {{ application.organization.name }}{% if application.shortlisted %} (shortlisted){% endif %}, {{ application.get_status_display }}: {{ application.average_score|floatformat:0 }}/100, {% if application.reviewer_count %}{{ application.reviewed_count }}/{{ application.reviewer_count }}{% else %}No reviewers{% endif %}{% endfor %}{% endif %}
 {% endfor %}{% endblock %}

@@ -1,5 +1,6 @@
 import logging
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from allauth.utils import build_absolute_uri
@@ -128,7 +129,7 @@ def _take_scheduled_solicitations_live():
 
 
 @celery_app.task()
-def send_weekly_application_digests():
+def send_weekly_application_digests() -> None:
     """Runs weekly to email the admins of each program manager organization a summary of the applications to its
     solicitations."""
     if not switch_is_active(SOLICITATIONS):
@@ -137,15 +138,17 @@ def send_weekly_application_digests():
 
     # The digest links to pages only program manager organizations can open.
     organizations = Organization.objects.filter(program_manager=True)
-    for organization, digests in build_weekly_digests(organizations).items():
+    for organization, summaries in build_solicitation_summaries(organizations).items():
         try:
-            _send_weekly_digest_email(organization, digests)
+            _send_weekly_digest_email(organization, summaries)
         except Exception:
             logger.exception("Failed to send the weekly solicitation digest for organization %s", organization.pk)
 
 
 @dataclass
-class SolicitationDigest:
+class SolicitationSummary:
+    """One solicitation's section of an organization's weekly digest email."""
+
     solicitation: Solicitation
     awaiting_review_count: int
     draft_count: int
@@ -154,9 +157,13 @@ class SolicitationDigest:
     applications_url: str
 
 
-def build_weekly_digests(organizations):
-    """Returns each organization's digests, one per solicitation that still has applications to review or that is
-    open and has applications. Organizations with nothing to report are left out."""
+def build_solicitation_summaries(
+    organizations: Iterable[Organization],
+) -> dict[Organization, list[SolicitationSummary]]:
+    """Returns a summary of each organization's solicitations, grouped by organization, for its weekly digest email.
+
+    Covers open solicitations with applications, and closed ones with applications still to decide on. Organizations
+    with nothing to report are left out."""
     undecided = SolicitationApplication.objects.filter(
         solicitation=OuterRef("pk"), status__in=SolicitationApplication.UNDECIDED_STATUSES
     )
@@ -170,20 +177,22 @@ def build_weekly_digests(organizations):
         Solicitation.objects.filter(organization__in=organizations)
         .filter(Q(status=Solicitation.Status.ACTIVE) | Q(Exists(undecided), status=Solicitation.Status.CLOSED))
         .select_related("organization")
-        .prefetch_related(Prefetch("applications", queryset=applications, to_attr="digest_applications"))
+        .prefetch_related(Prefetch("applications", queryset=applications, to_attr="listed_applications"))
         .order_by("application_deadline", "pk")
     )
 
-    digests = defaultdict(list)
+    summaries = defaultdict(list)
     for solicitation in solicitations:
-        digest = _solicitation_digest(solicitation, solicitation.digest_applications)
-        if digest.awaiting_review_count or digest.draft_count or digest.scored_applications:
-            digests[solicitation.organization].append(digest)
-    return dict(digests)
+        summary = _summarise_solicitation(solicitation, solicitation.listed_applications)
+        if summary.awaiting_review_count or summary.draft_count or summary.scored_applications:
+            summaries[solicitation.organization].append(summary)
+    return dict(summaries)
 
 
-def _solicitation_digest(solicitation, applications):
-    return SolicitationDigest(
+def _summarise_solicitation(
+    solicitation: Solicitation, applications: list[SolicitationApplication]
+) -> SolicitationSummary:
+    return SolicitationSummary(
         solicitation=solicitation,
         # Undecided and not scored yet, or scored by only some of the solicitation's reviewers.
         awaiting_review_count=sum(
@@ -209,12 +218,12 @@ def _solicitation_digest(solicitation, applications):
     )
 
 
-def _send_weekly_digest_email(organization, digests):
+def _send_weekly_digest_email(organization: Organization, summaries: list[SolicitationSummary]) -> None:
     recipient_emails = organization.get_member_emails(role=UserOrganizationMembership.Role.ADMIN)
     if not recipient_emails:
         return
 
-    context = {"organization": organization, "digests": digests}
+    context = {"organization": organization, "summaries": summaries}
     send_mail_async.delay(
         subject=f"Weekly summary of applications to {organization.name}'s solicitations",
         message=render_to_string("solicitation/email/weekly_digest.txt", context),
