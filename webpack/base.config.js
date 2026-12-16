@@ -34,6 +34,10 @@ module.exports = {
       __dirname,
       '../commcare_connect/static/js/organization_profile.js',
     ),
+    application_progress: path.resolve(
+      __dirname,
+      '../commcare_connect/static/js/application_progress.ts',
+    ),
   },
   output: {
     path: path.resolve(__dirname, '../commcare_connect/static/bundles/'),

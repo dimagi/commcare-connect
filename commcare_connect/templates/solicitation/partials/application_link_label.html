@@ -1,0 +1,7 @@
+{% load i18n %}
+{# The label for a link to an organization's application: a draft can still be finished until the deadline. #}
+{% if application.is_editable %}
+  {% translate "Continue application" %}
+{% else %}
+  {% translate "View application" %}
+{% endif %}

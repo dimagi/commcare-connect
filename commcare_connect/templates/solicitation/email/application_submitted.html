@@ -1,0 +1,13 @@
+{% extends "email/base.html" %}
+{% block content %}
+  <p>Hi {{ application.submitter_name }},</p>
+  <p>
+    {{ application.organization.name }} submitted its application to "{{ application.solicitation.title }}" on {{ application.submitted_date|date:"F j, Y H:i T" }}.
+  </p>
+  <p>
+    To follow its status, sign in to Connect, switch to {{ application.organization.name }} as your organization, and open this link:
+    <br>
+    <a href="{{ application_url }}">{{ application_url }}</a>
+  </p>
+  <p>For questions, contact {{ application.solicitation.contact_email }}.</p>
+{% endblock %}

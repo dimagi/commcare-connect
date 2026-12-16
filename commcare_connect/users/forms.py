@@ -1,3 +1,5 @@
+from operator import attrgetter
+
 from allauth.account import app_settings as account_settings
 from allauth.account.forms import SignupForm
 from allauth.socialaccount.forms import SignupForm as SocialSignupForm
@@ -139,4 +141,7 @@ class SelectOrganizationForm(forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["organization"].queryset = Organization.objects.filter(members=user).order_by("name")
+        field = self.fields["organization"]
+        field.queryset = Organization.objects.filter(members=user).order_by("name")
+        # Organization.__str__ is its slug.
+        field.label_from_instance = attrgetter("name")
