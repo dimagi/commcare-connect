@@ -63,6 +63,14 @@ class TestMicroplanningEnablementView:
     def test_bad_body_is_400(self, pm_client, pm_opportunity, body):
         assert _put(pm_client, pm_opportunity, body).status_code == 400
 
+    @pytest.mark.parametrize("content_type", ["application/x-www-form-urlencoded", "multipart/form-data; boundary=x"])
+    def test_empty_form_body_is_400(self, pm_client, pm_opportunity, content_type):
+        # DRF skips the parser for an empty body, and would read the missing `enabled` as false.
+        _put(pm_client, pm_opportunity, {"enabled": True})
+        response = pm_client.generic("PUT", _url(pm_opportunity), "", content_type=content_type)
+        assert response.status_code == 400
+        assert pm_client.get(_url(pm_opportunity)).json() == {"enabled": True}
+
     def test_form_body_is_415(self, pm_client, pm_opportunity):
         # A form without `enabled` would otherwise read as false.
         assert pm_client.put(_url(pm_opportunity), {}, format="multipart").status_code == 415
