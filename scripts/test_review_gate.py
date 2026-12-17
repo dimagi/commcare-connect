@@ -228,3 +228,24 @@ def test_pr_that_adds_the_policy_uses_its_own_and_needs_a_human(tmp_path, capsys
     assert exit_code == 0
     assert "no `.review-gate/policy.yml` on the base commit" in report
     assert "`.review-gate/policy.yml` matches `.review-gate/**`" in report
+
+
+def test_missing_core_flows_doc_fails_closed(tmp_path):
+    gate_repo = init_repo(tmp_path, {".review-gate/policy.yml": POLICY})({"README.md": "hi\n"})
+
+    [reason] = evaluate(gate_repo).reasons
+
+    assert reason.trigger == "protected_flows"
+    assert "missing on the base commit" in reason.detail
+
+
+def test_comment_lists_a_limited_number_of_reasons_and_keeps_multiline_details_in_their_bullet():
+    reasons = [review_gate.Reason("persistence", "paths", f"`m{i}.py`") for i in range(3)]
+    reasons.append(review_gate.Reason("persistence", "makemigrations_check", "found:\nopportunity/0099.py"))
+    verdict = review_gate.Verdict(head_sha="abcdef1", base_sha="0123456", mode="enforce", reasons=reasons)
+
+    limited = review_gate.render_comment(verdict, limit=2)
+    full = review_gate.render_comment(verdict, limit=None)
+
+    assert "- and 2 more; see the job summary" in limited
+    assert "found:\n  opportunity/0099.py" in full

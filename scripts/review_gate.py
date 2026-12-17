@@ -31,6 +31,8 @@ import yaml
 
 POLICY_PATH = ".review-gate/policy.yml"
 COMMENT_MARKER = "<!-- review-gate -->"
+COMMENT_AUTHOR = "github-actions[bot]"
+MAX_LISTED_REASONS = 50
 DJANGO_CHECKS = {"makemigrations_check", "openapi_diff"}
 MIGRATION_DATA_OPERATIONS = {"RunPython", "RunSQL", "RemoveField", "DeleteModel"}
 OUTBOUND_MODULES = {"httpx", "requests"}
@@ -85,8 +87,9 @@ def main(argv=None):
         )
 
     report = render_comment(verdict)
-    print(report)
-    write_job_summary(report)
+    full_report = render_comment(verdict, limit=None)
+    print(full_report)
+    write_job_summary(full_report)
     if args.post:
         post_results(args.repo, verdict, report, policy)
     if policy.get("mode") == "enforce" and verdict.needs_human:
@@ -127,7 +130,9 @@ def evaluate(repo, policy, base, head, run_django=True):
 
 def trigger_reasons(trigger, config, diff, fail_closed, run_django):
     if trigger == "protected_flows":
-        return protected_flow_reasons(diff, config)
+        return run_check(
+            trigger, "core_flows_doc", diff, fail_closed, lambda diff: protected_flow_reasons(diff, config)
+        )
     checks = [check for check in config.get("checks", []) if run_django or check not in DJANGO_CHECKS]
     reasons = path_reasons(trigger, diff.changed_paths, config.get("paths", []))
     for check in checks:
@@ -135,12 +140,14 @@ def trigger_reasons(trigger, config, diff, fail_closed, run_django):
     return reasons
 
 
-def run_check(trigger, check, diff, fail_closed):
-    check_function = CHECKS.get(check)
+def run_check(trigger, check, diff, fail_closed, check_function=None):
+    check_function = check_function or CHECKS.get(check)
     try:
         if check_function is None:
             raise ValueError(f"unknown check {check!r}")
-        return [Reason(trigger, check, detail) for detail in check_function(diff)]
+        return [
+            reason if isinstance(reason, Reason) else Reason(trigger, check, reason) for reason in check_function(diff)
+        ]
     except Exception as error:  # any failure must route the PR to a human
         if not fail_closed:
             raise
@@ -156,7 +163,11 @@ def path_reasons(trigger, changed_paths, patterns):
 
 
 def protected_flow_reasons(diff, config):
-    flows = flows_from_core_flows_doc(diff.repo.show(diff.base, config["source"]) or "")
+    source = config["source"]
+    doc = diff.repo.show(diff.base, source)
+    if doc is None:
+        raise FileNotFoundError(f"`{source}` is missing on the base commit, so no core flow is protected")
+    flows = flows_from_core_flows_doc(doc)
     for name, patterns in (config.get("extra") or {}).items():
         flows.setdefault(name, []).extend(patterns)
     return [
@@ -194,6 +205,8 @@ def makemigrations_check(diff):
     result = run_manage_py(diff.repo.path, ["makemigrations", "--check", "--dry-run"])
     if result.returncode == 0:
         return []
+    if "Migrations for" not in result.stdout:
+        raise RuntimeError(f"`manage.py makemigrations` failed: {result.stderr.strip()[-500:]}")
     return ["`makemigrations --check` found model changes with no migration:\n" + result.stdout.strip()]
 
 
@@ -489,17 +502,25 @@ def format_names(names, limit=10):
 # ---- Reporting ----
 
 
-def render_comment(verdict):
+def render_comment(verdict, limit=MAX_LISTED_REASONS):
     lines = [COMMENT_MARKER, "### Review gate"]
     if verdict.needs_human:
         lines.append(f"**Human review needed** for `{verdict.head_sha[:7]}`:")
-        lines += [f"- **{reason.trigger}** ({reason.check}): {reason.detail}" for reason in verdict.reasons]
+        lines += [render_reason(reason) for reason in verdict.reasons[:limit]]
+        if limit is not None and len(verdict.reasons) > limit:
+            lines.append(f"- and {len(verdict.reasons) - limit} more; see the job summary")
     else:
         lines.append(f"**No human review needed** for `{verdict.head_sha[:7]}`: no trigger in the policy matched.")
     if verdict.mode == "shadow":
         lines.append("")
         lines.append("_Shadow mode: this verdict changes nothing. Review this PR as usual._")
     return "\n".join(lines)
+
+
+def render_reason(reason):
+    # Indent any further lines (makemigrations output) so they stay inside the bullet.
+    detail = reason.detail.replace("\n", "\n  ")
+    return f"- **{reason.trigger}** ({reason.check}): {detail}"
 
 
 def write_job_summary(report):
@@ -523,7 +544,7 @@ def upsert_pr_comment(repo, pr, body):
         comment["id"]
         for page in comments
         for comment in page
-        if comment["body"].startswith(COMMENT_MARKER) and comment["user"]["type"] == "Bot"
+        if comment["body"].startswith(COMMENT_MARKER) and comment["user"]["login"] == COMMENT_AUTHOR
     ]
     if existing:
         gh("api", "--method", "PATCH", f"repos/{repo}/issues/comments/{existing[-1]}", "-f", f"body={body}")
