@@ -30,7 +30,7 @@
           <input type="hidden" name="page_size" value="{{ request.GET.page_size }}">
         {% endif %}
         {% for field in filter.form %}
-          <div class="{% if field.name == 'search' %}simple-input h-10 min-w-48 max-w-72 flex-1{% elif field.name == 'deadline' %}min-w-36{% elif field.name == 'status' or field.name == 'type' %}w-52{% else %}w-36{% endif %}">
+          <div class="{% if field.name == 'search' %}simple-input h-10 min-w-44 max-w-72 flex-1{% elif field.name == 'deadline' %}min-w-36{% elif field.name == 'status' %}w-52{% elif field.name == 'type' %}w-56{% else %}w-36{% endif %}">
             <label class="sr-only" for="{{ field.id_for_label }}">{{ field.label }}</label>
             {% if field.name == "search" %}
               <i class="fa-solid fa-magnifying-glass text-gray-400" aria-hidden="true"></i>
