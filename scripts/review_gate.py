@@ -17,11 +17,11 @@ import ast
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import cache
@@ -62,7 +62,6 @@ class Verdict:
             "base_sha": self.base_sha,
             "verdict": "human" if self.needs_human else "automated",
             "reasons": [asdict(reason) for reason in self.reasons],
-            "policy_sha": self.base_sha,
             "mode": self.mode,
             "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
         }
@@ -174,11 +173,7 @@ def protected_flow_reasons(diff, config):
 def migration_operations(diff):
     details = []
     for path in diff.changed_python_files("commcare_connect/**/migrations/*.py"):
-        source = diff.head_source(path)
-        if source is None or path.endswith("__init__.py"):
-            continue
-        operations = sorted(called_names(source) & MIGRATION_DATA_OPERATIONS)
-        if operations:
+        if operations := sorted(called_names(diff.head_source(path)) & MIGRATION_DATA_OPERATIONS):
             details.append(f"`{path}` uses {', '.join(operations)}: it can rewrite or delete data")
     return details
 
@@ -186,7 +181,7 @@ def migration_operations(diff):
 def model_ast_diff(diff):
     details = []
     for path in diff.changed_python_files("commcare_connect/**/*.py"):
-        if is_test_or_migration(path) or diff.is_persistence_path(path):
+        if is_test_or_migration(path) or is_models_module(path):
             continue
         changed = changed_keys(model_classes(diff.base_source(path)), model_classes(diff.head_source(path)))
         details += [f"model `{name}` in `{path}` changed" for name in changed]
@@ -211,14 +206,8 @@ def openapi_diff(diff):
     if head_schema == base_schema:
         return []
     paths = changed_keys(base_schema.get("paths"), head_schema.get("paths"))
-    components = changed_keys(
-        (base_schema.get("components") or {}).get("schemas"), (head_schema.get("components") or {}).get("schemas")
-    )
-    listed = [
-        f"paths {format_names(paths)}" if paths else "",
-        f"schemas {format_names(components)}" if components else "",
-    ]
-    return [f"the generated API schema changed: {'; '.join(item for item in listed if item) or 'metadata only'}"]
+    schemas = changed_keys(schema_components(base_schema), schema_components(head_schema))
+    return [f"the generated API schema changed: paths {format_names(paths)}; schemas {format_names(schemas)}"]
 
 
 def outbound_calls(diff):
@@ -268,7 +257,9 @@ class Repo:
         self.path = Path(path).resolve()
 
     def git(self, *args, check=True):
-        return subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, text=True, check=check).stdout
+        """Output of a git command; None if it fails and `check` is off."""
+        result = subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, text=True, check=check)
+        return result.stdout if result.returncode == 0 else None
 
     def rev_parse(self, rev):
         return self.git("rev-parse", "--verify", f"{rev}^{{commit}}").strip()
@@ -277,30 +268,21 @@ class Repo:
         return self.git("merge-base", base, head).strip()
 
     def show(self, rev, path):
-        result = subprocess.run(["git", "-C", str(self.path), "show", f"{rev}:{path}"], capture_output=True, text=True)
-        return result.stdout if result.returncode == 0 else None
+        return self.git("show", f"{rev}:{path}", check=False)
 
     def list_files(self, rev, directory):
         return self.git("ls-tree", "-r", "--name-only", rev, "--", directory).splitlines()
 
+    @contextmanager
     def worktree(self, rev):
-        return _Worktree(self, rev)
-
-
-class _Worktree:
-    def __init__(self, repo, rev):
-        self.repo = repo
-        self.rev = rev
-        self.directory = None
-
-    def __enter__(self):
-        self.directory = Path(tempfile.mkdtemp(prefix="review-gate-")) / "base"
-        self.repo.git("worktree", "add", "--detach", str(self.directory), self.rev)
-        return self.directory
-
-    def __exit__(self, *exc):
-        self.repo.git("worktree", "remove", "--force", str(self.directory), check=False)
-        shutil.rmtree(self.directory.parent, ignore_errors=True)
+        """A temporary checkout of `rev`, removed afterwards."""
+        with tempfile.TemporaryDirectory(prefix="review-gate-") as parent:
+            directory = Path(parent) / "checkout"
+            self.git("worktree", "add", "--detach", str(directory), rev)
+            try:
+                yield directory
+            finally:
+                self.git("worktree", "remove", "--force", str(directory), check=False)
 
 
 class Diff:
@@ -315,11 +297,8 @@ class Diff:
 
     def _changed_paths(self):
         # Both sides of a rename count: moving a protected file out of its folder is a change to it.
-        paths = []
-        for line in self.repo.git("diff", "--name-status", "-M", self.base, self.head).splitlines():
-            status, *names = line.split("\t")
-            paths += [name for name in names if name not in paths]
-        return paths
+        lines = self.repo.git("diff", "--name-status", "-M", self.base, self.head).splitlines()
+        return list(dict.fromkeys(name for line in lines for name in line.split("\t")[1:]))
 
     def changed_python_files(self, pattern):
         return [path for path in self.changed_paths if path.endswith(".py") and matches(path, pattern)]
@@ -330,53 +309,38 @@ class Diff:
     def head_source(self, path):
         return self.repo.show(self.head, path)
 
-    def is_persistence_path(self, path):
-        return matches(path, "commcare_connect/**/models.py") or matches(path, "commcare_connect/**/models/*.py")
-
     def base_app_imports(self, app):
         if app not in self._base_app_imports:
-            targets = set()
-            for path in self.repo.list_files(self.base, f"commcare_connect/{app}"):
-                if path.endswith(".py") and not is_test_or_migration(path):
-                    targets |= imported_apps(path, self.base_source(path))
-            self._base_app_imports[app] = targets - {app}
+            paths = self.repo.list_files(self.base, f"commcare_connect/{app}")
+            modules = [path for path in paths if path.endswith(".py") and not is_test_or_migration(path)]
+            self._base_app_imports[app] = set().union(*(imported_apps(p, self.base_source(p)) for p in modules)) - {
+                app
+            }
         return self._base_app_imports[app]
 
 
-def parse(source):
-    if source is None:
-        return None
+def walk(source):
+    """Every node of a module's syntax tree; none for a missing or unparsable file."""
     try:
-        return ast.parse(source)
+        return list(ast.walk(ast.parse(source))) if source is not None else []
     except SyntaxError:
-        return None
+        return []
 
 
 def called_names(source):
-    tree = parse(source)
-    if tree is None:
-        return set()
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            names.add(func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", ""))
-    return names
+    return {name_of(node.func) for node in walk(source) if isinstance(node, ast.Call)}
 
 
 def model_classes(source):
     """Map each Django model class name to a dump of its definition, to compare two versions."""
-    tree = parse(source)
-    if tree is None:
-        return {}
     return {
         node.name: ast.dump(node)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ClassDef) and any(base_name(base).endswith("Model") for base in node.bases)
+        for node in walk(source)
+        if isinstance(node, ast.ClassDef) and any(name_of(base).endswith("Model") for base in node.bases)
     }
 
 
-def base_name(node):
+def name_of(node):
     if isinstance(node, ast.Attribute):
         return node.attr
     if isinstance(node, ast.Name):
@@ -385,10 +349,7 @@ def base_name(node):
 
 
 def outbound_call_sources(source):
-    tree = parse(source)
-    if tree is None:
-        return []
-    return [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call) and is_outbound(node.func)]
+    return [ast.unparse(node) for node in walk(source) if isinstance(node, ast.Call) and is_outbound(node.func)]
 
 
 def is_outbound(func):
@@ -399,11 +360,8 @@ def is_outbound(func):
 
 def imported_apps(path, source):
     """The top-level `commcare_connect` apps a module imports, relative imports included."""
-    tree = parse(source)
-    if tree is None:
-        return set()
     package = path.removesuffix(".py").split("/")[:-1]
-    modules = [module for node in ast.walk(tree) for module in imported_modules(node, package)]
+    modules = [module for node in walk(source) for module in imported_modules(node, package)]
     return {app for module in modules if (app := app_of_module(module))}
 
 
@@ -423,7 +381,7 @@ def app_of_module(module):
 def resolve_import(package, module, level):
     if level == 0:
         return module or ""
-    parent = package[: len(package) - (level - 1)] if level > 1 else package
+    parent = package[: len(package) - level + 1]
     return ".".join(parent + ([module] if module else []))
 
 
@@ -432,6 +390,11 @@ def app_of(path):
     if len(parts) > 2 and parts[0] == "commcare_connect":
         return parts[1]
     return None
+
+
+def is_models_module(path):
+    parts = path.split("/")
+    return parts[-1] == "models.py" or "models" in parts[:-1]
 
 
 def is_test_or_migration(path):
@@ -512,7 +475,13 @@ def changed_keys(base, head):
     return sorted(key for key in base.keys() | head.keys() if base.get(key) != head.get(key))
 
 
+def schema_components(schema):
+    return (schema.get("components") or {}).get("schemas")
+
+
 def format_names(names, limit=10):
+    if not names:
+        return "none"
     listed = ", ".join(f"`{name}`" for name in names[:limit])
     return listed + (f" and {len(names) - limit} more" if len(names) > limit else "")
 
