@@ -1,11 +1,20 @@
 import logging
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from allauth.utils import build_absolute_uri
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Prefetch
 from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
+from waffle import switch_is_active
 
+from commcare_connect.flags.switch_names import SOLICITATIONS
+from commcare_connect.organization.models import Organization, UserOrganizationMembership
 from commcare_connect.solicitation.models import (
     Solicitation,
     SolicitationApplication,
@@ -119,3 +128,89 @@ def _take_scheduled_solicitations_live():
     if live_ids:
         logger.info("Took %s scheduled solicitation(s) live", len(live_ids))
     send_solicitation_invite_emails(held_invitation_ids)
+
+
+@celery_app.task()
+def send_weekly_application_digests() -> None:
+    """Runs weekly to email the admins of each program manager organization the applications submitted to its
+    solicitations in the past week."""
+    if not switch_is_active(SOLICITATIONS):
+        return
+
+    # The digest links to pages only program manager organizations can open.
+    organizations = Organization.objects.filter(program_manager=True)
+    since = timezone.now() - timedelta(weeks=1)
+    for organization, summaries in build_solicitation_summaries(organizations, since=since).items():
+        try:
+            _send_weekly_digest_email(organization, summaries)
+        except Exception:
+            logger.exception("Failed to send the weekly solicitation digest for organization %s", organization.pk)
+
+
+@dataclass
+class SolicitationSummary:
+    """One solicitation's section of an organization's weekly digest email."""
+
+    solicitation: Solicitation
+    # By applicant name.
+    new_applications: list[SolicitationApplication]
+    applications_url: str
+
+
+def build_solicitation_summaries(
+    organizations: Iterable[Organization], since: datetime
+) -> dict[Organization, list[SolicitationSummary]]:
+    """Returns, grouped by organization, a summary of each of its solicitations that received applications since
+    `since`. Organizations with no new applications are left out.
+
+    Applications later withdrawn are left out."""
+    new_applications = SolicitationApplication.objects.filter(submitted_date__gte=since).exclude(
+        status__in=SolicitationApplication.NON_RESPONSE_STATUSES
+    )
+    solicitations = (
+        Solicitation.objects.filter(organization__in=organizations)
+        .filter(Exists(new_applications.filter(solicitation=OuterRef("pk"))))
+        .select_related("organization")
+        .prefetch_related(
+            Prefetch(
+                "applications",
+                queryset=new_applications.select_related("organization").order_by("organization__name", "pk"),
+                to_attr="new_applications",
+            )
+        )
+        .order_by("application_deadline", "pk")
+    )
+
+    summaries = defaultdict(list)
+    for solicitation in solicitations:
+        summaries[solicitation.organization].append(_summarise_solicitation(solicitation))
+    return dict(summaries)
+
+
+def _summarise_solicitation(solicitation: Solicitation) -> SolicitationSummary:
+    return SolicitationSummary(
+        solicitation=solicitation,
+        new_applications=solicitation.new_applications,
+        applications_url=build_absolute_uri(
+            None,
+            reverse(
+                "received_applications:list",
+                args=[solicitation.organization.slug],
+                query={"solicitation": solicitation.solicitation_id},
+            ),
+        ),
+    )
+
+
+def _send_weekly_digest_email(organization: Organization, summaries: list[SolicitationSummary]) -> None:
+    recipient_emails = organization.get_member_emails(role=UserOrganizationMembership.Role.ADMIN)
+    if not recipient_emails:
+        return
+
+    context = {"organization": organization, "summaries": summaries}
+    send_mail_async.delay(
+        subject=f"Weekly summary of applications to {organization.name}'s solicitations",
+        message=render_to_string("solicitation/email/weekly_digest.txt", context),
+        recipient_list=recipient_emails,
+        html_message=render_to_string("solicitation/email/weekly_digest.html", context),
+    )
