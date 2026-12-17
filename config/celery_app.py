@@ -21,7 +21,7 @@ app.autodiscover_tasks()
 
 @task_retry.connect
 def sentry_log_retry(request=None, reason=None, einfo=None, **kwargs):
-    with sentry_sdk.push_scope() as scope:
+    with sentry_sdk.new_scope() as scope:
         if request:
             scope.set_tag("celery_task", request.task)
             scope.set_tag("retries", request.retries)
