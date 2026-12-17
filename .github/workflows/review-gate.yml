@@ -1,0 +1,85 @@
+# Review gate
+#
+# Decides whether a PR needs a human reviewer, using the rules in .review-gate/policy.yml (read
+# from the PR's base commit) and the checks in scripts/review_gate.py. It posts its verdict as a
+# comment on the PR, replaced on every push, and, when the policy names a log issue, adds one
+# comment per run to that issue.
+#
+# In shadow mode (the policy's `mode`) the job always passes and the verdict changes nothing.
+# In enforce mode the job fails when a human is needed, so this check can be made required.
+#
+# Notes:
+# - Runs on every push, not only when a PR opens: a new commit can add a migration to a PR that
+#   was low risk before, so each verdict covers one commit and a push replaces it. GitHub has no
+#   separate event for a changed base branch; it arrives as `edited`, and the job skips other edits.
+# - Uses `pull_request`, not `pull_request_target`: the Django checks run the PR's code, so they
+#   must not run with a write token on fork PRs. Forks and Dependabot get a read-only token,
+#   so the job skips them, as claude-code-review.yml does.
+# - Drafts are skipped; marking a PR ready runs the gate.
+# - A change to this workflow, the policy or the gate script always needs a human, so a PR can't
+#   quietly weaken the gate it is judged by.
+
+name: Review gate
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Review gate
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && !github.event.pull_request.draft
+      && (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    # On the job, not the workflow: a skipped run (a title edit) must not cancel a real one.
+    concurrency:
+      group: review-gate-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write # the verdict comment
+      issues: write # the shadow log issue
+    steps:
+      - name: Checkout the PR's head commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # the merge base and the base commit's policy
+          persist-credentials: false
+
+      - name: Install Geo Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            binutils \
+            gdal-bin \
+            libproj-dev
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Dependencies
+        run: uv sync --frozen
+
+      - name: Run the review gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          # makemigrations and the schema need settings, not a database.
+          DJANGO_SETTINGS_MODULE: config.settings.test
+          DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/postgres'
+        run: >-
+          uv run python scripts/review_gate.py
+          --base "$BASE_SHA" --head "$HEAD_SHA"
+          --pr "$PR_NUMBER" --repo "$REPOSITORY" --post
