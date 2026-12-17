@@ -31,6 +31,7 @@ from commcare_connect.opportunity.models import (
 )
 from commcare_connect.opportunity.models.learn import resolve_time_estimate
 from commcare_connect.opportunity.tests.factories import (
+    AssessmentFactory,
     AssignedTaskFactory,
     BilledEntityFactory,
     CompletedModuleFactory,
@@ -291,6 +292,45 @@ def test_learn_progress(opportunity: Opportunity):
         CompletedModuleFactory(module=learn_module, opportunity_access=access_1)
     assert access_1.learn_progress == 100
     assert access_2.learn_progress == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "module_count, completed_count, passing_score, assessments, expected",
+    [
+        (2, 2, 70, [True], True),
+        (2, 2, 70, [False, True], True),
+        (2, 1, 70, [True], False),
+        (2, 2, 70, [], False),
+        (2, 2, 70, [False], False),
+        # An app without learn modules has nothing left to learn.
+        (0, 0, 70, [True], True),
+        # An app without a passing score has no assessment to pass.
+        (2, 2, None, [], True),
+    ],
+)
+def test_is_learning_requirements_met(
+    opportunity: Opportunity, module_count, completed_count, passing_score, assessments, expected
+):
+    opportunity.learn_app.passing_score = passing_score
+    opportunity.learn_app.save()
+    access = OpportunityAccessFactory(opportunity=opportunity)
+    learn_modules = LearnModuleFactory.create_batch(module_count, app=opportunity.learn_app)
+    for learn_module in learn_modules[:completed_count]:
+        CompletedModuleFactory(module=learn_module, opportunity=opportunity, opportunity_access=access)
+    for passed in assessments:
+        AssessmentFactory(opportunity_access=access, passed=passed)
+
+    assert access.is_learning_requirements_met is expected
+
+
+@pytest.mark.django_db
+def test_is_learning_requirements_met_without_learn_app(opportunity: Opportunity):
+    opportunity.learn_app = None
+    opportunity.save()
+    access = OpportunityAccessFactory(opportunity=opportunity)
+
+    assert access.is_learning_requirements_met is True
 
 
 @pytest.mark.django_db
