@@ -1,6 +1,7 @@
 import csv
 import io
 import itertools
+import logging
 from unittest import mock
 
 import httpx
@@ -28,6 +29,7 @@ from commcare_connect.microplanning.tasks import (
     _overlap_percent,
     cluster_work_areas_task,
     import_work_areas_task,
+    parse_polygon_geometry,
     send_work_area_assignment_notification,
     send_work_area_reassignment_notification,
     sync_work_area_group_cases,
@@ -978,6 +980,44 @@ def test_implementation_area_row_validations(opportunity, row, expected_error):
     result = ImplementationAreaCSVImporter(opportunity.id, content).run()
     assert expected_error in result["errors"]
     assert result["errors"][expected_error] == [2]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "row,expected_error",
+    [
+        pytest.param(f'Ward,"77.1, 28.6","{IA_POLY}"', "Centroid must be in 'lon lat' format", id="comma-centroid"),
+        pytest.param(f'Ward,nan 28.6,"{IA_POLY}"', "Centroid must be in 'lon lat' format", id="nan-centroid"),
+        pytest.param(
+            'Ward,77.1 28.6,"POLYGON((77, 28, 78, 28, 78, 29, 77, 28))"',
+            "Invalid WKT format for Boundary(Polygon).",
+            id="comma-boundary",
+        ),
+        pytest.param(
+            'Ward,77.1 28.6,"POINT(77, 28)"', "Invalid WKT format for Boundary(Polygon).", id="malformed-other-wkt"
+        ),
+    ],
+)
+def test_malformed_geometry_is_rejected_without_geos_error_log(opportunity, caplog, row, expected_error):
+    content = io.StringIO(f"{IA_HEADER}\n{row}\n")
+    with caplog.at_level(logging.ERROR, logger="django.contrib.gis"):
+        result = ImplementationAreaCSVImporter(opportunity.id, content).run()
+    assert result["errors"][expected_error] == [2]
+    assert not [r for r in caplog.records if r.name == "django.contrib.gis"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        IA_POLY,
+        "POLYGON ((77 28, 78 28, 78 29, 77 29, 77 28), (77.2 28.2, 77.4 28.2, 77.4 28.4, 77.2 28.2))",
+        "SRID=4326;POLYGON((77 28,78 28,78 29,77 28))",
+        "polygon z ((77 28 1, 78 28 1, 78 29 1, 77 28 1))",
+        "POLYGON((-7.7e1 2.8E1, 78 28, 78 29, -77 28))",
+    ],
+)
+def test_parse_polygon_geometry_accepts_valid_polygons(value):
+    assert parse_polygon_geometry(value).geom_type == "Polygon"
 
 
 @pytest.mark.django_db
