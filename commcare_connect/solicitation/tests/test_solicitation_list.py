@@ -139,6 +139,13 @@ class TestListView:
 
         assert empty_text in response.context["table"].empty_text
 
+    def test_filters_keep_the_sort_and_page_size(self, program_manager_org):
+        content = self.client.get(list_url(program_manager_org), {"sort": "title", "page_size": "50"}).content.decode()
+
+        form = re.search(r"<form[^>]*hx-trigger=[^>]*>(.*?)</form>", content, re.S).group(1)
+        assert '<input type="hidden" name="sort" value="title">' in form
+        assert '<input type="hidden" name="page_size" value="50">' in form
+
     def test_every_filter_is_in_the_title_bar_and_applies_on_change(self, program_manager_org):
         content = self.client.get(list_url(program_manager_org)).content.decode()
 
