@@ -126,6 +126,19 @@ class TestListView:
         assert response.context["filters_applied_count"] == applied_count
         assert ("Clear filters" in response.content.decode()) is bool(applied_count)
 
+    @pytest.mark.parametrize(
+        "params, empty_text",
+        [
+            ({}, "No solicitations yet."),
+            ({"search": "nothing like this"}, "No solicitations match these filters."),
+            ({"status": ["bogus"]}, "These filters can't be applied."),
+        ],
+    )
+    def test_empty_list_says_why(self, program_manager_org, params, empty_text):
+        response = self.client.get(list_url(program_manager_org), params)
+
+        assert empty_text in response.context["table"].empty_text
+
     def test_every_filter_is_in_the_title_bar_and_applies_on_change(self, program_manager_org):
         content = self.client.get(list_url(program_manager_org)).content.decode()
 

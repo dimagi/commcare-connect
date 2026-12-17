@@ -84,6 +84,16 @@ class SolicitationListView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMi
     def get_paginate_by(self, table_data):
         return get_validated_page_size(self.request)
 
+    def get_table_kwargs(self):
+        """An empty list says whether the filters matched nothing or were refused, and why."""
+        form = self.filterset.form
+        if form.is_bound and not form.is_valid():
+            reasons = " ".join(str(error) for errors in form.errors.values() for error in errors)
+            return {"empty_text": _("These filters can't be applied. %(reasons)s") % {"reasons": reasons}}
+        if self._filters_applied():
+            return {"empty_text": _("No solicitations match these filters.")}
+        return {}
+
     def get_queryset(self):
         return (
             Solicitation.objects.filter(organization=self.request.org)
