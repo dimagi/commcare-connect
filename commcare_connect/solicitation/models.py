@@ -268,8 +268,6 @@ class SolicitationApplication(BaseModel):
 
     # Drafts haven't been sent yet and withdrawn applications were taken back, so neither is a response.
     NON_RESPONSE_STATUSES = (Status.DRAFT, Status.WITHDRAWN)
-    # Sent and still waiting for the PM to decide on.
-    UNDECIDED_STATUSES = (Status.SUBMITTED, Status.UNDER_REVIEW)
 
     application_id = models.UUIDField(editable=False, default=uuid4, unique=True)
     solicitation = models.ForeignKey(Solicitation, on_delete=models.CASCADE, related_name="applications")

@@ -1,6 +1,7 @@
-from decimal import Decimal
+from datetime import timedelta
 
 import pytest
+from django.utils import timezone
 from waffle.testutils import override_switch
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
@@ -9,9 +10,7 @@ from commcare_connect.solicitation.models import Solicitation, SolicitationAppli
 from commcare_connect.solicitation.tasks import build_solicitation_summaries, send_weekly_application_digests
 from commcare_connect.solicitation.tests.factories import (
     SolicitationApplicationFactory,
-    SolicitationApplicationReviewFactory,
     SolicitationFactory,
-    SolicitationReviewerFactory,
 )
 from commcare_connect.users.tests.factories import OrganizationFactory, ProgramManagerOrgWithUsersFactory
 
@@ -26,108 +25,65 @@ def solicitation(program_manager_org):
     return SolicitationFactory(organization=program_manager_org, status=Status.ACTIVE)
 
 
-def _application(solicitation, status=AppStatus.UNDER_REVIEW, scores=()):
-    application = SolicitationApplicationFactory(solicitation=solicitation, status=status)
-    for score in scores:
-        SolicitationApplicationReviewFactory(application=application, overall_score=score, submitted=True)
-    return application
+@pytest.fixture
+def since():
+    return timezone.now() - timedelta(weeks=1)
 
 
-def test_summary_counts_applications_and_lists_scores(solicitation):
-    """Counts the applications on an open solicitation by status and lists the scored ones.
-
-    Pending review: the submitted one, the unscored one under review, and the one with only a draft review (3).
-    Scored applications with no reviews outstanding are not pending. Drafts: 1. The withdrawn application is not
-    counted anywhere. Scored applications are listed highest average first and include decided ones, such as the
-    rejected application."""
-    _application(solicitation, status=AppStatus.DRAFT)
-    _application(solicitation, status=AppStatus.SUBMITTED)
-    _application(solicitation, status=AppStatus.UNDER_REVIEW)
-    _application(solicitation, status=AppStatus.WITHDRAWN)
-    # A review still in draft is not a score, so its application is still pending review.
-    draft_reviewed = _application(solicitation)
-    SolicitationApplicationReviewFactory(application=draft_reviewed, overall_score=90)
-    low = _application(solicitation, scores=[40])
-    high = _application(solicitation, scores=[80, 90])
-    rejected = _application(solicitation, status=AppStatus.REJECTED, scores=[20])
-
-    [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
-
-    assert summary.solicitation == solicitation
-    assert summary.pending_review_count == 3
-    assert summary.draft_count == 1
-    assert [(application, application.average_score) for application in summary.scored_applications] == [
-        (high, Decimal("85")),
-        (low, Decimal("40")),
-        (rejected, Decimal("20")),
-    ]
-
-
-def test_partly_reviewed_application_is_pending_review_and_scored(solicitation):
-    """An application reviewed by one of its two reviewers is both counted as pending review and listed with its
-    score."""
-    reviewer, _other_reviewer = SolicitationReviewerFactory.create_batch(2, solicitation=solicitation)
-    application = _application(solicitation)
-    SolicitationApplicationReviewFactory(
-        application=application, reviewer=reviewer.user, overall_score=70, submitted=True
+def _application(solicitation, status=AppStatus.UNDER_REVIEW, days_ago=1, name=None):
+    """An application submitted `days_ago` days ago; pass None for one never submitted."""
+    extra = {"organization__name": name} if name else {}
+    submitted_date = timezone.now() - timedelta(days=days_ago) if days_ago is not None else None
+    return SolicitationApplicationFactory(
+        solicitation=solicitation, status=status, submitted_date=submitted_date, **extra
     )
 
-    [summary] = build_solicitation_summaries([solicitation.organization])[solicitation.organization]
 
-    assert summary.pending_review_count == 1
-    assert summary.scored_applications == [application]
+def test_summary_lists_applications_submitted_since(solicitation, since):
+    """Lists the applications submitted since the given date by applicant name, whatever their status now,
+    including ones already decided. Older applications, drafts and withdrawn applications are left out."""
+    submitted = _application(solicitation, status=AppStatus.SUBMITTED, name="Charlie")
+    under_review = _application(solicitation, name="Alpha")
+    rejected = _application(solicitation, status=AppStatus.REJECTED, name="Bravo")
+    _application(solicitation, days_ago=8)
+    _application(solicitation, status=AppStatus.DRAFT, days_ago=None)
+    _application(solicitation, status=AppStatus.WITHDRAWN)
 
+    [summary] = build_solicitation_summaries([solicitation.organization], since=since)[solicitation.organization]
 
-def test_closed_solicitation_leaves_out_drafts(program_manager_org):
-    """A closed solicitation still gets a summary while it has an application to decide on, but its drafts are not
-    counted, because they can no longer be submitted."""
-    solicitation = SolicitationFactory(organization=program_manager_org, status=Status.CLOSED)
-    _application(solicitation)
-    _application(solicitation, status=AppStatus.DRAFT)
-
-    [summary] = build_solicitation_summaries([program_manager_org])[program_manager_org]
-
-    assert (summary.pending_review_count, summary.draft_count) == (1, 0)
+    assert summary.solicitation == solicitation
+    assert summary.new_applications == [under_review, rejected, submitted]
 
 
 @pytest.mark.parametrize(
-    "status, application_status, included",
+    "status, days_ago",
     [
-        (Status.ACTIVE, AppStatus.UNDER_REVIEW, True),
-        (Status.ACTIVE, AppStatus.DRAFT, True),
-        (Status.ACTIVE, None, False),  # nothing to report
-        (Status.CLOSED, AppStatus.UNDER_REVIEW, True),  # still being reviewed after its deadline
-        (Status.CLOSED, AppStatus.REJECTED, False),  # every application decided
-        (Status.CLOSED, AppStatus.DRAFT, False),  # drafts can no longer be submitted
-        (Status.CANCELLED, AppStatus.UNDER_REVIEW, False),
+        (AppStatus.UNDER_REVIEW, 8),  # submitted before the past week
+        (AppStatus.DRAFT, None),
+        (AppStatus.WITHDRAWN, 1),
     ],
 )
-def test_summaries_include_solicitations_with_work_left(program_manager_org, status, application_status, included):
-    """Which solicitations get a summary, by solicitation status and the status of its one application."""
-    solicitation = SolicitationFactory(organization=program_manager_org, status=status)
-    if application_status:
-        _application(solicitation, status=application_status)
+def test_summaries_leave_out_solicitations_without_new_applications(solicitation, since, status, days_ago):
+    """A solicitation whose only application is not new gets no summary, so its organization is left out."""
+    _application(solicitation, status=status, days_ago=days_ago)
 
-    summaries = build_solicitation_summaries([program_manager_org])
-
-    assert [summary.solicitation for summary in summaries.get(program_manager_org, [])] == (
-        [solicitation] if included else []
-    )
+    assert build_solicitation_summaries([solicitation.organization], since=since) == {}
 
 
-def test_summaries_leave_out_other_organizations(solicitation, program_manager_org):
-    """Only the given organizations' solicitations are summarised; another organization's solicitation with an
+def test_summaries_leave_out_other_organizations(solicitation, program_manager_org, since):
+    """Only the given organizations' solicitations are summarised; another organization's solicitation with a new
     application is ignored."""
     _application(SolicitationFactory(status=Status.ACTIVE))
     _application(solicitation)
 
-    assert list(build_solicitation_summaries([program_manager_org])) == [program_manager_org]
+    assert list(build_solicitation_summaries([program_manager_org], since=since)) == [program_manager_org]
 
 
 def test_sends_digest_to_organization_admins(solicitation, mock_send_mail, solicitations_on):
     """The email goes to the organization's admins, and both the text and HTML versions show the solicitation's
-    title, the average score rounded to a whole number out of 100, and "No reviewers" when none are assigned."""
-    _application(solicitation, scores=[84.6])
+    title and each new applicant's name and status, and nothing about older applications or the deadline."""
+    application = _application(solicitation)
+    _application(solicitation, days_ago=8, name="Old Applicant")
 
     send_weekly_application_digests()
 
@@ -136,9 +92,10 @@ def test_sends_digest_to_organization_admins(solicitation, mock_send_mail, solic
     assert call.kwargs["recipient_list"] == admin_emails
     for body in (call.kwargs["message"], call.kwargs["html_message"]):
         assert solicitation.title in body
-        # Rounded and labelled the way the received applications page shows them.
-        assert "85/100" in body
-        assert "No reviewers" in body
+        assert application.organization.name in body
+        assert "Under Review" in body
+        assert "Old Applicant" not in body
+        assert "deadline" not in body
 
 
 def test_sends_one_digest_per_organization_listing_each_solicitation(
@@ -155,18 +112,6 @@ def test_sends_one_digest_per_organization_listing_each_solicitation(
     for body in (call.kwargs["message"], call.kwargs["html_message"]):
         assert solicitation.title in body
         assert other.title in body
-
-
-def test_digest_leaves_out_zero_pending_review_count(solicitation, mock_send_mail, solicitations_on):
-    """A solicitation with only a draft shows the draft line and no "pending review" line."""
-    _application(solicitation, status=AppStatus.DRAFT)
-
-    send_weekly_application_digests()
-
-    [call] = mock_send_mail.delay.call_args_list
-    for body in (call.kwargs["message"], call.kwargs["html_message"]):
-        assert "1 draft application not yet submitted" in body
-        assert "pending review" not in body
 
 
 def test_one_failed_digest_does_not_stop_the_others(solicitation, mock_send_mail, solicitations_on):

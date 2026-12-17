@@ -2,13 +2,15 @@ import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from allauth.utils import build_absolute_uri
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch
 from django.db.models.functions import Now
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from waffle import switch_is_active
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
@@ -130,14 +132,15 @@ def _take_scheduled_solicitations_live():
 
 @celery_app.task()
 def send_weekly_application_digests() -> None:
-    """Runs weekly to email the admins of each program manager organization a summary of the applications to its
-    solicitations."""
+    """Runs weekly to email the admins of each program manager organization the applications submitted to its
+    solicitations in the past week."""
     if not switch_is_active(SOLICITATIONS):
         return
 
     # The digest links to pages only program manager organizations can open.
     organizations = Organization.objects.filter(program_manager=True)
-    for organization, summaries in build_solicitation_summaries(organizations).items():
+    since = timezone.now() - timedelta(weeks=1)
+    for organization, summaries in build_solicitation_summaries(organizations, since=since).items():
         try:
             _send_weekly_digest_email(organization, summaries)
         except Exception:
@@ -149,63 +152,45 @@ class SolicitationSummary:
     """One solicitation's section of an organization's weekly digest email."""
 
     solicitation: Solicitation
-    pending_review_count: int
-    draft_count: int
-    # Highest average score first.
-    scored_applications: list[SolicitationApplication]
+    # By applicant name.
+    new_applications: list[SolicitationApplication]
     applications_url: str
 
 
 def build_solicitation_summaries(
-    organizations: Iterable[Organization],
+    organizations: Iterable[Organization], since: datetime
 ) -> dict[Organization, list[SolicitationSummary]]:
-    """Returns a summary of each organization's solicitations, grouped by organization, for its weekly digest email.
+    """Returns, grouped by organization, a summary of each of its solicitations that received applications since
+    `since`. Organizations with no new applications are left out.
 
-    Covers open solicitations with applications, and closed ones with applications still to decide on. Organizations
-    with nothing to report are left out."""
-    undecided = SolicitationApplication.objects.filter(
-        solicitation=OuterRef("pk"), status__in=SolicitationApplication.UNDECIDED_STATUSES
-    )
-    applications = (
-        SolicitationApplication.objects.exclude(status=SolicitationApplication.Status.WITHDRAWN)
-        .with_review_summary()
-        .select_related("organization")
-        .order_by(F("average_score").desc(nulls_last=True), "pk")
+    Applications later withdrawn are left out."""
+    new_applications = SolicitationApplication.objects.filter(submitted_date__gte=since).exclude(
+        status__in=SolicitationApplication.NON_RESPONSE_STATUSES
     )
     solicitations = (
         Solicitation.objects.filter(organization__in=organizations)
-        .filter(Q(status=Solicitation.Status.ACTIVE) | Q(Exists(undecided), status=Solicitation.Status.CLOSED))
+        .filter(Exists(new_applications.filter(solicitation=OuterRef("pk"))))
         .select_related("organization")
-        .prefetch_related(Prefetch("applications", queryset=applications, to_attr="listed_applications"))
+        .prefetch_related(
+            Prefetch(
+                "applications",
+                queryset=new_applications.select_related("organization").order_by("organization__name", "pk"),
+                to_attr="new_applications",
+            )
+        )
         .order_by("application_deadline", "pk")
     )
 
     summaries = defaultdict(list)
     for solicitation in solicitations:
-        summary = _summarise_solicitation(solicitation, solicitation.listed_applications)
-        if summary.pending_review_count or summary.draft_count or summary.scored_applications:
-            summaries[solicitation.organization].append(summary)
+        summaries[solicitation.organization].append(_summarise_solicitation(solicitation))
     return dict(summaries)
 
 
-def _summarise_solicitation(
-    solicitation: Solicitation, applications: list[SolicitationApplication]
-) -> SolicitationSummary:
+def _summarise_solicitation(solicitation: Solicitation) -> SolicitationSummary:
     return SolicitationSummary(
         solicitation=solicitation,
-        # Undecided and not scored yet, or scored by only some of the solicitation's reviewers.
-        pending_review_count=sum(
-            application.status in SolicitationApplication.UNDECIDED_STATUSES
-            and (application.average_score is None or application.reviewed_count < application.reviewer_count)
-            for application in applications
-        ),
-        # Drafts on a closed solicitation can no longer be submitted.
-        draft_count=sum(application.status == SolicitationApplication.Status.DRAFT for application in applications)
-        if solicitation.is_open
-        else 0,
-        # TODO: leave scores out for reviewers who haven't submitted yet once hide_scores_until_submit is enforced;
-        # the received applications page doesn't enforce it either.
-        scored_applications=[application for application in applications if application.average_score is not None],
+        new_applications=solicitation.new_applications,
         applications_url=build_absolute_uri(
             None,
             reverse(

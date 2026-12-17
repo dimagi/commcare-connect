@@ -1,13 +1,9 @@
 {% extends "email/base.txt" %}
 {% block content %}Hi,
 
-Here is this week's summary of the applications to {{ organization.name }}'s solicitations.
+Here are the applications submitted to {{ organization.name }}'s solicitations in the past week.
 {% for summary in summaries %}
-{{ summary.solicitation.title }} ({{ summary.solicitation.get_status_display }}, deadline {{ summary.solicitation.application_deadline|date:"j M Y" }})
-{{ summary.applications_url }}{% if summary.pending_review_count %}
-- {{ summary.pending_review_count }} application{{ summary.pending_review_count|pluralize }} pending review{% endif %}{% if summary.draft_count %}
-- {{ summary.draft_count }} draft application{{ summary.draft_count|pluralize }} not yet submitted{% endif %}{% if summary.scored_applications %}
-
-Scored applications (average score, reviews submitted):{% for application in summary.scored_applications %}
-- {{ application.organization.name }}{% if application.shortlisted %} (shortlisted){% endif %}, {{ application.get_status_display }}: {{ application.average_score|floatformat:0 }}/100, {% if application.reviewer_count %}{{ application.reviewed_count }}/{{ application.reviewer_count }}{% else %}No reviewers{% endif %}{% endfor %}{% endif %}
-{% endfor %}{% endblock %}
+{{ summary.solicitation.title }}
+{{ summary.applications_url }}
+{% for application in summary.new_applications %}- {{ application.organization.name }}: {{ application.get_status_display }}{% if application.shortlisted %} (shortlisted){% endif %}
+{% endfor %}{% endfor %}{% endblock %}
