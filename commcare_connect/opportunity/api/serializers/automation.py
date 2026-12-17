@@ -107,7 +107,7 @@ class PaymentUnitListCreateSerializer(serializers.Serializer):
         opportunity = self.context["opportunity"]
         created = []
         for pu_data in validated_data["payment_units"]:
-            pu = PaymentUnit.objects.create(
+            pu = PaymentUnit(
                 opportunity=opportunity,
                 name=pu_data["name"],
                 description=pu_data.get("description", ""),
@@ -118,6 +118,8 @@ class PaymentUnitListCreateSerializer(serializers.Serializer):
                 start_date=pu_data.get("start_date"),
                 end_date=pu_data.get("end_date"),
             )
+            pu.pay_rate_created_by = self.context["request"].user.email
+            pu.save()
             self._assign_deliver_units(pu_data.get("required_deliver_units", []), pu, optional=False)
             self._assign_deliver_units(pu_data.get("optional_deliver_units", []), pu, optional=True)
             created.append(pu)

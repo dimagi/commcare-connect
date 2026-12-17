@@ -1,0 +1,24 @@
+{% load i18n %}
+{# Rate History's Status cell: a pay rate's badge and edits toggle; blank on its edit rows #}
+{% if record.status %}
+  <div class="flex items-center gap-3">
+    <span class="badge badge-md {{ record.badge_class }}">{{ record.status.label }}</span>
+    {% if record.edits %}
+      <button type="button"
+              class="button-text text-xs"
+              @click="open = !open"
+              :aria-expanded="open.toString()">
+        {% blocktranslate count counter=record.edits|length %}{{ counter }} edit{% plural %}{{ counter }} edits{% endblocktranslate %}
+        <span class="sr-only">{% blocktranslate with date=record.effective_from|date:"d-M-Y" %}to the rate effective {{ date }}{% endblocktranslate %}</span>
+        <i class="fa-solid fa-chevron-down transition-transform duration-200"
+           :class="{'rotate-180': open}"
+           aria-hidden="true"></i>
+      </button>
+    {% endif %}
+  </div>
+  {% if record.rate.cancelled_on %}
+    <div class="hint mt-1">
+      {% blocktranslate with name=record.cancelled_by date=record.rate.cancelled_on|date:"F j, Y" %}Cancelled by {{ name }} on {{ date }}{% endblocktranslate %}
+    </div>
+  {% endif %}
+{% endif %}

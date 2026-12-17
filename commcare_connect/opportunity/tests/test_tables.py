@@ -18,7 +18,10 @@ from commcare_connect.opportunity.models import (
     Opportunity,
     OpportunityAccess,
     PaymentUnit,
+    PaymentUnitRate,
+    PayRateStatus,
 )
+from commcare_connect.opportunity.models.payment_units import PayRateEdit
 from commcare_connect.opportunity.tables import (
     OpportunityTable,
     PaymentUnitTable,
@@ -29,6 +32,7 @@ from commcare_connect.opportunity.tables.invoices import (
     InvoiceLineItemsTable,
     PaymentInvoiceTable,
 )
+from commcare_connect.opportunity.tables.pay_rates import PayRateEditRow, PayRateHistoryTable, PayRateRow
 from commcare_connect.opportunity.tables.worker import WorkerDeliveryTable, WorkerTasksTable
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
@@ -306,3 +310,42 @@ def test_worker_delivery_table_summary_row():
 
 def _payment_unit_ids(url):
     return parse_qs(urlparse(url).query)["payment_unit_id"]
+
+
+def test_pay_rate_history_table_rows_expand_to_edits():
+    edited_on = datetime.datetime(2027, 1, 5, tzinfo=datetime.UTC)
+    edit = PayRateEditRow(
+        edit=PayRateEdit(
+            old_flw_amount=4,
+            old_org_amount=None,
+            new_flw_amount=8,
+            new_org_amount=1,
+            edited_by="pm@example.com",
+            edited_on=edited_on,
+        ),
+        edited_by="Mary PM",
+    )
+    record = PayRateRow(
+        rate=PaymentUnitRate(flw_amount=8, org_amount=1, effective_from=datetime.date(2027, 1, 1)),
+        status=PayRateStatus.ACTIVE,
+        set_by=None,
+        set_on=None,
+        cancelled_by="",
+        edits=[edit],
+    )
+    table = PayRateHistoryTable([record], currency="KES")
+    rate_row, [edit_row] = table.rows[0], record.bound_sub_rows
+
+    cells = ("effective_from", "worker_pay", "org_pay", "changed_by", "changed_on")
+    assert [str(rate_row.get_cell(name)) for name in cells] == ["01-Jan-2027", "8 (KES)", "1 (KES)", "—", "—"]
+    assert [str(edit_row.get_cell(name)) for name in cells] == [
+        "",
+        "4 → 8 (KES)",
+        "— → 1 (KES)",
+        "Mary PM",
+        "05-Jan-2027 00:00",
+    ]
+    status = rate_row.get_cell("status")
+    assert "1 edit" in status
+    assert "to the rate effective 01-Jan-2027" in status
+    assert strip_tags(edit_row.get_cell("status")).strip() == ""

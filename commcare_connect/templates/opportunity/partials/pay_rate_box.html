@@ -1,0 +1,29 @@
+{% load i18n %}
+{# The Active Pay Rate's box on the Pay Rates card: row is a PayRateRow #}
+<div class="flex flex-col gap-4 rounded-lg border border-gray-200 p-6">
+  <div class="flex items-center gap-3">
+    <span class="badge badge-md {{ row.badge_class }}">{{ row.status.label }}</span>
+    <span class="text-sm text-gray-600">
+      {% blocktranslate with date=row.rate.effective_from|date:"F j, Y" %}Effective since {{ date }}{% endblocktranslate %}
+    </span>
+  </div>
+  <div class="flex gap-10">
+    <div>
+      <div class="title-sm">{% translate "Worker pay per visit" %}</div>
+      <div class="text-3xl font-semibold text-brand-deep-purple">
+        {{ row.rate.flw_amount }} <span class="text-sm font-normal text-gray-400">{{ currency }}</span>
+      </div>
+    </div>
+    <div>
+      <div class="title-sm">{% translate "Org pay per visit" %}</div>
+      <div class="text-3xl font-semibold text-brand-deep-purple">
+        {{ row.rate.org_amount }} <span class="text-sm font-normal text-gray-400">{{ currency }}</span>
+      </div>
+    </div>
+  </div>
+  {% if row.set_by %}
+    <div class="hint">
+      {% blocktranslate with name=row.set_by date=row.set_on|date:"F j, Y" %}Set by {{ name }} on {{ date }}{% endblocktranslate %}
+    </div>
+  {% endif %}
+</div>

@@ -60,7 +60,7 @@ class TestPaymentUnits:
         assert pu.amount == 500
         assert pu.org_amount == 100
         rate = pu.pay_rates.get()
-        assert (rate.flw_amount, rate.org_amount) == (500, 100)
+        assert (rate.flw_amount, rate.org_amount, rate.created_by) == (500, 100, program_manager_org_user_admin.email)
         deliver_units = pu.deliver_units.all()
         required = [d for d in deliver_units if not d.optional]
         optional = [d for d in deliver_units if d.optional]

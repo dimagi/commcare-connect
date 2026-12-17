@@ -25,11 +25,14 @@ from commcare_connect.opportunity.models import (
     OverLimitReasonChoices,
     PaymentInvoice,
     PaymentInvoiceStatusEvent,  # added via pghistory
+    PaymentUnit,
+    PayRateStatus,
     TaskTypeModeChoices,
     UserVisit,
     VisitValidationStatus,
 )
 from commcare_connect.opportunity.models.learn import resolve_time_estimate
+from commcare_connect.opportunity.models.payment_units import PayRateEdit
 from commcare_connect.opportunity.tests.factories import (
     AssignedTaskFactory,
     BilledEntityFactory,
@@ -1338,3 +1341,78 @@ class TestInitialPayRate:
         unit.name = "Renamed"
         unit.save()
         assert unit.pay_rates.count() == 1
+
+
+@pytest.mark.django_db
+class TestPayRateStatus:
+    def test_history_is_newest_first_with_statuses(self):
+        today = now().date()
+        unit = PaymentUnitFactory()  # unit + its first rate, effective today
+        unit.pay_rates.update(effective_from=today - timedelta(days=90))
+        initial = unit.pay_rates.get()
+        ended = PaymentUnitRateFactory(payment_unit=unit, effective_from=today - timedelta(days=60))
+        active = PaymentUnitRateFactory(payment_unit=unit, effective_from=today - timedelta(days=30))
+        cancelled = PaymentUnitRateFactory(
+            payment_unit=unit, effective_from=today + timedelta(days=10), cancelled_on=now()
+        )
+        scheduled = PaymentUnitRateFactory(payment_unit=unit, effective_from=today + timedelta(days=10))
+
+        assert [(rate, rate.status) for rate in unit.pay_rate_history()] == [
+            (scheduled, PayRateStatus.SCHEDULED),
+            (cancelled, PayRateStatus.CANCELLED),
+            (active, PayRateStatus.ACTIVE),
+            (ended, PayRateStatus.ENDED),
+            (initial, PayRateStatus.INITIAL),
+        ]
+
+    def test_initial_rate_shows_active_until_replaced(self):
+        unit = PaymentUnitFactory()
+        assert unit.pay_rates.get().status == PayRateStatus.ACTIVE
+
+    def test_reads_prefetched_rates(self, django_assert_num_queries):
+        unit = PaymentUnitFactory()
+        PaymentUnitRateFactory(payment_unit=unit)
+        unit = PaymentUnit.objects.prefetch_related("pay_rates").get(pk=unit.pk)
+        with django_assert_num_queries(0):
+            assert [rate.status for rate in unit.pay_rate_history()] == [
+                PayRateStatus.SCHEDULED,
+                PayRateStatus.ACTIVE,
+            ]
+
+
+@pytest.mark.django_db
+class TestPayRateEdits:
+    def test_lists_edits_with_old_and_new_amounts(self):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        with pghistory.context(user_email="pm@example.com"):
+            unit.amount = 8
+            unit.save()
+        with pghistory.context(user_email="admin@example.com"):
+            unit.org_amount = 3
+            unit.save()
+
+        assert unit.pay_rates.get().amount_edits() == [
+            PayRateEdit(4, 1, 8, 1, edited_by="pm@example.com", edited_on=mock.ANY),
+            PayRateEdit(8, 1, 8, 3, edited_by="admin@example.com", edited_on=mock.ANY),
+        ]
+
+    def test_new_rate_has_no_edits(self):
+        unit = PaymentUnitFactory()
+        assert unit.pay_rates.get().amount_edits() == []
+
+    def test_edit_without_an_earlier_event_has_no_old_amounts(self):
+        unit = PaymentUnitFactory(amount=4, org_amount=1)
+        unit.pay_rates.get().amount_events.all().delete()
+        unit.amount = 8
+        unit.save()
+
+        edits = unit.pay_rates.get().amount_edits()
+        assert [(edit.old_flw_amount, edit.old_org_amount, edit.new_flw_amount) for edit in edits] == [(None, None, 8)]
+
+    def test_reads_prefetched_events(self, django_assert_num_queries):
+        unit = PaymentUnitFactory(amount=4)
+        unit.amount = 8
+        unit.save()
+        unit = PaymentUnit.objects.prefetch_related("pay_rates__amount_events__pgh_context").get(pk=unit.pk)
+        with django_assert_num_queries(0):
+            assert [len(rate.amount_edits()) for rate in unit.pay_rates.all()] == [1]
