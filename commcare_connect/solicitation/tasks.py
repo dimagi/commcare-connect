@@ -133,7 +133,6 @@ def send_weekly_application_digests() -> None:
     """Runs weekly to email the admins of each program manager organization a summary of the applications to its
     solicitations."""
     if not switch_is_active(SOLICITATIONS):
-        logger.info("The solicitations switch is off; no weekly digests to send.")
         return
 
     # The digest links to pages only program manager organizations can open.
