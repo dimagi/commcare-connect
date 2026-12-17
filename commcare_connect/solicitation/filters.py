@@ -39,9 +39,11 @@ class SolicitationFilterSet(django_filters.FilterSet):
         lookup_expr="icontains",
         widget=forms.TextInput(attrs={"type": "search", "placeholder": _("Search by title"), "class": "rounded-lg"}),
     )
+    # Status is a column of the solicitation, so matching several can't repeat a row: no DISTINCT needed.
     status = django_filters.MultipleChoiceFilter(
         label=_("Status"),
         choices=Solicitation.Status.choices,
+        distinct=False,
         widget=forms.SelectMultiple(
             attrs={
                 "data-tomselect": "1",
