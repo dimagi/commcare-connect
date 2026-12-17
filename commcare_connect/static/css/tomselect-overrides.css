@@ -44,3 +44,19 @@
   padding-top: 3px;
   padding-bottom: 0;
 }
+
+/* Fit tom-selects to the h-10 (40px) selects of a filter row. The field keeps its width: chips wrap onto
+   more lines and the field grows taller, and the search input shrinks once something is picked. */
+.filter-row .ts-control {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.filter-row .ts-wrapper.multi.has-items .ts-control {
+  padding-top: 5px;
+  padding-bottom: 2px; /* each chip has a 3px bottom margin */
+}
+
+.filter-row .ts-wrapper.multi.has-items .ts-control > input {
+  min-width: 1rem;
+}

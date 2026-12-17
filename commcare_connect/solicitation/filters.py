@@ -29,6 +29,41 @@ def _deadline_filter():
     )
 
 
+class SolicitationFilterSet(django_filters.FilterSet):
+    """Filters for a program manager's own solicitations, shown in the list's title bar and applied as they
+    change."""
+
+    search = django_filters.CharFilter(
+        label=_("Search"),
+        field_name="title",
+        lookup_expr="icontains",
+        widget=forms.TextInput(attrs={"type": "search", "placeholder": _("Search by title"), "class": "rounded-lg"}),
+    )
+    status = django_filters.MultipleChoiceFilter(
+        label=_("Status"),
+        choices=Solicitation.Status.choices,
+        widget=forms.SelectMultiple(
+            attrs={
+                "data-tomselect": "1",
+                "data-tomselect:settings": '{"hidePlaceholder": true}',
+                "placeholder": _("All statuses"),
+            }
+        ),
+    )
+    type = _type_filter()
+    visibility = django_filters.ChoiceFilter(
+        label=_("Visibility"),
+        choices=[("public", _("Public")), ("private", _("Private"))],
+        empty_label=_("Any visibility"),
+        method=lambda queryset, name, value: queryset.filter(public=value == "public"),
+        widget=forms.Select(attrs={"class": "base-input"}),
+    )
+    deadline = _deadline_filter()
+
+    class Meta:
+        form = CSRFExemptForm
+
+
 class MarketplaceFilterSet(django_filters.FilterSet):
     type = _type_filter()
     # Matching any of several countries or delivery types filters on a forward foreign key, which can't repeat a

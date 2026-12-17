@@ -14,12 +14,14 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import UpdateView
+from django_filters.views import FilterView
 from django_htmx.http import push_url
-from django_tables2 import SingleTableView
+from django_tables2 import SingleTableMixin
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.decorators import org_pm_admin_or_llo_directory_access_required
+from commcare_connect.solicitation.filters import SolicitationFilterSet
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
@@ -73,9 +75,10 @@ class FiltersAppliedMixin:
 
 
 @method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
-class SolicitationListView(WaffleSwitchMixin, SingleTableView):
+class SolicitationListView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
     waffle_switch = SOLICITATIONS
     table_class = SolicitationTable
+    filterset_class = SolicitationFilterSet
     template_name = "solicitation/solicitation_list.html"
 
     def get_paginate_by(self, table_data):
