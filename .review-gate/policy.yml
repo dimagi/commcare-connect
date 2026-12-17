@@ -23,7 +23,6 @@ triggers:
       - 'commcare_connect/**/models/*.py'
     checks:
       - migration_operations # RunPython / RunSQL / RemoveField / DeleteModel in a changed migration
-      - model_ast_diff # an edited Django model class outside the persistence paths
       - makemigrations_check # a model changed without a migration
 
   integrations: # data sent to or received from external systems

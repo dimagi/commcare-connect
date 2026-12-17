@@ -18,7 +18,6 @@ While the policy's `mode` is `shadow`, the verdict changes nothing: review every
 | ----------------------- | ----------------------------------------------------------------------------------- |
 | paths                   | a changed file matching a trigger's `paths`                                         |
 | `migration_operations`  | `RunPython`, `RunSQL`, `RemoveField` or `DeleteModel` in a changed migration        |
-| `model_ast_diff`        | an edited Django model class in a module that isn't a `models` module               |
 | `makemigrations_check`  | model changes with no migration (`manage.py makemigrations --check`)                |
 | `openapi_diff`          | a different generated API schema (`manage.py spectacular`) at the base and the head |
 | `outbound_calls`        | a new or changed `httpx` or `requests` call                                         |

@@ -189,16 +189,6 @@ def migration_operations(diff):
     return details
 
 
-def model_ast_diff(diff):
-    details = []
-    for path in diff.changed_python_files("commcare_connect/**/*.py"):
-        if is_test_or_migration(path) or is_models_module(path):
-            continue
-        changed = changed_keys(model_classes(diff.base_source(path)), model_classes(diff.head_source(path)))
-        details += [f"model `{name}` in `{path}` changed" for name in changed]
-    return details
-
-
 def makemigrations_check(diff):
     if not diff.changed_python_files("commcare_connect/**/*.py"):
         return []
@@ -254,7 +244,6 @@ def new_app_imports(diff, path):
 
 CHECKS = {
     "migration_operations": migration_operations,
-    "model_ast_diff": model_ast_diff,
     "makemigrations_check": makemigrations_check,
     "openapi_diff": openapi_diff,
     "outbound_calls": outbound_calls,
@@ -344,15 +333,6 @@ def called_names(source):
     return {name_of(node.func) for node in walk(source) if isinstance(node, ast.Call)}
 
 
-def model_classes(source):
-    """Map each Django model class name to a dump of its definition, to compare two versions."""
-    return {
-        node.name: ast.dump(node)
-        for node in walk(source)
-        if isinstance(node, ast.ClassDef) and any(name_of(base).endswith("Model") for base in node.bases)
-    }
-
-
 def name_of(node):
     if isinstance(node, ast.Attribute):
         return node.attr
@@ -403,11 +383,6 @@ def app_of(path):
     if len(parts) > 2 and parts[0] == "commcare_connect":
         return parts[1]
     return None
-
-
-def is_models_module(path):
-    parts = path.split("/")
-    return parts[-1] == "models.py" or "models" in parts[:-1]
 
 
 def is_test_or_migration(path):

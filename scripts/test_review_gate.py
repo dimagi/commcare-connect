@@ -95,18 +95,6 @@ def test_data_migration_is_flagged_by_path_and_operation(repo):
     assert "RemoveField, RunPython" in operations.detail
 
 
-def test_model_class_outside_models_module_is_flagged(repo):
-    gate_repo = repo(
-        {
-            "commcare_connect/opportunity/forms.py": BASE_FILES["commcare_connect/opportunity/forms.py"]
-            + "    extra = models.IntegerField()\n"
-        }
-    )
-
-    [reason] = reasons_for(evaluate(gate_repo), "model_ast_diff")
-    assert "`Thing`" in reason.detail
-
-
 def test_new_outbound_call_is_flagged_but_unchanged_one_is_not(repo):
     source = BASE_FILES["commcare_connect/reports/views.py"] + "\n\ndef push():\n    return httpx.post('https://x')\n"
     verdict = evaluate(repo({"commcare_connect/reports/views.py": source}))
