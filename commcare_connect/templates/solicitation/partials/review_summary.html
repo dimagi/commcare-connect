@@ -1,0 +1,54 @@
+{% load i18n %}
+{% load solicitation_extras %}
+<div class="flex flex-col gap-4 {% if heading %}rounded-lg border border-gray-200 overflow-hidden{% endif %}">
+  <div class="flex flex-wrap items-center justify-between gap-2 {% if heading %}bg-slate-50 border-b border-gray-200 px-4 py-3{% endif %}">
+    <div class="flex items-center gap-3">
+      {% if heading %}
+        <span class="size-9 shrink-0 grid place-items-center rounded-full bg-brand-indigo text-white text-sm font-semibold"
+              aria-hidden="true">{{ heading|first|upper }}</span>
+      {% endif %}
+      <div>
+        {% if heading %}<p class="font-medium text-sm text-brand-deep-purple">{{ heading }}</p>{% endif %}
+        {% if review.submitted_date %}
+          <p class="hint">
+            {% blocktranslate with date=review.submitted_date|date:"d M Y" %}Submitted {{ date }}{% endblocktranslate %}
+          </p>
+        {% endif %}
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="badge badge-sm {{ review.recommendation|recommendation_badge_class }}">{{ review.get_recommendation_display|default:_("Undecided") }}</span>
+      <p class="text-lg font-medium text-brand-deep-purple">
+        {{ review.overall_score|floatformat:"0" }}<span class="hint">/100</span>
+      </p>
+    </div>
+  </div>
+  <div class="flex flex-col gap-4 {% if heading %}px-4 pb-4{% endif %}">
+    <ul class="flex flex-col gap-3">
+      {% for criterion_score in review.criterion_scores.all %}
+        <li class="flex flex-col gap-1">
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <span>{{ criterion_score.criterion.label }}</span>
+            <span class="font-medium">{{ criterion_score.score }}<span class="hint">/10</span></span>
+          </div>
+          <div class="h-1.5 rounded-full bg-slate-100">
+            <div class="h-1.5 rounded-full bg-brand-indigo"
+                 style="width: {% widthratio criterion_score.score 10 100 %}%"></div>
+          </div>
+          {% if criterion_score.comment %}<p class="hint">{{ criterion_score.comment }}</p>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if review.notes %}
+      <div>
+        <p class="hint">{% translate "Notes" %}</p>
+        <p class="text-sm">{{ review.notes|linebreaksbr }}</p>
+      </div>
+    {% endif %}
+    {% if review.tags %}
+      <div class="flex flex-wrap gap-1">
+        {% for tag in review.tags %}<span class="badge badge-sm label">{{ tag }}</span>{% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>

@@ -3,4 +3,4 @@
 
 {{ solicitation.organization.name }} has given you the {{ assignment.get_role_display|lower }} role on "{{ solicitation.title }}" ({{ solicitation.get_type_display }}).
 
-See your reviews: {{ reviews_url }}{% endblock %}
+Review the applications: {{ reviews_url }}{% endblock %}
