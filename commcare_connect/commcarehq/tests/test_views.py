@@ -1,5 +1,6 @@
 import json
 import logging
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,7 @@ from commcare_connect.commcarehq.views import (
     application_options,
     domain_options,
     get_users_api_key,
+    parse_uuid,
     render_options,
 )
 from commcare_connect.opportunity.tests.factories import HQApiKeyFactory, OpportunityFactory
@@ -87,16 +89,18 @@ def test_application_options_leaves_out_apps_used_by_active_opportunities(api_ke
 def test_application_options_keeps_the_apps_of_the_opportunity_being_edited(api_key):
     opportunity = OpportunityFactory(active=True, deliver_app__cc_domain="dom", deliver_app__cc_app_id="app1")
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
-        options = application_options(api_key, "dom", editing_opportunity_id=str(opportunity.opportunity_id))
+        options = application_options(api_key, "dom", editing_opportunity_id=opportunity.opportunity_id)
     assert options[1:] == [(json.dumps(APP_1), "App 1"), (json.dumps(APP_2), "App 2")]
 
 
-@pytest.mark.parametrize("editing_opportunity_id", ["", "not-a-uuid"])
-def test_application_options_ignores_an_editing_opportunity_id_that_is_not_a_uuid(api_key, editing_opportunity_id):
-    OpportunityFactory(active=True, deliver_app__cc_domain="dom", deliver_app__cc_app_id="app1")
-    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
-        options = application_options(api_key, "dom", editing_opportunity_id=editing_opportunity_id)
-    assert options[1:] == [(json.dumps(APP_2), "App 2")]
+@pytest.mark.parametrize("value", [None, "", "not-a-uuid"])
+def test_parse_uuid_returns_none_for_a_missing_or_malformed_value(value):
+    assert parse_uuid(value) is None
+
+
+def test_parse_uuid_returns_the_uuid():
+    value = uuid.uuid4()
+    assert parse_uuid(str(value)) == value
 
 
 def test_application_options_when_every_app_is_used(api_key):

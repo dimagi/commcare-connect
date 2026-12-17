@@ -63,11 +63,22 @@ def get_application(request):
         options = application_options(
             get_users_api_key(request, hq_server, api_key_id),
             domain,
-            editing_opportunity_id=request.GET.get("opportunity"),
+            editing_opportunity_id=parse_uuid(request.GET.get("opportunity")),
         )
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
+
+
+def parse_uuid(value):
+    """Return `value` as a UUID, or None when it is missing or isn't one.
+
+    The Edit page sends its opportunity's UUID so its own apps stay on offer. A missing or malformed one only
+    means no opportunity is being edited, so the selects still load."""
+    try:
+        return uuid.UUID(value)
+    except (TypeError, ValueError, AttributeError):
+        return None
 
 
 def render_options(options):
@@ -115,7 +126,7 @@ def domain_options(api_key):
 
 def application_options(api_key, domain, editing_opportunity_id=None):
     """Return the `(value, label)` options for an app select, leaving out apps that active opportunities already
-    use. The opportunity being edited (`editing_opportunity_id`, its UUID) doesn't count, so its own apps stay on
+    use. The opportunity being edited (`editing_opportunity_id`, a UUID or None) doesn't count, so its own apps stay on
     offer when the selects reload."""
     # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
     if not is_valid_hq_domain_name(domain):
@@ -148,10 +159,8 @@ def _app_ids_used_by_active_opportunities(domain, exclude_opportunity_id=None):
         active=True,
         end_date__gte=datetime.date.today(),
     )
-    try:
-        active_opps = active_opps.exclude(opportunity_id=uuid.UUID(exclude_opportunity_id))
-    except (TypeError, ValueError):
-        pass  # nothing being edited, or not a UUID
+    if exclude_opportunity_id is not None:
+        active_opps = active_opps.exclude(opportunity_id=exclude_opportunity_id)
     active_opp_apps = active_opps.values_list(
         "learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id"
     )
