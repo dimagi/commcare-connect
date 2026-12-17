@@ -115,7 +115,12 @@ def test_opp_setup_shows_every_setup_state(sim):
     learn_less = opportunities["Learn-less Opportunity"]
     assert learn_less.learn_app is None and learn_less.is_setup_complete
     locked = opportunities["Learn-less Opportunity with Workers"]
-    assert locked.learn_app is None and locked.opportunityaccess_set.exists()
+    assert locked.learn_app is None
+    # One worker claimed, which accepted their invite without a learning step; the other is still only invited.
+    claimed_accepted = sorted(
+        (hasattr(access, "opportunityclaim"), access.accepted) for access in locked.opportunityaccess_set.all()
+    )
+    assert claimed_accepted == [(False, False), (True, True)]
 
 
 def test_payments_accrue_what_was_approved_and_bill_it(sim):
