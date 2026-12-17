@@ -7,7 +7,7 @@ dependencies = [
     "celery>=5.7.0",
     "crispy-tailwind>=1.0.3",
     "django>=5.2.19,<5.3",
-    "django-allauth>=65.23.0",
+    "django-allauth>=65.23.1",
     "django-celery-beat>=2.5.0",
     "django-cors-headers>=4.2.0",
     "django-crispy-forms>=2.7",
@@ -15,7 +15,7 @@ dependencies = [
     "django-filter>=26.2",
     "django-health-check>=4.8.0",
     "django-htmx>=1.29.0",
-    "django-oauth-toolkit>=3.4.1",
+    "django-oauth-toolkit>=3.4.2",
     "django-pghistory>=3.9.1",
     "django-redis>=7.0.0",
     "django-tables2>=3.0.1",
@@ -29,7 +29,7 @@ dependencies = [
     "gevent>=26.9.0",
     "hiredis>=3.5.0",
     "httpx[http2]>=0.28.1",
-    "jsonpath-ng>=1.16.0",
+    "jsonpath-ng>=1.17.0",
     "pillow>=10.0.0",
     "pyproj>=3.7.2",
     "python-slugify>=9.2.0",
@@ -38,7 +38,7 @@ dependencies = [
     "sentry-sdk>=2.75.0",
     "shapely>=2.2.0",
     "tablib[xlsx]>=3.10.0",
-    "twilio>=9.13.0",
+    "twilio>=9.14.0",
     "whitenoise>=6.5.0",
 ]
 
@@ -93,13 +93,13 @@ git-build-branch = { git = "https://github.com/dimagi/git-build-branch" }
 dev = [
     "coverage>=7.18.0",
     "django-debug-toolbar>=8.0.0",
-    "djlint>=1.54.2",
+    "djlint>=1.54.5",
     "factory-boy>=3.3.0",
     "git-build-branch",
     "invoke>=2.2.0",
     "ipdb>=0.13.13",
     "jscpd>=5.4.2",
-    "prek>=0.5.12",
+    "prek>=0.6.1",
     "psycopg2-binary>=2.9.13",
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
@@ -110,7 +110,7 @@ dev = [
     "xml2json",
 ]
 docs = [
-    "zensical>=0.1.4",
+    "zensical>=0.1.5",
 ]
 production = [
     "django-allow-cidr>=0.7.1",
