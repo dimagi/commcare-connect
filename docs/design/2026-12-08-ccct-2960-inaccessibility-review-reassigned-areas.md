@@ -50,6 +50,8 @@ area has moved:
   that status is.
 - **G6.** Everything a reviewer can see and do in the review panel is also possible through the
   data API, with the same rules (ADR-0016).
+- **G7.** The review panel shows how many visits Connect received for the area since the request
+  arrived, so the reviewer can see evidence that the area can be reached before approving.
 
 **Solution in brief.** Some of this is already true of today's code: approving leaves the
 worker alone, and the denial notification already goes to the requester. Those get tests so
@@ -57,7 +59,8 @@ they stay that way. Approving now notifies the requester too, and on a reassigne
 outcome also notifies the worker who now holds it.
 Denying changes so the area's status is worked out from its visits, using
 the same rule as when a visit arrives, starting from "not visited". The review panel adds a line
-for the current worker when it differs from the requester. The map stops treating "not visited"
+for the current worker when it differs from the requester, and a count of the visits received
+since the request arrived, taken from the area's existing change history. The map stops treating "not visited"
 as the sign of a denial and is told explicitly instead. Reviewing requests has no API today, and
 ADR-0016 says a gap like that is closed the next time its UI action changes. So the review logic
 moves out of the map's view into one function that the map and new API endpoints both call, and
@@ -70,13 +73,13 @@ incoming visits. Other status changes move onto it in follow-up tickets.
 | Area | Change |
 |---|---|
 | Django apps | None |
-| Data models | None. If Q1 is answered with option A or C, the time a request arrived comes from the work area's existing change history (see [Open question](#open-question)). |
+| Data models | None. The time a request arrived comes from the work area's existing change history (see [Visits since the request](#visits-since-the-request-g7)). |
 | URLs and endpoints | Beyond the parent spec, which added no routes: two new data API endpoints: list inaccessibility requests, and approve or deny one. The attachment API can also serve request photos. On the map, the review panel shows the current worker, and the approve/deny action recalculates status on denial and says in its response whether the request was denied. See [URLs and endpoints](#urls-and-endpoints). |
 | Background work | One new Celery task in `microplanning/tasks.py` for the review notifications, built on the helper the work area assignment notifications use, so tapping one syncs the app. It replaces the generic push task the denial uses today. |
 | External services | None new. A denial already updates the area's CommCare HQ case; it now sends the recalculated status. |
 | Settings and feature flags | None. Stays behind the existing microplanning feature flag. |
 | Dependencies | None |
-| Templates and frontend | One line added to the review panel, and the map reads the denial from the response. See [Templates and frontend](#templates-and-frontend). |
+| Templates and frontend | Two lines added to the review panel (the current worker and the visits since the request), and the map reads the denial from the response. See [Templates and frontend](#templates-and-frontend). |
 | Code structure | New `microplanning/work_area_status.py`, which decides a work area's next status. Review and visit recalculation use it; other status changes move onto it later. See [Work area status service](#work-area-status-service). |
 | App READMEs | `form_receiver/README.md` lists when an area's status is recalculated; a denial is added. |
 
@@ -89,34 +92,7 @@ User-facing choices this spec makes where the ticket didn't settle them.
 | P1 | When a request on a reassigned area is approved, the area stays with its current worker, not the worker who raised the request. | The ticket asked "new or original?". The reviewer's organization moved the area on purpose, and moving it back would put it on the requester's phone again. Once inaccessible, the area can't be reassigned. |
 | P2 | Both outcomes send a notification. The worker who raised the request is told whether it was approved or denied. When the area has moved, the worker who now holds it is told too, with wording that doesn't say they made the request: "One of your work areas has been marked inaccessible." on approval and "A request to mark one of your work areas inaccessible has been declined." on denial. When the two are the same worker, only the requester's notification is sent. | A denial doesn't show on the phone as a refusal: the area just goes back to "not visited" or "visited", and a requester who no longer holds the area doesn't see it at all. An approval does show, as "inaccessible", but only after the current worker's next sync, and a requester who no longer holds the area never sees it. The current worker can see that a request is open, because a reassigned area's HQ case reaches their phone with `wa_status` set to "request for inaccessible", though without the reason or photo. Without a message, a review would change their area's status with no explanation, and after an approval they might keep visiting until their phone syncs; tapping the notification syncs it. Notifying on both outcomes gives one rule, which is simpler to explain and test. |
 | P3 | Every denial works out the area's status from its visits, not only denials on reassigned areas. A denied area can now show "visited" or "expected visit count reached", where today it always shows "not visited". | An area that was never moved can also have visits. Forms arrive late and out of order, so a visit the requester made before asking can reach Connect afterwards, and visits made while the request waits are recorded without changing the status. Resetting those areas to "not visited" would leave their status wrong until the next visit arrives. A denied area that lands on "visited" can't get a new request, be unassigned or be excluded, since those need "not visited". That is intended: a visit shows the area can be reached. |
-
-## Open question
-
-**Q1. Should the review panel warn the reviewer when the area has visits recorded since the
-request was made?** Waiting on the delivery team.
-
-A new worker visiting the area is evidence that it can be reached, and approving hides that.
-Reviewers are admins of the network manager, supervising, program manager or funder
-organization.
-
-- **Option A (suggested):** the panel shows "N visits recorded since the request". Approval is
-  still allowed.
-- **Option B:** no change. The reviewer checks the visits page if they want to.
-- **Option C:** approval is blocked while the area has such visits.
-
-Options A and C need to know when the request arrived. Requests only store the date of visit
-from the worker's phone, so visits on the same day can't be placed before or after it. The work
-area's change history (django-pghistory, which tracks `WorkArea.status`) already records the
-moment Connect saved the area as "request for inaccessible". The history also gets a row when
-other tracked fields change, such as `opportunity_access` on a reassignment, and that row still
-shows "request for inaccessible". So the latest such row isn't the arrival time. The arrival time
-is the first row that moved into "request for inaccessible": the earliest such row after the
-latest row with any other status. An area has at most one pending request, so that row belongs to
-it. Both options count the area's visits whose `date_created` (when Connect received them) is
-after it. Status has been
-tracked since before inaccessibility requests existed, so every request, including those already
-pending at release, has this time; no migration is needed. A visit the requester made before
-asking but that reached Connect late would still be counted; that is rare and accepted.
+| P4 | The review panel shows "N visits recorded since the request" when the area has visits Connect received after the request arrived. Approval is still allowed. Decided with the delivery team. | A worker visiting the area after the request is evidence that it can be reached, and approving hides that. Reviewers (admins of the network manager, supervising, program manager or funder organization) should see it without leaving the panel. Showing nothing and leaving the reviewer to check the visits page was rejected, because reviewers wouldn't know to look. Blocking approval while such visits exist was rejected, because a visit doesn't prove the whole area can be reached, and the reviewer is better placed to judge. |
 
 ## Assumptions
 
@@ -131,7 +107,7 @@ asking but that reached Connect late would still be counted; that is rare and ac
 
 | Route | View | Change | Goals |
 |---|---|---|---|
-| `/a/<org_slug>/microplanning/<opp_id>/review_inaccessibility/<work_area_id>/` | `review_inaccessibility_request`, which renders the review panel | Passes the area's current worker to the panel when it isn't the requester. | G4 |
+| `/a/<org_slug>/microplanning/<opp_id>/review_inaccessibility/<work_area_id>/` | `review_inaccessibility_request`, which renders the review panel | Passes the area's current worker to the panel when it isn't the requester, and the number of visits received since the request. | G4, G7 |
 | `.../review_inaccessibility/<work_area_id>/action/` | `act_on_inaccessibility_request`, the approve/deny action | Calls the new shared review function. Denying recalculates status. The response's `inaccessibilityReviewed` event, which the map listens for, gains `denied: true/false`. | G1, G2, G3, G5 |
 | `/export/opportunity/<opp_id>/inaccessibility_requests/` (new, GET) | New list view in the data API | The opportunity's inaccessibility requests, with their status. See [Reviewing through the API](#reviewing-through-the-api-g6). | G6 |
 | `/export/opportunity/<opp_id>/inaccessibility_requests/<request_id>/review/` (new, POST) | New review view in the data API | Approves or denies one pending request. | G6 |
@@ -302,8 +278,33 @@ The panel keeps the "Frontline Worker" row for the requester. When the area's wo
 requester, a line below it reads "Currently assigned to <name>". Nothing extra shows when they
 are the same. The Inaccessible Mode list on the map keeps showing only the requester.
 
-If Q1 is decided as option A, the panel also shows the number of visits Connect received for
-the area after the request.
+#### Visits since the request (G7)
+
+**Entry:** a reviewer opens a pending request from the Inaccessible Mode list, or lists requests
+through the API.
+
+When the area has visits Connect received after the request arrived, the panel shows "N visits
+recorded since the request" (P4). Nothing extra shows when there are none. Approving and denying
+are unchanged.
+
+Requests only store the date of visit from the worker's phone, so visits on the same day can't
+be placed before or after it. The time the request arrived comes instead from the work area's
+change history (django-pghistory, which tracks `WorkArea.status`), which already records the
+moment Connect saved the area as "request for inaccessible". The history also gets a row when
+other tracked fields change, such as `opportunity_access` on a reassignment, and that row still
+shows "request for inaccessible". So the latest such row isn't the arrival time. The arrival time
+is the first row that moved into "request for inaccessible": the earliest such row after the
+latest row with any other status. An area has at most one pending request, so that row belongs to
+it.
+
+The count is the area's visits, from any worker, whose `date_created` (when Connect received
+them) is after that time. A visit received before a reassignment still counts. Status has been
+tracked since before inaccessibility requests existed, so every request, including those already
+pending at release, has an arrival time; no migration is needed. A visit the requester made
+before asking but that reached Connect late is still counted; that is rare and accepted.
+
+The count is worked out by one function in `microplanning/helpers.py`, which the panel and the
+API list both call.
 
 #### Reviewing through the API (G6)
 
@@ -347,7 +348,7 @@ version 2 data API lists. An optional `status` parameter filters by status, for 
 | `assigned_username` | The area's current worker (G4). Added with the panel change (ticket 2). |
 | `date_of_visit`, `reason`, `additional_details` | As shown in the panel. |
 | `photo_blob_id` | For downloading the photo through the attachment API. Blank if no photo arrived. |
-| `visits_since_request` | Only if Q1 is answered with option A or C (ticket 2). |
+| `visits_since_request` | The number of visits received since the request arrived (G7). Blank for requests that are no longer pending, because the arrival time is found only for the area's pending request. Added with the panel change (ticket 2). |
 
 **Reviewing a request** takes `{"action": "approve"}` or `{"action": "deny"}` and returns the
 area's new status and whether the request was denied. Errors:
@@ -362,7 +363,7 @@ area's new status and whether the request was denied. Errors:
 ### Templates and frontend
 
 - **Review panel** (`templates/microplanning/review_inaccessibility_panel.html`): the "Currently
-  assigned to <name>" line (G4), and the visit count if Q1 is option A.
+  assigned to <name>" line (G4), and the "N visits recorded since the request" line (G7).
 - **Map** (`templates/microplanning/map_handler.html`): when a review is saved, the map
   currently assumes a denial if the new status is "not visited". It uses that to colour the area
   as denied in Inaccessible Mode and to remember it as denied when the map reloads. A denial can
@@ -389,7 +390,9 @@ area's new status and whether the request was denied. Errors:
 ## Risks
 
 - **Approving can hide that an area was reachable.** If the new worker visited the area, it
-  still becomes "inaccessible" on approval. Q1 decides whether the panel warns about this.
+  still becomes "inaccessible" on approval. The panel shows the visits received since the
+  request (P4), but doesn't block approval, so a reviewer who overlooks the count can still
+  approve.
 - **Denied areas show a status other than "not visited".** Anyone reading the map or the
   coverage numbers who expects denial to mean "not visited" may be surprised. The denial is
   still visible: the map's Inaccessible Mode, where reviewers work through requests, colours
@@ -421,6 +424,9 @@ checking how each one turns results and errors into responses.
 - The HQ case update on denial carries the recalculated status.
 - The panel shows "Currently assigned to" only when the current worker differs from the
   requester.
+- The visit count includes only visits received after the request arrived, for a request raised
+  before release too, and still counts a visit received before the area was reassigned while
+  its request was open.
 - The action response says `denied: true` on denial and `false` on approval.
 - The API lists requests with the fields above, filters by `status`, and only for callers with
   admin access and only with the microplanning flag on.
@@ -435,7 +441,7 @@ checking how each one turns results and errors into responses.
 |---|---|---|---|
 | 0 | Work area status service, shared review function and inaccessibility review API | G1, G6 | — |
 | 1 | Recalculate a work area's status when an inaccessibility request is denied, and notify workers of every review outcome | G2, G3, G5 | 0, CCCT-2956 (done) |
-| 2 | Show the current worker and recent visits in the review panel and the API | G4, Q1 | 0, Q1 answered |
+| 2 | Show the current worker and recent visits in the review panel and the API | G4, G7 | 0 |
 
 Tickets 1 and 2 touch different code and can be built in parallel once ticket 0 is merged.
 None of them needs CCCT-2958 to be merged: the tests can give an area a different worker
@@ -487,21 +493,16 @@ directly. The reassigned case can only happen in real use once CCCT-2958 is rele
   notification (P2); the response says `denied` true or false; an API denial gives the
   same status.
 
-**2. Review panel changes.** Both parts change the same panel, so they are one ticket. It waits
-on Q1; if the answer is slow, start with the first part, which doesn't depend on it.
+**2. Review panel changes.** Both parts change the same panel, so they are one ticket.
 - The panel shows "Currently assigned to <name>" below the requester when the two differ, and
   the API list gains `assigned_username`.
-- Q1 option A: the panel shows "N visits recorded since the request", and the API list gains
-  `visits_since_request`.
-- Q1 option C: the shared review function refuses approval while such visits exist, so the map
-  and the API both refuse it; the panel says why, and the API list gains `visits_since_request`.
-- Q1 option B: nothing beyond the first part.
-- Q1 option A or C: take the request's arrival time from the work area's change history (see
-  [Open question](#open-question)); no migration.
-- Tests: the current-worker line shows only when the workers differ; plus the visit count or the
-  refused approval, depending on Q1, including for a request raised before release and for an
-  area reassigned while its request was open, where a visit received before the reassignment
-  is still counted.
+- The panel shows "N visits recorded since the request" (P4), and the API list gains
+  `visits_since_request`. The request's arrival time comes from the work area's change history
+  (see [Visits since the request](#visits-since-the-request-g7)); no migration.
+- Tests: the current-worker line shows only when the workers differ; the visit count, including
+  for a request raised before release and for an area reassigned while its request was open,
+  where a visit received before the reassignment is still counted; the API gives a blank count
+  for requests that aren't pending.
 
 ### Follow-up tickets
 
@@ -531,4 +532,5 @@ Not part of CCCT-2960 and not yet ticketed.
   and its outcome, but not who reviewed it or when, so showing that needs the model to record it
   or to be tracked in the change history. Under ADR-0016 the same history must also be readable
   through the data API; the list endpoint this spec adds may cover it once it can filter by work
-  area.
+  area. Recording when each request arrived would also let the API give `visits_since_request`
+  for past requests, which this spec leaves blank.
