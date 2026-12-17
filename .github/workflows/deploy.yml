@@ -186,7 +186,7 @@ jobs:
 
       - id: slack
         name: Notify Deploy Start
-        uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           channel-id: ${{ env.DEPLOY_ENV == 'production' && vars.SLACK_PRODUCTION_DEPLOY_CHANNEL || vars.SLACK_STAGING_DEPLOY_CHANNEL }}
           payload: |
@@ -335,7 +335,7 @@ jobs:
           done
 
       - name: Notify Deploy End
-        uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         if: always()
         with:
           channel-id: ${{ env.DEPLOY_ENV == 'production' && vars.SLACK_PRODUCTION_DEPLOY_CHANNEL || vars.SLACK_STAGING_DEPLOY_CHANNEL }}
@@ -414,7 +414,7 @@ jobs:
 
       - name: Notify QA trigger failure
         if: ${{ failure() }}
-        uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           channel-id: ${{ vars.SLACK_PRODUCTION_DEPLOY_CHANNEL }}
           payload: |
