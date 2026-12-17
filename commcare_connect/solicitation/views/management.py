@@ -50,6 +50,28 @@ STEP_LABELS = {
 }
 
 
+class FiltersAppliedMixin:
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            filter_form=self.filterset.form,
+            filters_applied=self._filters_applied(),
+            filters_applied_count=self._filters_applied_count(),
+            **kwargs,
+        )
+
+    def _filters_applied_count(self):
+        form = self.filterset.form
+        if not (form.is_bound and form.is_valid()):
+            return 0
+        return sum(bool(value) for value in form.cleaned_data.values())
+
+    def _filters_applied(self):
+        """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to
+        rather than the query string: a custom range with no dates, say, narrows nothing."""
+        form = self.filterset.form
+        return form.is_bound and (not form.is_valid() or any(form.cleaned_data.values()))
+
+
 @method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
 class SolicitationListView(WaffleSwitchMixin, SingleTableView):
     waffle_switch = SOLICITATIONS
@@ -74,28 +96,6 @@ class SolicitationListView(WaffleSwitchMixin, SingleTableView):
             )
             .order_by("-date_created")
         )
-
-
-class FiltersAppliedMixin:
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(
-            filter_form=self.filterset.form,
-            filters_applied=self._filters_applied(),
-            filters_applied_count=self._filters_applied_count(),
-            **kwargs,
-        )
-
-    def _filters_applied_count(self):
-        form = self.filterset.form
-        if not (form.is_bound and form.is_valid()):
-            return 0
-        return sum(bool(value) for value in form.cleaned_data.values())
-
-    def _filters_applied(self):
-        """Whether the filters narrow the list, or were refused (which empties it), going by what they cleaned to
-        rather than the query string: a custom range with no dates, say, narrows nothing."""
-        form = self.filterset.form
-        return form.is_bound and (not form.is_valid() or any(form.cleaned_data.values()))
 
 
 class SolicitationPageMixin:
