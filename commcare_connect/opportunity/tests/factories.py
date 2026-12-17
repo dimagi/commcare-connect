@@ -226,10 +226,10 @@ class CompletedModuleFactory(DjangoModelFactory):
 
 
 class AssessmentFactory(DjangoModelFactory):
-    opportunity = SubFactory(OpportunityFactory)
-    user = SubFactory("commcare_connect.users.tests.factories.UserFactory")
     opportunity_access = SubFactory(OpportunityAccessFactory)
-    app = SubFactory(CommCareAppFactory)
+    opportunity = SelfAttribute("opportunity_access.opportunity")
+    user = SelfAttribute("opportunity_access.user")
+    app = SelfAttribute("opportunity.learn_app")
     passed = True
     score = Faker("pyint", min_value=75, max_value=100)
     passing_score = Faker("pyint", min_value=1, max_value=50)
