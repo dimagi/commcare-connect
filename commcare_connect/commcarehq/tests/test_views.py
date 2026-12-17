@@ -15,8 +15,8 @@ from commcare_connect.commcarehq.views import (
 from commcare_connect.opportunity.tests.factories import HQApiKeyFactory, OpportunityFactory
 from commcare_connect.utils.commcarehq_api import CommCareHQAccessDenied, CommCareHQAPIException
 
-APP_1 = {"id": "app1", "name": "App 1"}
-APP_2 = {"id": "app2", "name": "App 2"}
+APP_1 = {"id": "app1", "name": "App 1", "is_released": True}
+APP_2 = {"id": "app2", "name": "App 2", "is_released": True}
 
 
 @pytest.fixture
@@ -81,7 +81,16 @@ def test_application_options_when_space_has_no_apps(api_key):
 def test_application_options_leaves_out_apps_used_by_active_opportunities(api_key, opportunity_kwargs):
     OpportunityFactory(active=True, **opportunity_kwargs)
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
-        assert application_options(api_key, "dom")[1:] == [(json.dumps(APP_2), "App 2")]
+        assert application_options(api_key, "dom")[1:] == [(json.dumps({"id": "app2", "name": "App 2"}), "App 2")]
+
+
+def test_application_options_marks_unreleased_apps_in_the_label_only(api_key):
+    """The form saves the option value's name on the app, which must not keep the mark after a release."""
+    unreleased = {"id": "app3", "name": "App 3", "is_released": False}
+    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[unreleased]):
+        assert application_options(api_key, "dom")[1:] == [
+            (json.dumps({"id": "app3", "name": "App 3"}), "Unreleased - App 3")
+        ]
 
 
 def test_application_options_when_every_app_is_used(api_key):
