@@ -9,11 +9,27 @@ const PARENT_SELECT_IDS = new Set([
   'id_deliver_app_domain',
 ]);
 
-document.addEventListener('htmx:afterSwap', (event) => {
+// Each parent select's value just before htmx refills it.
+const valuesBeforeSwap = new WeakMap();
+
+document.addEventListener('htmx:beforeSwap', (event) => {
   const select = event.detail.target;
   if (PARENT_SELECT_IDS.has(select.id)) {
+    valuesBeforeSwap.set(select, select.value);
+  }
+});
+
+// Only a refill that changed the value counts. On the Edit page, adding a key reloads the key select with the same
+// key still chosen, and a `change` then would reset the opportunity's domains and apps.
+document.addEventListener('htmx:afterSwap', (event) => {
+  const select = event.detail.target;
+  if (
+    PARENT_SELECT_IDS.has(select.id) &&
+    valuesBeforeSwap.get(select) !== select.value
+  ) {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  valuesBeforeSwap.delete(select);
 });
 
 // The Learn domains load when the API key changes, which may have happened before the toggle was turned on, or not
