@@ -1,6 +1,5 @@
 import json
 import logging
-import uuid
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +10,6 @@ from commcare_connect.commcarehq.views import (
     application_options,
     domain_options,
     get_users_api_key,
-    parse_uuid,
     render_options,
 )
 from commcare_connect.opportunity.tests.factories import HQApiKeyFactory, OpportunityFactory
@@ -93,16 +91,6 @@ def test_application_options_keeps_the_apps_of_the_opportunity_being_edited(api_
     assert options[1:] == [(json.dumps(APP_1), "App 1"), (json.dumps(APP_2), "App 2")]
 
 
-@pytest.mark.parametrize("value", [None, "", "not-a-uuid"])
-def test_parse_uuid_returns_none_for_a_missing_or_malformed_value(value):
-    assert parse_uuid(value) is None
-
-
-def test_parse_uuid_returns_the_uuid():
-    value = uuid.uuid4()
-    assert parse_uuid(str(value)) == value
-
-
 def test_application_options_when_every_app_is_used(api_key):
     OpportunityFactory(active=True, learn_app__cc_domain="dom", learn_app__cc_app_id="app1")
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1]):
@@ -132,14 +120,6 @@ def test_get_users_api_key_when_key_is_not_the_users(api_key, user):
     request.user = user  # not the key's owner
     message = _unavailable_message(get_users_api_key, request, api_key.hq_server_id, api_key.pk)
     assert "your own API keys" in message
-
-
-@pytest.mark.parametrize("hq_server, api_key_id", [("1", "abc"), ("abc", "1")])
-def test_get_users_api_key_when_an_id_is_not_a_number(db, user, hq_server, api_key_id):
-    request = RequestFactory().get("/")
-    request.user = user
-    with pytest.raises(OptionsUnavailable):
-        get_users_api_key(request, hq_server, api_key_id)
 
 
 def test_get_users_api_key_returns_the_users_key(api_key):

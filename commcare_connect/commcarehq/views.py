@@ -1,7 +1,6 @@
 import datetime
 import json
 import logging
-import uuid
 
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -15,6 +14,7 @@ from commcare_connect.commcarehq.const import (
     APP_PLACEHOLDER_CHOICE,
     DOMAIN_PLACEHOLDER_CHOICE,
 )
+from commcare_connect.commcarehq.serializers import ApplicationOptionsQuerySerializer, DomainOptionsQuerySerializer
 from commcare_connect.opportunity.models import HQApiKey, Opportunity
 from commcare_connect.utils.commcarehq_api import (
     CommCareHQAccessDenied,
@@ -39,12 +39,12 @@ class OptionsUnavailable(Exception):
 @require_GET
 @login_required
 def get_domains(request):
-    hq_server = request.GET.get("hq_server")
-    api_key_id = request.GET.get("api_key")
-    if not hq_server or not api_key_id:
+    query = DomainOptionsQuerySerializer(data=request.GET)
+    if not query.is_valid():
         return render_options([DOMAIN_PLACEHOLDER_CHOICE])
+    params = query.validated_data
     try:
-        options = domain_options(get_users_api_key(request, hq_server, api_key_id))
+        options = domain_options(get_users_api_key(request, params["hq_server"], params["api_key"]))
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
@@ -54,31 +54,19 @@ def get_domains(request):
 @require_GET
 @login_required
 def get_application(request):
-    hq_server = request.GET.get("hq_server")
-    api_key_id = request.GET.get("api_key")
-    domain = request.GET.get("learn_app_domain") or request.GET.get("deliver_app_domain")
-    if not hq_server or not api_key_id or not domain:
+    query = ApplicationOptionsQuerySerializer(data=request.GET)
+    if not query.is_valid():
         return render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
+    params = query.validated_data
     try:
         options = application_options(
-            get_users_api_key(request, hq_server, api_key_id),
-            domain,
-            editing_opportunity_id=parse_uuid(request.GET.get("opportunity")),
+            get_users_api_key(request, params["hq_server"], params["api_key"]),
+            params["domain"],
+            editing_opportunity_id=params["opportunity"],
         )
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
-
-
-def parse_uuid(value):
-    """Return `value` as a UUID, or None when it is missing or isn't one.
-
-    The Edit page sends its opportunity's UUID so its own apps stay on offer. A missing or malformed one only
-    means no opportunity is being edited, so the selects still load."""
-    try:
-        return uuid.UUID(value)
-    except (TypeError, ValueError, AttributeError):
-        return None
 
 
 def render_options(options):
@@ -93,15 +81,12 @@ def get_users_api_key(request, hq_server, api_key_id):
     """Return the user's own API key with this ID.
 
     The Edit page can show the opportunity's current key though a colleague added it. The selects only ever use
-    the user's own keys, so for any other key (or an ID that isn't a number) they say what to do instead."""
-    try:
-        api_key = (
-            HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
-            .select_related("hq_server", "user")
-            .first()
-        )
-    except (TypeError, ValueError):
-        api_key = None
+    the user's own keys, so for any other key they say what to do instead."""
+    api_key = (
+        HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
+        .select_related("hq_server", "user")
+        .first()
+    )
     if api_key is None:
         raise OptionsUnavailable(_("Select one of your own API keys to load project spaces and apps."))
     return api_key
