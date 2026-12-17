@@ -11,13 +11,26 @@ from commcare_connect.utils.datetime import DateRanges
 from commcare_connect.utils.filters import CSRFExemptForm, PresetDateRangeFilter
 
 
-class MarketplaceFilterSet(django_filters.FilterSet):
-    type = django_filters.ChoiceFilter(
+def _type_filter():
+    return django_filters.ChoiceFilter(
         label=_("Type"),
         choices=Solicitation.Type.choices,
         empty_label=_("All types"),
         widget=forms.Select(attrs={"class": "base-input"}),
     )
+
+
+def _deadline_filter():
+    # The deadline's date in UTC, so a range ending on a day takes in deadlines at any time that day.
+    return PresetDateRangeFilter(
+        label=_("Deadline"),
+        field_name="application_deadline__date",
+        presets=[DateRanges.NEXT_30_DAYS, DateRanges.NEXT_3_MONTHS, DateRanges.NEXT_6_MONTHS],
+    )
+
+
+class MarketplaceFilterSet(django_filters.FilterSet):
+    type = _type_filter()
     # Matching any of several countries or delivery types filters on a forward foreign key, which can't repeat a
     # row, so the DISTINCT django-filter adds by default isn't needed.
     country = django_filters.ModelMultipleChoiceFilter(
@@ -32,12 +45,7 @@ class MarketplaceFilterSet(django_filters.FilterSet):
         distinct=False,
         widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("All delivery types")}),
     )
-    # The deadline's date in UTC, so a range ending on a day takes in deadlines at any time that day.
-    deadline = PresetDateRangeFilter(
-        label=_("Deadline"),
-        field_name="application_deadline__date",
-        presets=[DateRanges.NEXT_30_DAYS, DateRanges.NEXT_3_MONTHS, DateRanges.NEXT_6_MONTHS],
-    )
+    deadline = _deadline_filter()
 
     class Meta:
         form = CSRFExemptForm
