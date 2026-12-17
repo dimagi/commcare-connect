@@ -1,0 +1,1142 @@
+# Behaviour stories
+
+Behaviour stories gathered from PRs merged to `main`. Each story is one small behaviour that the PR, its ticket or a linked spec says is intended. Behaviour that only the code shows is not recorded.
+
+Rules for this file:
+
+- Append only. Never edit or delete an existing story. To change behaviour, add a new story and list the old one under its "Supersedes". A story for an older PR whose behaviour a story already in the file has since changed is marked "Superseded by" that story when it is written.
+- Stories are grouped by PR, with a horizontal line after each group. Each group links to its PR's entry under "Sources" at the bottom of the file, and each sources entry links back to its stories or says there are none.
+- Every run adds a row to the runs table, including runs that found no merged PRs.
+- Each run covers two windows. Forward: PRs merged after the newest "Covered up to" time. Backward: PRs merged in the 2 weeks before the oldest "Covered from" time, stopping at 2026-01-01.
+- Stories are in the order runs found them, not in merge order.
+
+## Runs
+
+| Run date   | Covered from (UTC)  | Covered up to (UTC) | PRs checked                                                                                                                                                                                                                                                                                                                                                         | Stories added | Notes                                  |
+| ---------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | -------------------------------------- |
+| 2026-12-17 | 2026-12-16 12:29:27 | 2026-12-16 13:49:20 | #1943, #1944, #1945                                                                                                                                                                                                                                                                                                                                                 | 14            | Trial run: the last 3 merged PRs only. |
+| 2026-12-17 | 2026-12-02 12:29:27 | 2026-12-17 13:14:00 | #1942, #1934, #1941, #1939, #1812, #1933, #1897, #1902, #1716, #1899, #1888, #1914, #1877, #1912, #1661, #1910, #1908, #1895, #1891, #1871, #1906, #1898, #1872, #1905, #1858, #1861, #1860, #1859, #1862, #1866, #1892, #1893, #1842, #1903, #1901, #1894, #1884, #1896, #1849, #1890, #1869, #1810, #1745, #1887, #1875, #1886, #1881, #1885, #1721, #1880, #1874 | 232           | Run by hand. Backward window: 2 weeks. |
+
+## Stories
+
+### Stories from PR 1943
+
+[Sources](#pr-1943)
+
+- **BS-0001.** Given a user is an admin of an organization that manages an opportunity's program, when they send `GET /api/opportunities/<opportunity_id>/microplanning/`, they get `{"enabled": true}` or `{"enabled": false}` for that opportunity.
+- **BS-0002.** Given a user is an admin of an organization that manages an opportunity's program, when they send `PUT {"enabled": true}` to the opportunity's microplanning endpoint, microplanning is turned on for that opportunity and the response is `{"enabled": true}`.
+- **BS-0003.** Given a user is an admin of an organization that manages an opportunity's program, when they send `PUT {"enabled": false}`, microplanning is turned off for that opportunity's own setting.
+- **BS-0004.** Given a user has all-organization access (Labs/ACE), they can read and change an opportunity's microplanning setting through the API, the same as a managing organization's admin.
+- **BS-0005.** Given a user is an admin of the organization running an opportunity but not of one managing it, when they call the microplanning endpoint, they get a 404.
+- **BS-0006.** Given an API token with only the `read` scope, `GET` on the microplanning endpoint works and `PUT` is refused.
+- **BS-0007.** When a `PUT` body's `enabled` is anything other than JSON `true` or `false`, the API answers 400 and changes nothing.
+- **BS-0008.** When a `PUT` body is not JSON, the API answers 415.
+- **BS-0009.** Given the `microplanning` flag does not exist yet, when a caller sends `PUT {"enabled": true}`, the API answers 400 and does not create the flag.
+- **BS-0010.** `enabled` is true when microplanning is on for the opportunity itself, for its program, or for everyone. Microplanning turned on for an organization or a user does not count.
+- **BS-0011.** A `PUT` changes only the opportunity's own setting. It never changes the setting for the program or for everyone.
+- **BS-0012.** Given a staff member opened a flag on the Toggles page, when that flag's opportunities change before they save (for example through the API), the Toggles page refuses the save, so it can't undo the change.
+- **BS-0013.** Given microplanning was just turned on or off for an opportunity, the next request for that opportunity sees the new state, not a cached old one.
+
+---
+
+### Stories from PR 1945
+
+[Sources](#pr-1945)
+
+- **BS-0014.** Given a visit was flagged because a form validation rule's question path could not be parsed, wherever the visit's flags are shown (the visit detail page, the worker page and the flag counts), that flag appears with the label "Invalid Rule".
+
+---
+
+### Stories from PR 1942
+
+[Sources](#pr-1942)
+
+- **BS-0015.** Given the `solicitations` switch is on, every Monday at 06:00 UTC the admins of each program manager organization get an email listing the applications submitted to that organization's solicitations in the 7 days before the email is sent.
+- **BS-0016.** An organization's admins get one digest email a week, covering all of that organization's solicitations.
+- **BS-0017.** The digest lists only the solicitations that received at least one application in the past week, each with its own list of applications.
+- **BS-0018.** For each application, the digest shows the applicant's name and the application's status at the time the email is sent, not at the time it was submitted. For example, an application submitted and rejected in the same week shows as "Rejected".
+- **BS-0019.** In the digest, an application that is shortlisted has a "(shortlisted)" marker next to its status.
+- **BS-0020.** Each solicitation in the digest links to the received applications page, filtered to that solicitation.
+- **BS-0021.** Draft and withdrawn applications never appear in the digest.
+- **BS-0022.** Given an organization received no applications in the past week, its admins get no digest email that week.
+- **BS-0023.** Given the `solicitations` switch is off, no digest emails are sent.
+- **BS-0024.** Given an organization is no longer marked as a program manager, its admins get no digest, even if its solicitations received applications.
+- **BS-0025.** Given the digest email for one organization fails, the digests for the other organizations are still sent.
+
+---
+
+### Stories from PR 1934
+
+[Sources](#pr-1934)
+
+- **BS-0026.** Given a Network Manager submits an invoice for Program Manager review, the members of the PM organization that runs the invoice's program get an email.
+- **BS-0027.** The invoice-submitted email has the subject "[<opportunity name>] Invoice <invoice number> Submitted for Your Review".
+- **BS-0028.** The invoice-submitted email names the opportunity, the invoice number and the amount, and has a button that opens the invoice's review page.
+- **BS-0029.** Members of the program's PM organization who have the viewer role do not get the invoice-submitted email.
+- **BS-0030.** Nobody in the Network Manager's organization, and nobody in any other PM organization, gets the invoice-submitted email.
+- **BS-0031.** Given the invoice-submitted email fails to send, the invoice's submission still goes through: the email is sent after the submit is saved, and a mail failure does not undo or block it.
+
+---
+
+### Stories from PR 1812
+
+[Sources](#pr-1812)
+
+- **BS-0032.** Given the `solicitations` switch is on, a user with LLO Directory access sees a Solicitations tab in the LLO Directory that lists the EOIs and RFPs of every program manager organization.
+- **BS-0033.** The LLO Directory's Solicitations tab leaves out the solicitations of organizations that are no longer program managers.
+- **BS-0034.** On the LLO Directory's Solicitations tab, solicitations of test organizations are hidden by default, as on the Contacts tab, and the Test toggle shows them.
+- **BS-0035.** Given the `solicitations` switch is off, the LLO Directory has no Solicitations tab, its URLs return 404, and the directory does not count solicitations.
+- **BS-0036.** The LLO Directory, including its Solicitations tab, is only for users with LLO Directory access. An admin of a program manager organization without that access does not get it; they manage their solicitations from their own organization's pages.
+- **BS-0037.** When a user with LLO Directory access clicks New Solicitation on the Solicitations tab, they are asked which program manager organization the solicitation is for, then taken to that organization's usual solicitation form.
+- **BS-0038.** Each row on the LLO Directory's Solicitations tab offers the existing Edit and Invitations pages, and Close and Cancel in the directory's popup.
+- **BS-0039.** Given a solicitation is scheduled, its row on the LLO Directory's Solicitations tab offers Invitations.
+- **BS-0040.** After a user finishes a row action (Edit, Invitations, Close or Cancel) started from the LLO Directory's Solicitations tab, they return to the same filtered listing.
+- **BS-0041.** The return address a solicitation page is given is followed only when it is on this site; otherwise the user goes to the solicitation list.
+- **BS-0042.** Given a solicitation was closed, cancelled or scheduled after the directory page loaded, when the user tries to close or cancel it from the directory, the popup says the solicitation has changed and offers a Reload button instead of the form.
+- **BS-0043.** A user with LLO Directory access can manage any program manager organization's solicitations without being a member of it: everything an admin of that organization can do, including edit, invitations, unschedule, close, cancel, the review team, received applications and the bulk shortlist, unshortlist and reject actions.
+- **BS-0044.** Solicitation pages of an organization that is not a program manager return 404, also for users with LLO Directory access.
+
+---
+
+### Stories from PR 1897
+
+[Sources](#pr-1897)
+
+- **BS-0045.** Given a user is an admin of an organization with admin access to an opportunity, when they send `POST /api/opportunities/<uuid>/workers/message/` with 1 to 100 `usernames`, a `body` and an optional `title`, each of those workers gets the message as a push notification, and the response is `202` with the usernames.
+- **BS-0046.** Given a message sent through the API has no `title`, the workers get it with the same default title the Send Message page uses.
+- **BS-0047.** Given any username in a message request is not a worker who accepted the opportunity, no worker is sent the message, and the response is a `400` listing the usernames that failed.
+- **BS-0048.** Given a user has all-organization access (`ALL_ORG_ACCESS`), they can send messages to an opportunity's workers through the API, the same as an admin of an organization with admin access to it.
+- **BS-0049.** Given a caller is neither an admin of an organization with admin access to the opportunity nor an all-organization access user, when they call the message endpoint, they get a `404`.
+- **BS-0050.** Given an OAuth token without the `write` scope, a call to the message endpoint is refused.
+- **BS-0051.** A message request with no usernames or more than 100 usernames is refused, and nothing is sent.
+- **BS-0052.** Given an admin selected workers on the Send Message page, when one of them stops being a worker who can get messages before the message is sent, the page shows the form again with an error on the selected workers instead of sending.
+- **BS-0053.** Given a signed-in caller without access to the opportunity calls the message, suspend or unsuspend endpoint, a `permission_denied` security event is logged before the `404` is returned.
+
+---
+
+### Stories from PR 1902
+
+[Sources](#pr-1902)
+
+- **BS-0054.** Given a visit import file has a row that changes a visit to rejected with a blank or whitespace-only reason, when the file is imported, the whole import fails and no visit in the file is changed.
+- **BS-0055.** When an import fails because rejections have no reason, the message names the visits: "Visit status import failed: Rejected reason is required for rejected visit: <visit id>" (or "visits" for more than one).
+- **BS-0056.** The missing-reason error names every affected visit in the file, not only those in the first batch processed.
+- **BS-0057.** The missing-justification error for flagged visits names every affected visit in the file, not only those in the first batch processed.
+- **BS-0058.** Given a visit is already rejected, when an import row keeps it rejected with no reason, the import accepts the row and the visit keeps its current reason, so re-importing an export that contains system-rejected visits without a reason still works.
+- **BS-0059.** Given the same visit id appears in several rows of an import file, the reason check is applied to the last row for that visit, the one that is applied.
+- **BS-0060.** The import result's rejected count goes up when a row changes a visit's status to rejected, not when it only changes the reason text.
+- **BS-0061.** Given a visit import has finished, the result shows how many visits were approved and how many were rejected.
+- **BS-0062.** The import result lists at most 10 visit ids per problem, followed by "and N more" when there are others.
+- **BS-0063.** Given a visit import failed, the upload status widget shows a red "Failed. View details." link instead of "All done! View status.".
+- **BS-0064.** The visit import result modal dims the page behind it instead of turning it black.
+- **BS-0065.** Given an uploaded file can't be read (rows of different lengths, a CSV that isn't UTF-8 or is malformed, an XLSX that isn't a workbook), the visit, payment and review imports fail with "The file could not be read. Check that it is a CSV (UTF-8) or XLSX file with the same columns in every row."
+- **BS-0066.** Given an import file has rows with an invalid or blank status, the import fails with a message that gives the number of such rows, names their visits and lists the allowed status values.
+- **BS-0067.** Given a visit import fails for any other, unexpected reason, the result says "Unexpected error during visit status import. Please try again."
+- **BS-0068.** When a visit import finishes, successfully or not, the uploaded file is deleted from storage.
+
+---
+
+### Stories from PR 1899
+
+[Sources](#pr-1899)
+
+- **BS-0069.** Given a user belongs to more than one organization and Connect has no organization remembered for them, when they log in, they are asked to choose the organization they want to work in.
+- **BS-0070.** Given a user belongs to only one organization, when they log in, they are not asked to choose an organization.
+- **BS-0071.** Given a user belongs to several organizations and their remembered organization is still one of theirs, when they log in, they are not asked to choose and go to that organization.
+- **BS-0072.** Given a user's remembered organization is one they are no longer a member of, when they log in, they are asked to choose an organization.
+- **BS-0073.** Given a user chooses an organization on the picker, Connect opens that organization and remembers it as the one they are working in.
+- **BS-0074.** The organization picker only lets a user choose one of their own organizations. Choosing any other is refused with an error on the form.
+- **BS-0075.** Given a user last opened a page of one of their organizations, when they open a page whose URL names no organization (such as the solicitations marketplace), that page uses the organization they last opened, not their first one.
+- **BS-0076.** Background requests from an open page (htmx polls and `fetch()` calls) never change the organization Connect remembers for the user; only opening a page does.
+- **BS-0077.** Given a user creates a new organization, the new organization becomes the one they are working in before they are sent on to the next page.
+
+---
+
+### Stories from PR 1888
+
+[Sources](#pr-1888)
+
+- **BS-0078.** Given a manager saves work area assignments on the microplanning map, when any area being given a new worker is excluded or inaccessible, nothing in the request is saved and the error toast names the blocked areas.
+- **BS-0079.** Given an API client sends a work area bulk update in which an area being given a new worker is excluded or inaccessible, none of the request's edits are saved (other field edits included), and the response is a `400` of the form `{"error": ..., "blocked_work_areas": [{"id", "slug", "status"}]}`.
+- **BS-0080.** Given work areas are moved from one worker to another (on the map or through the API), each worker who lost areas gets one "Work Areas Reassigned" push asking them to sync their app, so unsent forms reach the server.
+- **BS-0081.** Given work areas are given to a worker (on the map or through the API), that worker gets the "New Work Areas Assigned" push.
+- **BS-0082.** Notifications about an assignment or reassignment are sent only once the change has been saved.
+- **BS-0083.** A work area moved to a different worker keeps its status.
+- **BS-0084.** A work area whose worker is removed becomes "not visited".
+- **BS-0085.** Given a work area is assigned to the worker it already has, it is not synced to CommCare HQ again and no notification is sent for it. In the API, that area's other field edits are still sent to HQ.
+- **BS-0086.** Given an assignment's CommCare HQ update fails for a chunk of work areas, those areas keep their old worker and status, and no notification is sent for them.
+- **BS-0087.** Given a visit changes a work area's status while an assignment for that area is being saved, the saved area keeps the status the visit set, not the one read before.
+- **BS-0088.** A work area bulk update API request that lists the same work area ID more than once gets a `400`, as on the map.
+
+---
+
+### Stories from PR 1877
+
+[Sources](#pr-1877)
+
+- **BS-0089.** Given the `learn_less_opportunities` flag is off, when a program automation API request to create an opportunity leaves out `learn_app` or sends it as null, it is refused with the same error as before ("This field is required." or "This field may not be null.").
+- **BS-0090.** Given the `learn_less_opportunities` flag is on for the program manager's organization or for the calling user, when a create request leaves out `learn_app` or sends it as null, an opportunity without a Learn app is created and the response returns `learn_app: null`.
+- **BS-0091.** An opportunity created without a Learn app through the automation API uses the Deliver app's HQ API key and HQ server.
+- **BS-0092.** For an opportunity created without a Learn app, the check that the HQ API key can create mobile workers runs on the Deliver app's key, and a refusal is reported under `deliver_app.api_key`.
+- **BS-0093.** Automation API create requests that include a Learn app behave exactly as before.
+- **BS-0094.** The data export's single-opportunity endpoint returns `learn_app: null` for an opportunity without a Learn app, and the API schema shows that `learn_app` can be null.
+- **BS-0095.** The data export's opportunity list includes opportunities without a Learn app.
+
+---
+
+### Stories from PR 1912
+
+[Sources](#pr-1912)
+
+- **BS-0096.** Given a deploy to an environment, when the deploy runs, database migrations run once for the whole deploy, not once per web server.
+- **BS-0097.** Given a deploy, the migrations finish before any new web container starts.
+- **BS-0098.** Given a migration fails during a deploy, the deploy stops and the containers already running keep serving.
+- **BS-0099.** Given a web container starts, it only starts the web server and does not run migrations itself.
+
+---
+
+### Stories from PR 1661
+
+[Sources](#pr-1661)
+
+- **BS-0100.** When a payment unit is created, it gets a first pay rate (the Initial Pay Rate) with the unit's pay, taking effect on the day the unit is created.
+- **BS-0101.** When a payment unit's pay is edited, its Active Pay Rate is changed to the new pay, so the pay rate history always matches the pay in use. In this release the edit changes the existing rate rather than adding a new one.
+- **BS-0102.** After the deploy, every payment unit that existed before it (in active, ended and not-yet-started opportunities) has exactly one pay rate, matching its current pay.
+- **BS-0103.** A pay rate created for an existing payment unit by the backfill takes effect on the opportunity's start date if that date has passed, otherwise on the day the backfill ran.
+- **BS-0104.** A payment unit's first pay rate (Initial Pay Rate or backfilled rate) has no "workers notified" date, because a unit's first rate is not a change.
+- **BS-0105.** Pay rates cannot be deleted, except when their opportunity is deleted or when sample data is regenerated.
+- **BS-0106.** Running `./manage.py backfill_pay_rates` again creates a pay rate only for payment units that have none, so re-running it never duplicates rates.
+- **BS-0107.** `./manage.py backfill_pay_rates --dry-run` reports the payment units that have no pay rate without creating any.
+- **BS-0108.** In the de-identified copy of the database, the emails of the people who created, edited or cancelled a pay rate are removed.
+
+---
+
+### Stories from PR 1895
+
+[Sources](#pr-1895)
+
+- **BS-0109.** On the invoice review page, every invoice field is disabled and greyed out.
+- **BS-0110.** Given an invoice is pending Network Manager review, the Network Manager can still edit its Service Delivery Notes on the review page.
+- **BS-0111.** On the invoice review page, the "Specify in USD" toggle stays usable and switches the amounts shown.
+- **BS-0112.** On the create invoice page, the Invoice ID, Generation date and service delivery amount fields look disabled and can't be edited, and the invoice is still saved with those values.
+- **BS-0113.** The Total Budget field on the opportunity budget page, which can't be edited, looks disabled like other disabled fields.
+
+---
+
+### Stories from PR 1891
+
+[Sources](#pr-1891)
+
+- **BS-0114.** In production, each run of a periodic (Celery beat) task reports to a Sentry Crons monitor named after the task.
+- **BS-0115.** In production, when a periodic task run fails, Sentry raises an issue for that task's monitor.
+- **BS-0116.** In production, when a periodic task run takes longer than its monitor's maximum runtime, Sentry raises an issue.
+- **BS-0117.** In production, when a periodic task does not start on schedule, Sentry raises an issue.
+- **BS-0118.** Celery's built-in `celery.backend_cleanup` and the hourly `update_solicitation_statuses` task are not monitored.
+- **BS-0119.** Outside production (staging, local development and tests), periodic tasks report nothing to Sentry Crons.
+
+---
+
+### Stories from PR 1871
+
+[Sources](#pr-1871)
+
+- **BS-0120.** Given a payment unit has optional deliver units, a worker's visits to those optional units don't count toward the payment unit's total visit limit (`max_total`); only visits to required deliver units do.
+- **BS-0121.** Given a payment unit has optional deliver units, a worker's visits to those optional units don't count toward the daily visit limit (`max_daily`); only visits to required deliver units do.
+- **BS-0122.** Given a worker's claim or claim limit has ended, a visit to an optional deliver unit is still marked over limit.
+- **BS-0123.** On the payment unit form, the total and daily visit limit fields each show the help text "Required deliver units only.".
+- **BS-0124.** The worker dashboard's "used today" figure counts only visits to required deliver units.
+- **BS-0125.** When an automation API caller creates a payment unit without `required_deliver_units`, the API answers 400 (it used to answer 201), as the web form already refuses one.
+- **BS-0126.** When a program manager decreases visits for existing workers, the lowest allowed number is the worker's visits to their busiest required deliver unit of that payment unit; visits to optional deliver units are not counted.
+- **BS-0127.** Visits that were marked over limit before this change stay over limit; they are not re-checked under the new rule.
+
+---
+
+### Stories from PR 1906
+
+[Sources](#pr-1906)
+
+- **BS-0128.** Given a staff user has access to all organizations, when they open an organization that is not a program manager (for example a network manager), they don't see "My solicitations" or "Applications".
+- **BS-0129.** A staff user with access to all organizations cannot create solicitations in an organization that is not a program manager.
+- **BS-0130.** A staff user with access to all organizations cannot create programs in an organization that is not a program manager.
+- **BS-0131.** Within a program manager organization, a staff user with access to all organizations can still manage its solicitations and programs, as its admins can.
+- **BS-0132.** Given a user was sent to create an organization with `?next=` set to a path on this site, after creating the organization they are taken to that path.
+- **BS-0133.** Given `?next=` on the create-organization page is not a path on this site, it is ignored after the organization is created.
+
+---
+
+### Stories from PR 1898
+
+[Sources](#pr-1898)
+
+- **BS-0134.** On the received applications page, applications still under review are listed before all others.
+- **BS-0135.** The order of the received applications list is stable, so a row keeps its place across pages.
+- **BS-0136.** On the received applications page, a shortlisted application is shown with a filled star and one that isn't with an empty star.
+- **BS-0137.** When a program manager shortlists the selected applications, they are first asked to confirm, and the confirmation says how many applications are affected.
+- **BS-0138.** When a program manager takes the selected applications off the shortlist, they are first asked to confirm, and the confirmation says how many applications are affected.
+- **BS-0139.** Given a solicitation is scheduled or active, its row menu in the solicitation list has "Invite Organizations", which opens the invitations page.
+- **BS-0140.** Given a solicitation is a draft, closed or cancelled, its row menu has no "Invite Organizations".
+
+---
+
+### Stories from PR 1872
+
+[Sources](#pr-1872)
+
+- **BS-0141.** Given the `learn_less_opportunities` flag is on, the opportunity create and edit forms show a "This opportunity uses a Learn app" toggle on the Apps card.
+- **BS-0142.** Given the `learn_less_opportunities` flag is off, the toggle isn't shown and the create and edit forms look and behave as before.
+- **BS-0143.** On the create page the flag applies at the user level and the program manager's organization level; on the edit page it also applies for the opportunity and for its program.
+- **BS-0144.** Given an opportunity already has no Learn app, its edit page still shows the toggle after the flag is turned off.
+- **BS-0145.** When a Program Manager turns the toggle off, the Learn app fields are hidden and not required, anything they post is ignored, and the opportunity is saved without a Learn app.
+- **BS-0146.** Given an opportunity has no Learn app, its Deliver app is set up as usual and the HQ API key is checked against the Deliver app only.
+- **BS-0147.** Given workers have joined an opportunity, the toggle is disabled on the edit page, and the hint says "Learn and Deliver apps, whether the opportunity uses a Learn app, and the API key cannot be changed after Connect Workers have joined."
+- **BS-0148.** Given a worker joins after a Program Manager opened the edit page, when the Program Manager saves a change that adds or removes the Learn app, the change is refused.
+- **BS-0149.** An opportunity without a Learn app gets no learning credential.
+- **BS-0150.** On the edit page of an opportunity without a Learn app, the credential Learn level field is hidden, and switching an opportunity to no Learn app clears its credential Learn level.
+- **BS-0151.** On the edit page of an opportunity without a Learn app, an admin can still replace the API key.
+- **BS-0152.** When an opportunity without a Learn app syncs its app structure, it skips the Learn app and still syncs the Deliver app's deliver units.
+- **BS-0153.** For an opportunity without a Learn app, the worker list and the Learn tab count no Learn modules, and a worker never shows a learning completion date.
+
+---
+
+### Stories from PR 1894
+
+[Sources](#pr-1894)
+
+- **BS-0154.** Given a user is an admin of a program manager organization for an opportunity, when they send `POST /api/opportunities/<uuid>/workers/suspend/` with 1 to 100 `usernames` and an optional `reason`, those workers are suspended on the opportunity and the response lists the usernames it suspended.
+- **BS-0155.** Given a user is an admin of a program manager organization for an opportunity, when they send `POST /api/opportunities/<uuid>/workers/unsuspend/` with 1 to 100 `usernames`, those workers are unsuspended and the response lists the usernames it unsuspended.
+- **BS-0156.** Given any username in a suspend or unsuspend request is not a worker on the opportunity, no worker's suspension changes, and the response is a `400` listing those usernames.
+- **BS-0157.** Given a worker is already suspended, suspending them again through the API keeps their original suspension reason and date.
+- **BS-0158.** Given a worker is already suspended, suspending them again from the worker page keeps their original suspension reason and date.
+- **BS-0159.** Given a user has all-organization access (`ALL_ORG_ACCESS`), they can suspend and unsuspend workers through the API, the same as a program manager admin.
+- **BS-0160.** Given a caller is not a program manager admin for the opportunity or an all-organization access user, including an admin of the organization running the opportunity, the suspend and unsuspend endpoints answer `404`.
+- **BS-0161.** Given an OAuth token without the `write` scope, a call to the suspend or unsuspend endpoint is refused.
+- **BS-0162.** A suspend or unsuspend request with no usernames or more than 100 usernames is refused, and nothing changes.
+
+---
+
+### Stories from PR 1884
+
+[Sources](#pr-1884)
+
+- **BS-0163.** When a login with a username and password is refused (the login page, the Django admin login or the OAuth password grant), the system logs a `login_failed` security event with the username given and the client IP.
+- **BS-0164.** When a login by email address is refused, the `login_failed` event names the account the address belongs to by its user ID, never the address itself. If two accounts hold the address, it names the account that verified it.
+- **BS-0165.** When a login is refused and the username given is a phone number, the phone number is not logged. If the digits are an account's username, the event names that account by its user ID instead.
+- **BS-0166.** When a user starts a session, by password or through CommCare HQ, the system logs a `login_succeeded` security event with the user and client IP.
+- **BS-0167.** When a user logs out, the system logs a `logout` security event.
+- **BS-0168.** When an OAuth access token is issued, the system logs an `oauth_token_issued` security event with the application's client ID.
+- **BS-0169.** When a user changes or sets their password, or an admin changes it in the Django admin, the system logs a `password_changed` security event; for the admin case it names the admin as the actor.
+- **BS-0170.** When a password is replaced through the emailed reset link, the system logs a `password_reset` security event.
+- **BS-0171.** When an email address on an account is added, removed or changed, by the user or in the Django admin, the system logs an `email_changed` security event.
+- **BS-0172.** When an API request is refused with a `401` (bad or missing credentials), the system logs an `auth_failed` security event.
+- **BS-0173.** When an API request from an authenticated caller is refused with a `403`, the system logs a `permission_denied` security event with the user and how they authenticated.
+- **BS-0174.** When an API request is refused by a throttle (`429`), the system logs a `throttled` security event.
+- **BS-0175.** When any other `401`, `403` or `429` response is sent (a CSRF failure, a refused page, an allauth rate limit), the system logs a `request_denied` security event with the status.
+- **BS-0176.** Given a signed-in user opens an organization, program or opportunity page they may not see, the page still answers `404`, and the system logs a `permission_denied` security event with `status=404`.
+- **BS-0177.** The organization, program and opportunity access checks log an organization, program or opportunity in the URL that does not exist the same way as one the user may not see: as `permission_denied status=404`.
+- **BS-0178.** Given a signed-in user is refused by an export or import ownership check, or asks the `/export/` API for an opportunity, program or organization they are not a member of, the response is still a `404` and the system logs it as a refusal.
+- **BS-0179.** When `/status/` is requested with a missing or wrong token, the response is still a `404` and the system logs a `health_check_denied` security event.
+- **BS-0180.** When worker data leaves Connect (a generated export file is downloaded, an `/export/` API GET succeeds, or the audit report CSV or invoice line items are downloaded), the system logs a `data_exported` security event naming the requesting user and the export.
+- **BS-0181.** A security event logged while handling a request carries the URL pattern (never the path), the organization slug and opportunity ID from the URL, the signed-in user, the client IP and a request ID shared by all events from that request.
+- **BS-0182.** Security events never contain passwords, tokens, email addresses or phone numbers. A logged text value that is not a plain token (or holds an `@`) is written as `?`, so a caller cannot forge a log line through a username.
+- **BS-0183.** All security events are written as `security_event event=<name> key=value ...` lines by the `connect.security` logger, with the same event names and format as ConnectID.
+
+---
+
+### Stories from PR 1896
+
+[Sources](#pr-1896)
+
+- **BS-0184.** Given a reviewer opens a visit's Reject modal, when they submit it with the reason empty, the browser blocks the submit.
+- **BS-0185.** When a reject request (from the single-visit Reject modal or Reject All) reaches the server with a missing, empty or whitespace-only reason, the server answers 400 and the visits stay as they were.
+
+---
+
+### Stories from PR 1890
+
+[Sources](#pr-1890)
+
+- **BS-0186.** Network manager and program manager organizations no longer get the "Reminder: Please Review Pending Deliveries" email on the 25th of each month.
+
+---
+
+### Stories from PR 1869
+
+[Sources](#pr-1869)
+
+- **BS-0187.** Given the `solicitations` switch is on, a member of an organization opens "My reviews" and sees the organization's solicitations that they are assigned to as a reviewer or observer.
+- **BS-0188.** "My reviews" lists only the current organization's solicitations. Given a user is assigned in two organizations, switching organization changes the list.
+- **BS-0189.** Cancelled solicitations are left out of "My reviews".
+- **BS-0190.** The "My reviews" sidebar item appears only for users assigned to at least one of the current organization's solicitations that isn't cancelled.
+- **BS-0191.** While a user is on the "My reviews" page, the sidebar highlights "My reviews", not "My solicitations".
+- **BS-0192.** The email telling a user they were assigned to a solicitation's review team links to their "My reviews" page.
+- **BS-0193.** Only members of an organization can open that organization's "My reviews" page.
+
+---
+
+### Stories from PR 1810
+
+[Sources](#pr-1810)
+
+- **BS-0194.** When a worker installs an opportunity's learn or deliver app from Connect, the install URL Connect gives asks CommCare HQ for the latest version of the app (`latest=true`).
+- **BS-0195.** The `install_url` in the data export's opportunity data asks CommCare HQ for the latest version of the app, the same as the mobile install URL.
+
+---
+
+### Stories from PR 1745
+
+[Sources](#pr-1745)
+
+- **BS-0196.** Given HQ refuses the selected API key, the domain select on the opportunity setup page says "CommCare HQ refused this API key. Check that it is still active, or select another key." instead of staying on "Loading...".
+- **BS-0197.** Given HQ can't be reached, fails or times out while listing domains, the domain select says "Couldn't load domains from CommCare HQ. Try again.".
+- **BS-0198.** Given HQ answers the domain list with a 404, the domain select says HQ couldn't be loaded ("Couldn't load domains from CommCare HQ. Try again."), not that the key was refused.
+- **BS-0199.** Given the HQ server's URL is malformed, the domain and app selects show their "Couldn't load ... from CommCare HQ. Try again." message.
+- **BS-0200.** Given the API key can see no project spaces, the domain select says "No project spaces found for this API key.".
+- **BS-0201.** Given HQ refuses access to a project space's apps, the app select says "CommCare HQ refused access to this project space's apps. Check that the API key's user can see its applications, or select another domain.".
+- **BS-0202.** Given HQ can't be reached, fails or times out while listing apps, the app select says "Couldn't load apps from CommCare HQ. Try again.".
+- **BS-0203.** Given a project space has no apps, the app select says "No apps found in this project space.".
+- **BS-0204.** Given every app in a project space is already used by an active opportunity, the app select says "All apps in this project space are already used by active opportunities.".
+- **BS-0205.** Given the selected API key isn't the user's own (for example a colleague's key shown on an Edit page), the domain and app selects say "Select one of your own API keys to load project spaces and apps.".
+- **BS-0206.** The domain and app selects only ever use the signed-in user's own API keys; a colleague's key is never used to list project spaces or apps.
+- **BS-0207.** Given the domain sent to the app select isn't a valid project space name, the select says "This isn't a valid project space name. Select another domain." and HQ is not called.
+- **BS-0208.** HQ calls made while loading the setup page's domain list, app list or API key access check give up after 25 seconds for the whole request, so the user sees a message instead of a gateway timeout (504).
+- **BS-0209.** Before a domain is picked, the Learn and Deliver app selects say "Select a Domain to load applications." instead of "Loading...".
+- **BS-0210.** When the setup form is submitted with the app select still on its placeholder, the form says the field is required.
+- **BS-0211.** Given an HQ app has no name, the app select shows the app's id for it instead of "Unreleased - None".
+- **BS-0212.** When a user adds an API key that has a character HQ keys never contain (such as an invisible character), the key is refused with "The API key has a character that isn't in CommCare HQ API keys. Copy it from HQ again.".
+
+---
+
+### Stories from PR 1887
+
+[Sources](#pr-1887)
+
+- **BS-0213.** Given a caller can access an opportunity's exports, when they send `GET /export/opportunity/<opp_id>/invoice/<invoice_id>/`, they get that invoice with the same fields as the v2 invoice list plus `line_items`.
+- **BS-0214.** An invoice's `line_items` from the invoice detail endpoint are the rows the invoice review page shows, with the same numbers.
+- **BS-0215.** Each line item from the invoice detail endpoint gives the worker pay, the org pay and the total pay, each in local currency and in USD.
+- **BS-0216.** Each line item from the invoice detail endpoint gives the id of its payment unit, so it can be matched to the payment unit and completed work exports.
+- **BS-0217.** When a caller asks the invoice detail endpoint for an invoice that belongs to a different opportunity than the one in the URL, they get a 404.
+- **BS-0218.** When a caller asks the invoice detail endpoint for an invoice of an opportunity they can't see, they get a 404.
+- **BS-0219.** The v2 invoice list (`/export/opportunity/<opp_id>/invoice/`, `version=2.0`) returns each invoice's `invoice_id`, the same id as in the invoice review page's URL, which callers pass to the invoice detail endpoint.
+- **BS-0220.** The v2 invoice list returns each invoice's `status`, `start_date` and `end_date`.
+- **BS-0221.** The v2 invoice list returns `exchange_rate_value`, the exchange rate itself, while `exchange_rate` stays the id of the exchange rate record.
+- **BS-0222.** The v1 invoice list CSV keeps the columns it had, in the same order.
+
+---
+
+### Stories from PR 1875
+
+[Sources](#pr-1875)
+
+- **BS-0223.** On the Applications page, a program manager can select applications that are under review and shortlist them in one action. Each one is marked shortlisted and stays under review.
+- **BS-0224.** A program manager can select shortlisted applications and take them off the shortlist in one action. Each one stays under review.
+- **BS-0225.** A program manager can select applications under review and reject them in one action. Each one moves to rejected.
+- **BS-0226.** Before a bulk reject goes through, the program manager is asked to confirm it.
+- **BS-0227.** When an application is shortlisted, its applicant gets one email saying so. An application that was already shortlisted is not emailed again.
+- **BS-0228.** When an application is taken off the shortlist, its applicant gets one email about it.
+- **BS-0229.** When an application is rejected, its applicant gets one email about it.
+- **BS-0230.** Only applications under review can be selected for or changed by the bulk shortlist, unshortlist and reject actions.
+- **BS-0231.** Only admins of the program manager organization that owns the applications can use the bulk shortlist, unshortlist and reject actions; reviewers cannot.
+  - Superseded by: BS-0043 (PR 1812 also lets LLO Directory users take these actions)
+- **BS-0232.** The Applications page's filters open in the same filter modal used across Connect.
+
+---
+
+### Stories from PR 1721
+
+[Sources](#pr-1721)
+
+- **BS-0233.** On the create invoice page, for both service delivery and custom invoices, there is a "Bill to" dropdown listing the active billed entities, with the default entity pre-selected.
+- **BS-0234.** A billed entity that is not active does not appear in the "Bill to" dropdown.
+- **BS-0235.** "Bill to" is required when creating an invoice: the dropdown has no blank choice.
+- **BS-0236.** When a user creates an invoice, the entity chosen under "Bill to" is saved on the invoice.
+- **BS-0237.** When an invoice's PDF is downloaded, its "Bill to" section prints the name and address of the entity saved on that invoice, not a fixed address.
+- **BS-0238.** In the monthly invoice export, each invoice's PDF prints the entity saved on that invoice.
+- **BS-0239.** Given an invoice is created without choosing an entity (for example by the automated monthly invoicing), it is billed to the entity that is the default at the time.
+- **BS-0240.** Every invoice that existed before this change is billed to the seeded default, "Dimagi, Inc.", whose name and address are exactly what the PDF printed before, so those invoices' PDFs don't change.
+- **BS-0241.** There is at most one default billed entity, and the default is always active.
+- **BS-0242.** On the invoice review page, the invoice's saved "Bill to" entity is shown as read-only text, and is still shown after that entity is deactivated.
+- **BS-0243.** In Django admin, an invoice's "Bill to" is read-only, so it can't be changed after the invoice is created.
+- **BS-0244.** On the invoice PDF, long text with no spaces (for example a billed entity's name or address) wraps inside the page instead of running off its right edge.
+
+---
+
+### Stories from PR 1874
+
+[Sources](#pr-1874)
+
+- **BS-0245.** Given an opportunity in a low-value currency such as UGX, when an invoice's amount in local currency is 100,000,000 or more (for example 179,788,830 UGX), the invoice is saved with that amount, including by the automated monthly invoicing.
+- **BS-0246.** A payment whose amount in local currency is 100,000,000 or more is saved with that amount.
+
+---
+
+## Sources
+
+### PR 1943
+
+feat(microplanning): API to turn microplanning on or off for an opportunity
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1943 (merged 2026-12-16)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1093
+- Related, not yet built: https://dimagi.atlassian.net/browse/CI-1101 (the UI toggle)
+
+Stories: [BS-0001 to BS-0013](#stories-from-pr-1943)
+
+### PR 1944
+
+Fix flaky test
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1944 (merged 2026-12-16)
+
+Stories: none. The PR only changes a test (`utils/tests/test_commcarehq_api.py`) that hung locally. No behaviour changed.
+
+### PR 1945
+
+fix: add label for form_json_rule_invalid flag
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1945 (merged 2026-12-16)
+- Ticket: none linked
+- Doc it names: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3427762331/Verification+Rules+previously+Verification+Flags
+
+Stories: [BS-0014](#stories-from-pr-1945)
+
+Not recorded:
+
+- That a visit is flagged at all when its validation rule's question path can't be parsed, and can be rejected automatically. The PR says this was left for later as a product decision, so it is current behaviour, not confirmed intent.
+
+### PR 1942
+
+feat: weekly solicitation application digest
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1942 (merged 2026-12-17)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2630
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (`docs/superpowers/specs/2026-06-09-solicitations-design.md`, closed, not merged)
+
+Stories: [BS-0015 to BS-0025](#stories-from-pr-1942)
+
+Not recorded:
+
+- The ticket and spec asked for the count of applications pending review (and possibly drafts) and the scores of scored applications. An earlier version of the PR had them; they were removed after review to keep the email short. A reviewer suggested checking the final content with product, since the ticket asks for scores.
+- The ticket asked for a per-organization flag (the `WEEKLY_PERFORMANCE_REPORT` pattern). The PR dropped it: only the `solicitations` switch controls the digest.
+- With no record of the last send, a late run can list an application in two digests or in none. The PR states this as a known limit, not as intended behaviour.
+- A review bot noted that an admin whose account is deactivated but who keeps the admin membership still gets the digest. Nobody confirmed whether that is intended.
+- Nothing in the app moves applications to `submitted` yet, so the digest is empty in practice until the applicant submission flow lands.
+
+### PR 1934
+
+feat: email PMs when an invoice is submitted for their review
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1934 (merged 2026-12-16)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3140
+- Doc it names: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940891/Record+and+Track+Your+Invoice+in+Connect
+
+Stories: [BS-0026 to BS-0031](#stories-from-pr-1934)
+
+Not recorded:
+
+- That nothing is sent and the task only logs when the PM organization has no members with an email address. The PR mentions it as a safety note, not as intended behaviour anyone sees.
+- An API endpoint for changing invoice status (ADR-0016). The PR says it doesn't exist yet and belongs in a later PR.
+
+### PR 1941
+
+ci: label PRs whose code is deployed to staging
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1941 (merged 2026-12-15)
+- Ticket: none linked
+
+Stories: none. A CI workflow that labels PRs on GitHub. It changes nothing in the deployed application.
+
+### PR 1939
+
+Followup fix: put the wrapping date headers comment back on its constant
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1939 (merged 2026-12-15)
+- Ticket: none linked
+
+Stories: none. The PR moves a code comment. No behaviour changed.
+
+### PR 1812
+
+Add solicitations to LLO Directory
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1812 (merged 2026-12-15)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2944
+- Docs named in the PR: https://dimagi.atlassian.net/wiki/spaces/connect/pages/4512546818/LLO+Directory, https://dimagi.atlassian.net/wiki/spaces/connect/pages/3404070925/Internal+Permissions
+
+Stories: [BS-0032 to BS-0044](#stories-from-pr-1812)
+
+Not recorded:
+
+- Which filters the tab has. The ticket asks for "reasonable filters" and the PR mentions filters without naming them; organization, type and status appear only in the code.
+- Which row actions each status offers, apart from Invitations on scheduled solicitations. The PR says the per-status actions are tested but not which they are.
+- A reviewer (snopoke) asked whether the wider permission could be replaced by hiding the UI for users without the usual permissions. The author kept the wider access as intended; the stories record that.
+
+### PR 1933
+
+chore(ci): fix zizmor findings in staging rebuild workflows
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1933 (merged 2026-12-14)
+- Ticket: none linked
+
+Stories: none. The PR only changes CI workflows (lint findings).
+
+### PR 1897
+
+feat: send messages to workers through the API (CI-1085)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1897 (merged 2026-12-14)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1085
+- Docs named: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146908031/Push+Notifications, ADR-0015, ADR-0016
+
+Stories: [BS-0045 to BS-0053](#stories-from-pr-1897)
+
+Not recorded:
+
+- Whether suspended workers who accepted the opportunity can be messaged. Only the author's reply about a function name says the recipients are "accepted workers, suspended or not"; no source states it as intended.
+- The page's checkboxes sending usernames instead of user IDs. This changes what the page posts, not what an admin sees.
+
+### PR 1902
+
+fix(opportunity): require a reason when rejecting visits by import (CI-1070)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1902 (merged 2026-12-14)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1070
+- Related: https://github.com/dimagi/commcare-connect/pull/1896 (the same rule on the visit page)
+
+Stories: [BS-0054 to BS-0068](#stories-from-pr-1902)
+
+Not recorded:
+
+- The saved upload file names now hold a timestamp. This is internal storage naming, not behaviour anyone sees.
+- The Confluence pages "Verify and Approve Visits in Bulk" and "Connect Workers Report" are listed as out of date and not updated yet.
+
+### PR 1716
+
+feat: rebuild and deploy staging automatically, add inv staging-add
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1716 (merged 2026-12-14)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2910
+
+Stories: none. Developer tooling and CI for rebuilding staging. The PR says there is no user-facing change.
+
+### PR 1899
+
+feat: remember the organization a user is working in
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1899 (merged 2026-12-11)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3171
+- Doc named: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3418325269/Creating+a+new+Workspace (needs an edit for the picker)
+
+Stories: [BS-0069 to BS-0077](#stories-from-pr-1899)
+
+Not recorded:
+
+- That organizations a staff member opens without being a member are not remembered. Only a code comment and a test say so.
+- Which organization a page without one in its URL uses once the user has left the remembered organization (the oldest membership). Only a test shows it.
+- The picker's help text saying the user can switch later from the menu at the top of each page. It is only in the code.
+
+### PR 1888
+
+feat(microplanning): shared reassignment checks and notifications
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1888 (merged 2026-12-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2958 (epic CCCT-2931)
+- Spec: https://github.com/dimagi/commcare-connect/pull/1590 (work area reassignment design, CCCT-2748; spec PR closed, not merged)
+- Doc named: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3952410638/Microplanning+Setup (not updated yet)
+
+Stories: [BS-0078 to BS-0088](#stories-from-pr-1888)
+
+Not recorded:
+
+- Making blocked areas unselectable on the map. Left for CCC-494.
+- The spec's other goals (counting visits from every worker, flagging visits from unassigned workers, assignment history, the work area on the visit export and API, inaccessibility review changes). They belong to other tickets in the spec's breakdown, not this PR.
+- The push title: the ticket and spec say "Work areas reassigned"; review changed it to "Work Areas Reassigned" to match the assignment push. The story uses the shipped title.
+- A "Work Areas Reassigned" push lost if it reaches a worker not yet restarted during a rolling deploy. A deployment note, not intended behaviour.
+- That excluding an area waits for an assignment of the same area in progress. The commit describes row locking; no source states what a user should see.
+
+### PR 1914
+
+Revert "revert: remove visit date index migration from #1901"
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1914 (merged 2026-12-10)
+- Ticket: none linked
+
+Stories: none. The PR reverts #1910, so #1901's index and query are back in place. #1901 changed only performance and has no stories.
+
+### PR 1877
+
+feat(program): create learn-less opportunities through the automation API
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1877 (merged 2026-12-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3098
+- Spec: https://github.com/dimagi/commcare-connect/blob/main/docs/design/2026-11-17-optional-learn-apps.md ("URLs and endpoints"; proposed in https://github.com/dimagi/commcare-connect/pull/1767)
+
+Stories: [BS-0089 to BS-0095](#stories-from-pr-1877)
+
+Not recorded:
+
+- Which level the flag is checked at. The ticket and the spec say a request without a Learn app is refused unless the flag is on "for the program". The PR checks the flag for the program manager's organization and the calling user only, and says `Flag.is_active` doesn't check the program. The stories record what the PR states.
+- The ticket says the data export list shows that learn-less opportunities have no Learn app. The PR says the list endpoint has no `learn_app` field, as the spec says, so its rows don't show it.
+- The Confluence pages "Managing API keys for an Opportunity" and "Pulling Data from Connect: A Guide for Data Engineers" may be out of date for pilot programs; the PR leaves them until the feature rolls out beyond the pilot.
+
+### PR 1912
+
+Proposal: run migrations once per deploy in a Kamal pre-deploy hook
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1912 (merged 2026-12-10)
+- Ticket: none linked
+
+Stories: [BS-0096 to BS-0099](#stories-from-pr-1912)
+
+Not recorded:
+
+- That `kamal deploy --skip-hooks` runs no migrations, and that old images still migrate when they boot. The PR lists these as known edge cases, not as intended behaviour.
+- That a rollback also runs the hook. The PR says this comes from the Kamal source, not a stated intent.
+
+### PR 1661
+
+Add pay rate history for payment units (CCCT-3013)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1661 (merged 2026-12-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3013
+- Spec it names: https://github.com/dimagi/commcare-connect/blob/cb8e7c582b3dcb370e76d24f4af3917ef8166471/docs/specs/payment-rate-change.md (Scheduled Pay Rate Changes, from #1586)
+- Design doc it names (not read): https://docs.google.com/document/d/16RgaTroDZc36ZnoAnqMhkt7uL41aj-VUq_pz50GVxeU
+
+Stories: [BS-0100 to BS-0108](#stories-from-pr-1661)
+
+Not recorded:
+
+- Anything that reads pay rates: pay, invoices and budgets still use the payment unit's own pay. The PR says later tickets switch them over.
+- Scheduled pay rate changes, cancelling a rate and notifying workers (CCCT-3018, CCCT-3019). The spec describes them; this PR only adds the history.
+- The spec's rule that a unit's Initial Rate moves with the unit's or opportunity's start date. The PR dates the Initial Rate on the day the unit is created instead, after a later team discussion, and does not say the date moves.
+- Whether `backfill_pay_rates` also corrects rates whose unit's pay was edited during the deploy. The PR's deployment note only says the second check is "NO LONGER applicable as backfill command support updates as well", and a review reply says the command copies the unit's current pay, so the intended behaviour is unclear.
+- Removing the payment unit's `amount` and `org_amount` fields. Planned in CCCT-3022.
+
+### PR 1910
+
+revert: remove visit date index migration from #1901
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1910 (merged 2026-12-09)
+- Ticket: none linked
+
+Stories: none. The PR reverts #1901 so a failed production deploy could be fixed, and was itself reverted by #1914. #1901 changed only performance.
+
+Not recorded:
+
+- That the index should come back with a migration that is safe when several web hosts run it at once, under a new index name. The PR leaves this for later; #1914 re-applied #1901 unchanged apart from renumbering the migration.
+
+### PR 1908
+
+docs: tighten jscpd guidance and ignore Django boilerplate
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1908 (merged 2026-12-09)
+- Ticket: none linked
+
+Stories: none. The PR only changes contributor guidance and the duplicate-code checker's config.
+
+### PR 1895
+
+fix(opportunity): make read-only invoice fields look disabled
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1895 (merged 2026-12-09)
+- Ticket: none linked
+
+Stories: [BS-0109 to BS-0113](#stories-from-pr-1895)
+
+### PR 1891
+
+Alert when a periodic task fails, runs too long or doesn't run
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1891 (merged 2026-12-09)
+- Ticket: none linked
+
+Stories: [BS-0114 to BS-0119](#stories-from-pr-1891)
+
+Not recorded:
+
+- That Crons issues reach Slack. The PR lists it as a deployment check against existing Sentry alert rules, not something this PR does.
+- Each monitor's check-in margin and maximum runtime. Sentry's defaults apply and are to be reviewed after the first runs.
+- Monitoring ConnectID's scheduled tasks. A reviewer suggested it; nothing was decided.
+
+### PR 1871
+
+feat(form_receiver): exempt optional deliver units from visit limits
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1871 (merged 2026-12-09)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1041 (decision in comments 497789, 499117, 499397 and 499794)
+- QA: https://dimagi.atlassian.net/browse/QA-8741
+
+Stories: [BS-0120 to BS-0127](#stories-from-pr-1871)
+
+Not recorded:
+
+- Whether the mobile app enforces `max_daily` and `max_total` on the device and still counts optional visits there. The PR says this is still to be checked with the mobile team.
+- Correcting visits that were marked over limit under the old rule. The ticket agrees not to do it in this rollout and says it could be done later with a one-off script.
+- The Confluence pages "How Limits Work on Connect" and "Payment Units" are listed as needing an edit.
+
+### PR 1906
+
+fix: limit solicitation management to PM orgs and split solicitation views
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1906 (merged 2026-12-09)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2620 (the PR is "part of" it; the ticket is the applicant "Apply" flow and doesn't describe these changes)
+- Related: https://github.com/dimagi/commcare-connect/pull/1882 (the PR takes its refactor and fixes)
+
+Stories: [BS-0128 to BS-0133](#stories-from-pr-1906)
+
+Not recorded:
+
+- The fix that URL-encodes the solicitation parameter in the responses link. The PR doesn't say what was wrong with the link or what it now does differently.
+- Where the user lands after creating an organization without a usable `?next=`. The PR doesn't say; only the tests show the opportunity list.
+- Splitting `solicitation/views.py` into a package moves code without changing behaviour.
+
+### PR 1898
+
+Apply product feedback to solicitation applications and row menu
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1898 (merged 2026-12-09)
+- Ticket: none linked
+
+Stories: [BS-0134 to BS-0140](#stories-from-pr-1898)
+
+Not recorded:
+
+- The order among applications that are not under review, and among those under review. The code orders by newest submission, but no source says so.
+- The new wording of the scheduled-solicitation banner and its "Move back to draft" button. The commit only says it was clarified; the wording is in the diff and screenshots, not stated as intent.
+- That the reject button in the bulk toolbar stays red. This is a detail of how the confirmation is built.
+
+### PR 1872
+
+feat(opportunity): create and edit opportunities without a Learn app
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1872 (merged 2026-12-08)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3097
+- Spec: https://github.com/dimagi/commcare-connect/blob/main/docs/design/2026-11-17-optional-learn-apps.md ("Creating an opportunity without a Learn app"; proposed in https://github.com/dimagi/commcare-connect/pull/1767)
+
+Stories: [BS-0141 to BS-0153](#stories-from-pr-1872)
+
+Not recorded:
+
+- Mobile and API handling of learn-less opportunities. The PR says it is out of scope: the mobile and data export APIs return `learn_app: null`, and "Start learning" (`start_learn_app`) answers 500 for them. The flag should only be turned on for organizations that won't invite workers yet.
+- The worker-joins check narrows but doesn't close the race between the form's check and the save; a lock shared with the invite path is left to its own ticket.
+- The spec says the toggle is on by default and that the edit page's Learn Level field is "disabled and set to None"; the PR's commit says the field is hidden. The stories record what the PR states and leave the default out.
+- The ticket asks that HQ's app picker works for learn-less opportunities. The PR only adds a test; it states no behaviour beyond the picker working.
+- The Confluence pages "Creating a New Opportunity", "Managing API keys for an Opportunity" and "Managing Credentials" are out of date for pilot users, left until the feature rolls out beyond the pilot.
+
+### PR 1905
+
+npm audit fix
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1905 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A dependency update with no intended change in behaviour.
+
+### PR 1858
+
+chore(deps): bump step-security/harden-runner from 2.22.4 to 2.23.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1858 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1861
+
+chore(deps): bump getsentry/action-release from 3.8.0 to 3.9.1
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1861 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1860
+
+chore(deps): bump alibaba/open-code-review from 1.13.11 to 1.14.1
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1860 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1859
+
+chore(deps): bump astral-sh/setup-uv from 10.3.3 to 10.4.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1859 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1862
+
+chore(deps): bump anthropics/claude-code-action from 1.0.278 to 1.0.286
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1862 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1866
+
+chore(deps-dev): bump django-debug-toolbar from 6.3.0 to 8.0.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1866 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A development-only dependency bump with no intended change in behaviour.
+
+### PR 1892
+
+chore(deps-dev): bump the npm-non-major group across 1 directory with 11 updates
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1892 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1893
+
+chore(deps): bump the python-non-major group across 1 directory with 7 updates
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1893 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1842
+
+chore(deps): update httpx[http2] requirement from >=0.24.1 to >=0.28.1
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1842 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1903
+
+chore: add inv celery to run a local Celery worker
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1903 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. Developer tooling only (a local `inv` command).
+
+### PR 1901
+
+fix(organization): speed up the context selector's visit stats query
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1901 (merged 2026-12-08)
+- Ticket: none linked
+
+Stories: none. A performance change: an index and a faster query for the context selector's visit counts. The PR says results are unchanged and states no user-visible target. Reverted by #1910, then restored by #1914.
+
+Not recorded:
+
+- Loading the visit stats asynchronously. The PR defers it until the effect of this change is known.
+
+### PR 1894
+
+feat: bulk suspend and unsuspend workers through the API (CI-1086)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1894 (merged 2026-12-08)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1086
+- Docs named: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940946/Connect+Worker+Suspension, ADR-0015, ADR-0016
+
+Stories: [BS-0154 to BS-0162](#stories-from-pr-1894)
+
+Not recorded:
+
+- That concurrent suspend calls can't overwrite each other. The PR describes how the update is written, not what a caller sees.
+
+### PR 1884
+
+feat: log security events for access auditing (CCCT-3139)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1884 (merged 2026-12-07)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3139 (items 1 to 4)
+- Docs: `docs/security-logging.md` (added by the PR); modelled on https://github.com/dimagi/connect-id/pull/388
+
+Stories: [BS-0163 to BS-0183](#stories-from-pr-1884)
+
+Not recorded:
+
+- Ticket items 5 and 6 (Traefik access logs with real client IPs, CloudWatch log groups, retention and alarms on bursts of failed logins). Left out of this PR.
+- JSON log lines and the user agent, which the ticket asked for. The PR chose `key=value` lines to match ConnectID and does not log the user agent.
+- The contact export status page logging `permission_denied status=404` while answering 200 with a notice. The PR documents it as a known gap, not as intended behaviour.
+
+### PR 1896
+
+fix(opportunity): require a reason when rejecting visits (CI-1070)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1896 (merged 2026-12-07)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1070
+
+Stories: [BS-0184 to BS-0185](#stories-from-pr-1896)
+
+Not recorded:
+
+- What the reviewer sees when a whitespace-only reason passes the browser check and the server refuses it. A review (CodeRabbit) found that the modal closes with no message; the PR didn't change this.
+- Requiring a reason when rejecting through the visit import file. The PR leaves it out; #1902 adds it later.
+
+### PR 1849
+
+chore: sync pre-commit hook versions with lockfiles and fix djlint findings
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1849 (merged 2026-12-07)
+- Ticket: none linked
+
+Stories: none. The only stated change is where the page-size selector sits in table footers, a layout detail rather than a behaviour.
+
+Not recorded:
+
+- The reformatting, added button types and other lint fixes. The PR says they change no behaviour.
+- The Paid Amount card on the worker visits page. The PR describes it as balancing divs (a markup fix) with no stated change in what the user sees.
+
+### PR 1890
+
+Stop sending the monthly delivery reminder email
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1890 (merged 2026-12-07)
+- Ticket: none linked
+- Discussion named: https://dimagi.slack.com/archives/C0CF7FBT1B4/p1796122170581999 (not read)
+
+Stories: [BS-0186](#stories-from-pr-1890)
+
+### PR 1869
+
+Add My reviews page for solicitation reviewers
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1869 (merged 2026-12-07)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2624
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+
+Stories: [BS-0187 to BS-0193](#stories-from-pr-1869)
+
+Not recorded:
+
+- The ticket's reviewer gate (reviewer can score, observer is read-only, an unassigned user is denied) and opening the scoring screen from the list. This PR only adds the list page; the scoring screen isn't part of it.
+- The columns of the list (title, type, role, status, deadline) and its order by deadline. These are only in the code.
+
+### PR 1810
+
+Revert "Revert "Update app installation URL to get the latest release version""
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1810 (merged 2026-12-04)
+- Ticket: https://dimagi.atlassian.net/browse/CI-815
+- Related: https://github.com/dimagi/commcare-connect/pull/1799 (the original change, merged 2026-11-19) and https://github.com/dimagi/commcare-connect/pull/1809 (its revert, merged 2026-11-20, so it could go through QA). This PR puts #1799's change back.
+
+Stories: [BS-0194 to BS-0195](#stories-from-pr-1810)
+
+### PR 1745
+
+fix: explain why opportunity setup can't load HQ domains or apps
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1745 (merged 2026-12-04)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3079
+
+Stories: [BS-0196 to BS-0212](#stories-from-pr-1745)
+
+Not recorded:
+
+- Domains whose app list takes HQ longer than 25 seconds will fail with "Couldn't load apps" until the list is fetched outside the web request. The PR names this as a known limit, left for later.
+- The Confluence page "Managing API keys for an Opportunity" needs an update for the new select messages and the add-key error.
+
+### PR 1887
+
+feat(data_export): add an invoice detail endpoint and invoice fields to the v2 invoice list
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1887 (merged 2026-12-04)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1077
+
+Stories: [BS-0213 to BS-0222](#stories-from-pr-1887)
+
+Not recorded:
+
+- That a custom invoice's detail returns no line items. Only the PR's test list says so.
+
+### PR 1875
+
+Add bulk shortlist, unshortlist and reject for applications
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1875 (merged 2026-12-03)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2628
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+- Doc named in the PR: https://dimagi.atlassian.net/wiki/spaces/connect/pages/3927179271/Solicitations (not yet updated)
+
+Stories: [BS-0223 to BS-0232](#stories-from-pr-1875)
+
+Not recorded:
+
+- The ticket says reviewers can still score shortlisted applications and that rejecting closes their reviews. Scoring isn't in this PR, so neither is confirmed here.
+- The ticket leaves open whether several changes to one application should send one email (to confirm with product).
+- Showing the shortlisted column as a star instead of yes/no was suggested in review and left to product. PR 1898 later made that change.
+- Nothing sets the `under_review` status until CCCT-2625 lands, so the actions do nothing on real data until then.
+
+### PR 1886
+
+ci: change when the QA agent is dispatched
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1886 (merged 2026-12-03)
+- Ticket: none linked
+
+Stories: none. The PR only changes when CI notifies the QA repository.
+
+### PR 1881
+
+ci: dispatch the QA agent on PR events and after prod deploys
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1881 (merged 2026-12-03)
+- Ticket: none linked
+
+Stories: none. The PR only adds CI workflows that notify the QA repository.
+
+### PR 1885
+
+fix(opportunity): renumber billed_entities migration after 0160_widen_invoice_amount_digits
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1885 (merged 2026-12-03)
+- Ticket: none linked
+
+Stories: none. The PR only renames a migration and changes what it depends on, so `migrate` runs again after PRs 1721 and 1874 each added a migration with the same number. No behaviour changed.
+
+### PR 1721
+
+Bill invoices to a configurable entity (part 1 of 2)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1721 (merged 2026-12-03)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1049 (implements https://dimagi.atlassian.net/browse/CCC-445)
+- Bug fixed in this PR: https://dimagi.atlassian.net/browse/CI-1059 (long text on the invoice PDF)
+- Doc it names: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940891/Record+and+Track+Your+Invoice+in+Connect
+- Part 2: https://github.com/dimagi/commcare-connect/pull/1737
+
+Stories: [BS-0233 to BS-0244](#stories-from-pr-1721)
+
+Not recorded:
+
+- The Connect admin page for listing, adding, editing and deactivating billed entities and choosing the default, and the rule that only Connect admins can reach it. The ticket asks for them; PR 1737 (part 2) builds them.
+- That editing or deactivating an entity doesn't change invoices already issued. The ticket asks the invoice to keep a copy of the name and address; the implementation reads them from the entity instead, and the lock that stops a used entity's name and address changing is in PR 1737.
+- That an entity used by an invoice can't be deleted. This PR only gives it as a database setting and a test.
+- A default Bill To per opportunity or per program. The ticket lists it as out of scope, a possible follow-up.
+
+### PR 1880
+
+docs(adr): require API parity with the UI (ADR-0016)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1880 (merged 2026-12-03)
+- Ticket: none linked
+
+Stories: none. The PR only adds an ADR, a rule for developers. It changes no behaviour itself.
+
+### PR 1874
+
+fix(opportunity): widen invoice and payment amount precision to prevent overflow
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1874 (merged 2026-12-03)
+- Ticket: none linked
+- Sentry issue it fixes: https://dimagi.sentry.io/issues/7877560479/ (COMMCARE-CONNECT-14P)
+
+Stories: [BS-0245 to BS-0246](#stories-from-pr-1874)
+
+Not recorded:
+
+- Amounts in USD, invoice line items and completed work still hold at most 99,999,999.99. The PR leaves them as they were because a reviewer said they don't need changing, not as a limit anyone asked for.
