@@ -37,7 +37,7 @@ that runs from about six weeks ago to now. All but `solicitations` also build op
   and an invoice whose line items split the work by payment unit.
 - `solicitations`: RFPs and EOIs in every state: public and open across countries, delivery types and deadlines
   (enough to fill more than one page), private with the network manager invited, a draft, one scheduled to go live,
-  and one the hourly task has closed. Needs the `solicitations` switch on (`./manage.py waffle_switch solicitations on --create`).
+  one the hourly task has closed, and one the program manager cancelled. Needs the `solicitations` switch on (`./manage.py waffle_switch solicitations on --create`).
 
 `--small` builds the fewest records that still show every state; that is what CI builds.
 

@@ -55,6 +55,16 @@ class SolicitationSteps:
             self.log(f"Invited {', '.join(org.slug for org in orgs)} to {solicitation.title}")
         return list(SolicitationInvitation.objects.filter(solicitation=solicitation, organization__in=orgs))
 
+    def cancel_solicitation(self, solicitation, *, reason="Funding was withdrawn."):
+        """Cancel ``solicitation`` from its row menu's "Cancel" modal, giving ``reason``."""
+        require_solicitations_switch()
+        url = reverse("solicitation:cancel", args=(solicitation.organization.slug, solicitation.solicitation_id))
+        with self.step():
+            self.browser(self.pm_admin).post(url, {"closure_reason": reason}, htmx=True)
+            solicitation.refresh_from_db()
+            self.log(f"Cancelled solicitation {solicitation.title}")
+        return solicitation
+
     def close_expired_solicitations(self):
         """Run the hourly task that closes solicitations whose deadline has passed, as Celery beat would.
 

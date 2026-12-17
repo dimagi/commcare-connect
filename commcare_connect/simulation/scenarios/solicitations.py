@@ -1,6 +1,6 @@
 """RFPs and EOIs in every state the marketplace and the program manager's list tell apart: public and open (across
 countries, delivery types and deadlines), private with an invited organization, a draft, a public one scheduled to go
-live that the marketplace doesn't show yet, and one the hourly task has closed."""
+live that the marketplace doesn't show yet, one the hourly task has closed, and one the PM cancelled."""
 
 from django.urls import reverse
 
@@ -82,4 +82,6 @@ def build(sim, *, small):
             SolicitationSpec(title="Scheduled: CHW refresher training", deadline=open_deadline),
             go_live=go_live,
         )
+        cancelled = sim.solicitation(pm_org, SolicitationSpec(title="Cancelled: TB screening", deadline=open_deadline))
+        sim.cancel_solicitation(cancelled)
     sim.link("Solicitations Marketplace", reverse("marketplace:list"))
