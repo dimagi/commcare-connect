@@ -34,6 +34,10 @@ module.exports = {
       __dirname,
       '../commcare_connect/static/js/organization_profile.js',
     ),
+    opportunity_setup_selects: path.resolve(
+      __dirname,
+      '../commcare_connect/static/js/opportunity_setup_selects.js',
+    ),
   },
   output: {
     path: path.resolve(__dirname, '../commcare_connect/static/bundles/'),

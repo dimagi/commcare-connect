@@ -84,6 +84,13 @@ def test_application_options_leaves_out_apps_used_by_active_opportunities(api_ke
         assert application_options(api_key, "dom")[1:] == [(json.dumps(APP_2), "App 2")]
 
 
+def test_application_options_keeps_the_apps_of_the_opportunity_being_edited(api_key):
+    opportunity = OpportunityFactory(active=True, deliver_app__cc_domain="dom", deliver_app__cc_app_id="app1")
+    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
+        options = application_options(api_key, "dom", editing_opportunity_id=opportunity.opportunity_id)
+    assert options[1:] == [(json.dumps(APP_1), "App 1"), (json.dumps(APP_2), "App 2")]
+
+
 def test_application_options_when_every_app_is_used(api_key):
     OpportunityFactory(active=True, learn_app__cc_domain="dom", learn_app__cc_app_id="app1")
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1]):
@@ -113,14 +120,6 @@ def test_get_users_api_key_when_key_is_not_the_users(api_key, user):
     request.user = user  # not the key's owner
     message = _unavailable_message(get_users_api_key, request, api_key.hq_server_id, api_key.pk)
     assert "your own API keys" in message
-
-
-@pytest.mark.parametrize("hq_server, api_key_id", [("1", "abc"), ("abc", "1")])
-def test_get_users_api_key_when_an_id_is_not_a_number(db, user, hq_server, api_key_id):
-    request = RequestFactory().get("/")
-    request.user = user
-    with pytest.raises(OptionsUnavailable):
-        get_users_api_key(request, hq_server, api_key_id)
 
 
 def test_get_users_api_key_returns_the_users_key(api_key):

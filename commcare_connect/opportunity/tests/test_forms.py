@@ -568,6 +568,13 @@ class TestOpportunityInitUpdateForm:
             learn_less_enabled=learn_less_enabled_on_page(user, opportunity.program, opportunity),
         )
 
+    def test_app_selects_tell_the_app_list_which_opportunity_is_edited(self, opportunity):
+        """So the reloaded app lists still offer the opportunity's own apps."""
+        form = self._get_form(opportunity=opportunity, data=None)
+        for field_name in ("learn_app", "deliver_app"):
+            hx_vals = json.loads(form.fields[field_name].widget.attrs["hx-vals"])
+            assert hx_vals == {"opportunity": str(opportunity.opportunity_id)}
+
     def test_keeping_the_key_and_apps_makes_no_hq_calls(self, opportunity, httpx_mock):
         # httpx_mock has no responses registered, so any HQ request fails the test.
         form = self._get_form(opportunity=opportunity, data=self._valid_data(opportunity), user=UserFactory())
