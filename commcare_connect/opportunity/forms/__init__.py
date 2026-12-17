@@ -614,10 +614,12 @@ class OpportunityInitForm(forms.ModelForm):
             }
 
         def get_domain_select_attrs():
+            # opportunity_setup_selects.js sends `load-options` when the Learn toggle is turned on, as the API
+            # key may have been chosen (or set by the Edit page) before then.
             return get_htmx_swap_attrs(
                 "commcarehq:get_domains",
                 "#id_hq_server, #id_api_key",
-                "change from:#id_api_key",
+                "change from:#id_api_key, load-options",
             )
 
         def get_app_select_attrs(app_type: str):
@@ -931,6 +933,7 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
         self._set_initial_api_key(getattr(opportunity, "api_key", None))
         self._set_initial_app("learn", getattr(opportunity, "learn_app", None))
         self._set_initial_app("deliver", getattr(opportunity, "deliver_app", None))
+        self._keep_own_apps_on_offer(opportunity)
 
         self.fields["organization"].initial = opportunity.organization
         if "supervising_organization" in self.fields:
@@ -963,6 +966,14 @@ class OpportunityInitUpdateForm(OpportunityInitForm):
             choices.append((api_key.id, api_key.masked))
             self.fields["api_key"].initial = api_key.id
         self.fields["api_key"].widget.choices = choices
+
+    def _keep_own_apps_on_offer(self, opportunity):
+        """Tell the app selects which opportunity is being edited, so their reloads still offer its own apps
+        rather than leaving them out as used by an active opportunity."""
+        for app_type in ("learn", "deliver"):
+            self.fields[f"{app_type}_app"].widget.attrs["hx-vals"] = json.dumps(
+                {"opportunity": str(opportunity.opportunity_id)}
+            )
 
     def _set_initial_app(self, app_type, app):
         if not app:

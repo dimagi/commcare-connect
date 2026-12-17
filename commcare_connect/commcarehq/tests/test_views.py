@@ -84,6 +84,21 @@ def test_application_options_leaves_out_apps_used_by_active_opportunities(api_ke
         assert application_options(api_key, "dom")[1:] == [(json.dumps(APP_2), "App 2")]
 
 
+def test_application_options_keeps_the_apps_of_the_opportunity_being_edited(api_key):
+    opportunity = OpportunityFactory(active=True, deliver_app__cc_domain="dom", deliver_app__cc_app_id="app1")
+    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
+        options = application_options(api_key, "dom", editing_opportunity_id=str(opportunity.opportunity_id))
+    assert options[1:] == [(json.dumps(APP_1), "App 1"), (json.dumps(APP_2), "App 2")]
+
+
+@pytest.mark.parametrize("editing_opportunity_id", ["", "not-a-uuid"])
+def test_application_options_ignores_an_editing_opportunity_id_that_is_not_a_uuid(api_key, editing_opportunity_id):
+    OpportunityFactory(active=True, deliver_app__cc_domain="dom", deliver_app__cc_app_id="app1")
+    with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1, APP_2]):
+        options = application_options(api_key, "dom", editing_opportunity_id=editing_opportunity_id)
+    assert options[1:] == [(json.dumps(APP_2), "App 2")]
+
+
 def test_application_options_when_every_app_is_used(api_key):
     OpportunityFactory(active=True, learn_app__cc_domain="dom", learn_app__cc_app_id="app1")
     with patch("commcare_connect.commcarehq.views.get_applications_for_user_by_domain", return_value=[APP_1]):
