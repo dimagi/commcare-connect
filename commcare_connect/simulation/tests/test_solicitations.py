@@ -93,6 +93,15 @@ def test_invite_to_private_solicitation_emails_the_org(sim, pm_org, user, mailou
     assert f"Invitation to apply: {solicitation.title}" in {message.subject for message in mailoutbox}
 
 
+def test_cancel_solicitation(sim, pm_org):
+    solicitation = sim.solicitation(pm_org, SolicitationSpec(title="Called off", deadline=_in_days(30)))
+
+    sim.cancel_solicitation(solicitation, reason="Funding was withdrawn.")
+
+    assert solicitation.status == Solicitation.Status.CANCELLED
+    assert solicitation.closure_reason == "Funding was withdrawn."
+
+
 def test_switch_off_is_a_clear_error(sim, pm_org):
     with override_switch(SOLICITATIONS, active=False):
         with pytest.raises(RuntimeError, match="waffle_switch solicitations on"):
