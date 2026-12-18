@@ -120,15 +120,11 @@ class TestListView:
         "params, applied_count",
         [({}, 0), ({"type": "rfp"}, 1), ({"search": "malaria", "status": ["draft"]}, 2)],
     )
-    def test_clear_filters_is_disabled_until_a_filter_applies(
-        self, catalogue, program_manager_org, params, applied_count
-    ):
+    def test_clear_filters_shows_once_a_filter_applies(self, catalogue, program_manager_org, params, applied_count):
         response = self.client.get(list_url(program_manager_org), params)
 
-        clear = re.search(r'<span id="clear-filters">(.*?)</span>', response.content.decode(), re.S).group(1)
         assert response.context["filters_applied_count"] == applied_count
-        assert ("disabled" in clear) is not bool(applied_count)
-        assert (f'href="{list_url(program_manager_org)}"' in clear) is bool(applied_count)
+        assert ("Clear filters" in response.content.decode()) is bool(applied_count)
 
     @pytest.mark.parametrize(
         "params, empty_text",
@@ -143,18 +139,12 @@ class TestListView:
 
         assert empty_text in response.context["table"].empty_text
 
-    def test_filters_keep_the_sort_and_page_size(self, program_manager_org):
-        content = self.client.get(list_url(program_manager_org), {"sort": "title", "page_size": "50"}).content.decode()
-
-        form = re.search(r"<form[^>]*hx-trigger=[^>]*>(.*?)</form>", content, re.S).group(1)
-        assert '<input type="hidden" name="sort" value="title">' in form
-        assert '<input type="hidden" name="page_size" value="50">' in form
-
-    def test_every_filter_is_in_the_title_bar_and_applies_on_change(self, program_manager_org):
+    def test_every_filter_is_in_the_modal_and_applies_on_submit(self, program_manager_org):
         content = self.client.get(list_url(program_manager_org)).content.decode()
 
-        form = re.search(r"<form[^>]*hx-trigger=[^>]*>(.*?)</form>", content, re.S)
-        assert 'hx-target="#solicitation-table"' in form.group(0)
+        form = re.search(r'<form id="solicitationFilterForm"[^>]*>(.*?)</form>', content, re.S)
+        assert 'hx-trigger="submit"' in form.group(0)
+        assert 'hx-target="#solicitation-list"' in form.group(0)
         for name in ["search", "status", "type", "visibility", "deadline_range"]:
             assert f'name="{name}"' in form.group(1), name
 

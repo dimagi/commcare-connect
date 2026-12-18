@@ -30,27 +30,20 @@ def _deadline_filter():
 
 
 class SolicitationFilterSet(django_filters.FilterSet):
-    """Filters for a program manager's own solicitations, shown in the list's title bar and applied as they
-    change."""
+    """Filters for a program manager's own solicitations, shown in a modal on the list."""
 
     search = django_filters.CharFilter(
         label=_("Search"),
         field_name="title",
         lookup_expr="icontains",
-        widget=forms.TextInput(attrs={"type": "search", "placeholder": _("Search by title"), "class": "rounded-lg"}),
+        widget=forms.TextInput(attrs={"placeholder": _("Search by title"), "class": "base-input"}),
     )
     # Status is a column of the solicitation, so matching several can't repeat a row: no DISTINCT needed.
     status = django_filters.MultipleChoiceFilter(
         label=_("Status"),
         choices=Solicitation.Status.choices,
         distinct=False,
-        widget=forms.SelectMultiple(
-            attrs={
-                "data-tomselect": "1",
-                "data-tomselect:settings": '{"hidePlaceholder": true}',
-                "placeholder": _("All statuses"),
-            }
-        ),
+        widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("All statuses")}),
     )
     type = _type_filter()
     visibility = django_filters.ChoiceFilter(

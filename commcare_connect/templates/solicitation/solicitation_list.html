@@ -11,49 +11,24 @@
 {% endblock javascript %}
 {% block content %}
   {# A row's menu loads its form into the modal, which opens once the form arrives. #}
-  <div class="flex flex-col gap-2 w-full"
+  <div id="solicitation-list"
+       class="flex flex-col gap-2 w-full"
        x-data="{ formOpen: false }"
        @htmx:after-swap.window="if ($event.detail.target.id === 'directory-form') formOpen = true">
-    <div class="flex flex-wrap xl:flex-nowrap relative mx-auto items-start gap-3 w-full px-4 py-2 bg-slate-50 rounded-lg shadow-sm min-h-14">
-      <h1 class="flex h-10 shrink-0 items-center text-sm text-brand-deep-purple">{% translate "My solicitations" %}</h1>
-      <form class="filter-row flex flex-1 flex-wrap items-start justify-end gap-2"
-            hx-get="{{ request.path }}"
-            hx-trigger="change, input[target.name === 'search'] delay:400ms"
-            hx-target="#solicitation-table"
-            hx-select="#solicitation-table"
-            hx-select-oob="#clear-filters"
-            hx-swap="outerHTML"
-            hx-push-url="true"
-            @submit.prevent>
-        {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ request.GET.sort }}">{% endif %}
-        {% if request.GET.page_size %}
-          <input type="hidden" name="page_size" value="{{ request.GET.page_size }}">
+    {# Only the filter form replaces the whole list; the row menus fill #directory-form instead. #}
+    <div hx-swap="outerHTML"
+         class="flex relative mx-auto items-center justify-between w-full px-4 bg-slate-50 rounded-lg shadow-sm h-14">
+      <h1 class="text-sm text-brand-deep-purple">{% translate "My solicitations" %}</h1>
+      <div class="flex items-center gap-3">
+        {% if filters_applied %}
+          <a href="{{ request.path }}" class="underline text-sm text-gray-500">{% translate "Clear filters" %}</a>
         {% endif %}
-        {% for field in filter.form %}
-          <div class="{% if field.name == 'search' %}simple-input h-10 min-w-40 max-w-72 flex-1{% elif field.name == 'deadline' %}min-w-36{% elif field.name == 'status' %}w-48{% elif field.name == 'type' %}w-56{% else %}w-36{% endif %}">
-            <label class="sr-only" for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {% if field.name == "search" %}
-              <i class="fa-solid fa-magnifying-glass text-gray-400" aria-hidden="true"></i>
-            {% endif %}
-            {{ field }}
-          </div>
-        {% endfor %}
-      </form>
-      <div class="flex h-10 shrink-0 items-center gap-2">
-        <span id="clear-filters">
-          {% if filters_applied %}
-            <a href="{{ request.path }}" class="button button-md outline-style">{% translate "Clear filters" %}</a>
-          {% else %}
-            <button type="button"
-                    class="button button-md outline-style"
-                    disabled>{% translate "Clear filters" %}</button>
-          {% endif %}
-        </span>
+        {% include "components/filter_modal.html" with form_id="solicitationFilterForm" hx_target="#solicitation-list" %}
         <a class="button button-md primary-dark"
            href="{% url "solicitation:create" request.org.slug %}">{% translate "New solicitation" %}</a>
       </div>
     </div>
-    <div id="solicitation-table" class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
+    <div class="w-full rounded-lg shadow-xs">{% render_table table %}</div>
     {% include "organization/directory/form_modal.html" %}
   </div>
 {% endblock content %}
