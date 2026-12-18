@@ -155,12 +155,9 @@ def _org_access_level_gate(minimum):
     return decorator
 
 
-program_view_access_required = _program_access_level_gate(AccessLevel.VIEW)
-program_standard_access_required = _program_access_level_gate(AccessLevel.STANDARD)
 program_admin_access_required = _program_access_level_gate(AccessLevel.ADMIN)
 
 org_view_access_required = _org_access_level_gate(AccessLevel.VIEW)
-org_standard_access_required = _org_access_level_gate(AccessLevel.STANDARD)
 org_admin_access_required = _org_access_level_gate(AccessLevel.ADMIN)
 
 opportunity_pm_required = _opportunity_gate(is_opportunity_pm)
