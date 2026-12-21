@@ -82,6 +82,7 @@ nav = [
   ] },
   { "Design docs" = [
     { "Program access redesign" = "design/2026-08-17-program-access-redesign.md" },
+    { "Code map and harness evaluation" = "design/2026-12-21-code-map-and-harness-eval.md" },
   ] },
 ]
 
