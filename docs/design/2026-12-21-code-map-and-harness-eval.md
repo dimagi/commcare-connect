@@ -59,6 +59,23 @@ probably need to state the pattern more firmly ("new code of this kind goes here
 - For reference: most code maps stop at file level (a line per file, maybe its main classes).
   Aider's repo map goes down to function signatures but ranks them and cuts to a token budget.
 
+## Measure how well the conventions predict code location
+
+Once OpenTelemetry export is on, use it to answer, per run and over time:
+
+- **How well do we follow the conventions?** For each file the agent needed, does it live where
+  the layout rules say it should?
+- **How well does the prediction work?** For each search, would the conventions alone have sent
+  the agent to the right file? Track this as a hit rate, overall and per app.
+- **When it doesn't work, why?** Sort each miss into the three fixes in the search rubric above:
+  the agent ignored a rule, the code is legacy, or there's no rule.
+- **Where should we add code map entries?** The misses with no rule, grouped by app or concept,
+  are the parts of the code base that need a file-level map (or a refactor). As the hit rate goes
+  up for an app, its map entries can be dropped.
+
+This gives a number for the claim above: the file-level map is needed until the conventions
+accurately predict where code lives, and the hit rate tells us when, and for which apps, we're there.
+
 ## What we have today
 
 - No dedicated code map. The closest are the "Key directories" list in `AGENTS.md` (one line per
