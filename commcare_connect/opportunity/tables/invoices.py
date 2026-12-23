@@ -5,6 +5,7 @@ from dateutil.relativedelta import relativedelta
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
@@ -93,7 +94,10 @@ class PaymentInvoiceTable(OpportunityContextTable):
         return _("Other")
 
     def render_status(self, record):
-        return record.get_status_display()
+        label = record.get_status_display()
+        if record.status in (InvoiceStatus.CANCELLED_BY_NM, InvoiceStatus.REJECTED_BY_PM):
+            return format_html('<span class="badge badge-sm negative-light">{}</span>', label)
+        return label
 
     def render_actions(self, record):
         invoice_review_url = with_invoice_month(
