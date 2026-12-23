@@ -12,11 +12,12 @@ Rules for this file:
 
 ## Runs
 
-| Run date   | Covered from (UTC)  | Covered up to (UTC) | PRs checked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Stories added | Notes                                                                                                                                                                                                                                                                   |
-| ---------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-17 | 2026-12-16 12:29:27 | 2026-12-16 13:49:20 | #1943, #1944, #1945                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 14            | Trial run: the last 3 merged PRs only.                                                                                                                                                                                                                                  |
-| 2026-12-17 | 2026-12-02 12:29:27 | 2026-12-17 13:14:00 | #1942, #1934, #1941, #1939, #1812, #1933, #1897, #1902, #1716, #1899, #1888, #1914, #1877, #1912, #1661, #1910, #1908, #1895, #1891, #1871, #1906, #1898, #1872, #1905, #1858, #1861, #1860, #1859, #1862, #1866, #1892, #1893, #1842, #1903, #1901, #1894, #1884, #1896, #1849, #1890, #1869, #1810, #1745, #1887, #1875, #1886, #1881, #1885, #1721, #1880, #1874                                                                                                                        | 232           | Run by hand. Backward window: 2 weeks.                                                                                                                                                                                                                                  |
-| 2026-12-23 | 2026-11-18 12:29:27 | 2026-12-17 13:14:00 | #1736, #1715, #1867, #1868, #1831, #1777, #1824, #1748, #1803, #1854, #1779, #1852, #1807, #1847, #1826, #1768, #1850, #1837, #1838, #1840, #1841, #1844, #1801, #1687, #1836, #1843, #1835, #1845, #1834, #1793, #1795, #1794, #1789, #1788, #1791, #1804, #1734, #1833, #1649, #1832, #1830, #1747, #1822, #1778, #1829, #1827, #1825, #1823, #1813, #1814, #1809, #1798, #1786, #1808, #1771, #1805, #1806, #1770, #1799, #1760, #1784, #1785, #1782, #1783, #1781, #1780, #1773, #1769 | 274           | Scheduled run. Forward window: no PRs merged. Backward window: 2 weeks. Not reached: Google Docs and Sheets linked from tickets (CCCT-3014, CCCT-2908, CCCT-2972, CCCT-2892, CCCT-2741, CCCT-2616, CCCT-2249, CI-1060), Sentry issues, a Slack thread and a Loom video. |
+| Run date   | Covered from (UTC)  | Covered up to (UTC) | PRs checked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Stories added | Notes                                                                                                                                                                                                                                                                                                                    |
+| ---------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-17 | 2026-12-16 12:29:27 | 2026-12-16 13:49:20 | #1943, #1944, #1945                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 14            | Trial run: the last 3 merged PRs only.                                                                                                                                                                                                                                                                                   |
+| 2026-12-17 | 2026-12-02 12:29:27 | 2026-12-17 13:14:00 | #1942, #1934, #1941, #1939, #1812, #1933, #1897, #1902, #1716, #1899, #1888, #1914, #1877, #1912, #1661, #1910, #1908, #1895, #1891, #1871, #1906, #1898, #1872, #1905, #1858, #1861, #1860, #1859, #1862, #1866, #1892, #1893, #1842, #1903, #1901, #1894, #1884, #1896, #1849, #1890, #1869, #1810, #1745, #1887, #1875, #1886, #1881, #1885, #1721, #1880, #1874                                                                                                                        | 232           | Run by hand. Backward window: 2 weeks.                                                                                                                                                                                                                                                                                   |
+| 2026-12-23 | 2026-11-18 12:29:27 | 2026-12-17 13:14:00 | #1736, #1715, #1867, #1868, #1831, #1777, #1824, #1748, #1803, #1854, #1779, #1852, #1807, #1847, #1826, #1768, #1850, #1837, #1838, #1840, #1841, #1844, #1801, #1687, #1836, #1843, #1835, #1845, #1834, #1793, #1795, #1794, #1789, #1788, #1791, #1804, #1734, #1833, #1649, #1832, #1830, #1747, #1822, #1778, #1829, #1827, #1825, #1823, #1813, #1814, #1809, #1798, #1786, #1808, #1771, #1805, #1806, #1770, #1799, #1760, #1784, #1785, #1782, #1783, #1781, #1780, #1773, #1769 | 274           | Scheduled run. Forward window: no PRs merged. Backward window: 2 weeks. Not reached: Google Docs and Sheets linked from tickets (CCCT-3014, CCCT-2908, CCCT-2972, CCCT-2892, CCCT-2741, CCCT-2616, CCCT-2249, CI-1060), Sentry issues, a Slack thread and a Loom video.                                                  |
+| 2026-12-23 | 2026-11-04 12:29:27 | 2026-12-17 13:14:00 | #1776, #1766, #1743, #1744, #1750, #1765, #1764, #1763, #1762, #1761, #1708, #1755, #1756, #1746, #1757, #1758, #1759, #1723, #1754, #1749, #1665, #1739, #1752, #1673, #1733, #1711, #1628, #1725, #1732, #1664, #1731, #1705, #1729, #1728, #1730, #1727, #1724, #1722, #1720, #1718, #1654, #1714, #1682, #1707, #1702, #1701, #1685, #1703, #1700, #1645, #1696, #1693, #1694, #1695, #1692, #1662, #1608, #1681, #1679, #1642, #1622, #1613, #1680, #1672, #1512, #1670, #1676, #1674 | 187           | Scheduled run, the second on this date. Forward window: no PRs merged. Backward window: 2 weeks. Not read: Google Docs and Sheets linked from tickets (CCCT-2249, CCCT-2631, CCCT-2768, CCCT-2850, CCCT-2954, CI-1008, CI-1014), Sentry issues, the CCCT-2897 mockup, Figma designs, a Claude artifact and a Loom video. |
 
 ## Stories
 
@@ -955,6 +956,425 @@ Rules for this file:
 - **BS-0518.** Connect's ID tokens include the user's `name`, `email` and `username`, given the `openid` scope alone. The userinfo endpoint returns the same claims as before.
 - **BS-0519.** Connect's OpenID Connect discovery document lists RS256 as a signing algorithm and lists the `name`, `email` and `username` claims under `claims_supported`.
 - **BS-0520.** Given no RSA signing key is configured, an RS256 application that asks for an ID token gets an `invalid_scope` error, at both the authorize and the token endpoint.
+
+---
+
+### Stories from PR 1776
+
+[Sources](#pr-1776)
+
+- **BS-0521.** A form validation rule's question path can be written in the CommCare/XPath style, such as `/data/group/question` or `data/question`. It then checks that question in the submitted form.
+- **BS-0522.** A form validation rule's question path can still be written as a JsonPath expression, such as `form.value` or `$.form.value`.
+- **BS-0523.** When a user saves a form validation rule with a question path that can't be parsed, the form refuses it with an error on the question path.
+- **BS-0524.** When a user saves a form validation rule with a question path that selects only the root of the form (such as `$` or `/`) and no question, the form refuses it with an error on the question path.
+- **BS-0525.** Given a saved validation rule can't be evaluated because its question path is invalid, when a form is submitted, the submission is still accepted and the visit is flagged for review because of that rule.
+
+---
+
+### Stories from PR 1766
+
+[Sources](#pr-1766)
+
+- **BS-0526.** The program API's response for an opportunity always returns `"managed": true`, so existing clients that read it keep working.
+
+---
+
+### Stories from PR 1765
+
+[Sources](#pr-1765)
+
+- **BS-0527.** Given an OAuth application has no ID token signing algorithm, when it asks for the `openid` scope at `/o/authorize/`, the request is refused with an `invalid_scope` error and no authorization code is issued.
+- **BS-0528.** Given an OAuth application has no ID token signing algorithm, when it exchanges an authorization code with the `openid` scope at `/o/token/`, it gets a 400 `invalid_scope` JSON error.
+- **BS-0529.** Given an OAuth application has no ID token signing algorithm, a request that doesn't issue an ID token (such as the password grant with the `openid` scope, used for `/o/userinfo/`) still works.
+
+---
+
+### Stories from PR 1763
+
+[Sources](#pr-1763)
+
+- **BS-0530.** Given a payment unit has an optional deliver unit and a worker has submitted only the required one, that delivery is left out of the mobile app's delivery list (`delivery_progress`).
+- **BS-0531.** When a worker has submitted a full set of deliver units for a delivery, the delivery appears in the mobile app's delivery list with the same status as on the web.
+- **BS-0532.** A rejected delivery is shown in the mobile app's delivery list even if its set of deliver units is not complete.
+
+---
+
+### Stories from PR 1762
+
+[Sources](#pr-1762)
+
+- **BS-0533.** When a user assigns a task or edits its due date, the earliest due date allowed is today in the project's timezone (UTC), whatever the server's own clock is set to. An earlier date is refused with "Due date cannot be in the past."
+- **BS-0534.** The due date picker's earliest date, when assigning a task or editing its due date, is the same "today" that the server checks against.
+
+---
+
+### Stories from PR 1756
+
+[Sources](#pr-1756)
+
+- **BS-0535.** A worker's Learn progress page shows the breadcrumbs Programs, the program's name, Opportunities, the opportunity's name, Connect Workers and the worker's name, starting with Programs like the other Connect Workers pages.
+- **BS-0536.** On a worker's Learn progress page, the "Connect Workers" breadcrumb links back to the Learn tab.
+- **BS-0537.** On a worker's Visits and Tasks pages, the "Connect Workers" breadcrumb links back to the Deliver tab.
+- **BS-0538.** On the Connect Workers tab pages, the "Connect Workers" breadcrumb links to the Connect Workers tab.
+
+---
+
+### Stories from PR 1746
+
+[Sources](#pr-1746)
+
+- **BS-0539.** Given CommCare HQ refuses to create a worker's mobile worker (for example because the opportunity's API key lacks "Edit Mobile Workers") or can't be reached, when the worker starts learning, the app gets a 502 with the error code `FAILED_USER_CREATE`, the same as when claiming an opportunity.
+
+---
+
+### Stories from PR 1757
+
+[Sources](#pr-1757)
+
+- **BS-0540.** Given another active opportunity uses the same learn or deliver app, when an API caller sends `POST /api/opportunities/<opportunity_id>/activate/`, the API answers 400 with "Cannot reactivate opportunity with reused applications." and the opportunity stays inactive, as on the web form.
+- **BS-0541.** Given an opportunity's learn and deliver apps are shared only with inactive opportunities, the activate API can activate it.
+
+---
+
+### Stories from PR 1758
+
+[Sources](#pr-1758)
+
+- **BS-0542.** Connect no longer has a completed work ("Payment Verification") export.
+- **BS-0543.** Connect no longer has an import that sets the status of completed work.
+
+---
+
+### Stories from PR 1749
+
+[Sources](#pr-1749)
+
+- **BS-0544.** When Connect sends the inactive-worker reminders and the payment notifications, it asks ConnectID to queue the pushes (`"async": true` on `/messaging/send_bulk/`) instead of sending them all while Connect waits.
+- **BS-0545.** Given a ConnectID version that ignores `async` and answers with results straight away, the bulk notifications are still sent.
+
+---
+
+### Stories from PR 1673
+
+[Sources](#pr-1673)
+
+- **BS-0546.** An active solicitation counts as closed from its exact application deadline, even before the hourly task has updated its stored status.
+  - Superseded by: BS-0295 (PR 1831 closes a solicitation at the next run of the hourly task instead of at its deadline)
+- **BS-0547.** Once an active solicitation's application deadline has passed, a program manager can't edit it: its edit pages return 404.
+  - Superseded by: BS-0295 (PR 1831 closes a solicitation at the next run of the hourly task instead of at its deadline)
+- **BS-0548.** Once an active solicitation's application deadline has passed, a program manager can't manage its invitations: the invitations page returns 404.
+  - Superseded by: BS-0295 (PR 1831 closes a solicitation at the next run of the hourly task instead of at its deadline)
+- **BS-0549.** On the solicitations list, a solicitation past its application deadline shows the Closed badge from the deadline on.
+  - Superseded by: BS-0295 (PR 1831 closes a solicitation at the next run of the hourly task instead of at its deadline)
+- **BS-0550.** On the solicitations list, a solicitation past its application deadline has no links to its edit and invitations pages.
+  - Superseded by: BS-0295 (PR 1831 closes a solicitation at the next run of the hourly task instead of at its deadline)
+- **BS-0551.** An hourly task sets the status of active solicitations whose application deadline has passed to Closed.
+- **BS-0552.** The task that closes expired solicitations leaves draft and cancelled solicitations, and active ones whose deadline is still ahead, as they are.
+- **BS-0553.** An application deadline is a whole hour: when a program manager picks a time with minutes, the minutes are reset to :00.
+
+---
+
+### Stories from PR 1711
+
+[Sources](#pr-1711)
+
+- **BS-0554.** On the weekly performance report, after a reviewer completes one worker's review, they can open the next worker's review without reloading the page.
+- **BS-0555.** When a reviewer clicks Review on the weekly performance report, the button is disabled until the review popup has loaded.
+- **BS-0556.** While a review is being saved, the popup's buttons are disabled, so it can't be submitted twice.
+- **BS-0557.** While a review is being saved, the review popup can't be closed.
+- **BS-0558.** Given a review fails to save, the popup shows an error and its buttons work again.
+- **BS-0559.** When a reviewer goes back in the browser after changing the report's worker filter, they get the full report page, with its sidebar and breadcrumbs.
+
+---
+
+### Stories from PR 1628
+
+[Sources](#pr-1628)
+
+- **BS-0560.** The opportunity dashboard's "Verification" card is replaced by a "Delivery Allocation" card.
+- **BS-0561.** The Delivery Allocation card shows completed deliveries against the number the budget funds across all workers, for example "578/1,000".
+- **BS-0562.** Completed deliveries on the Delivery Allocation card are the approved, pending and rejected ones. Over-limit deliveries are not counted.
+- **BS-0563.** The number of deliveries the budget funds is what workers who have claimed were allotted, manual adjustments included, plus a full allocation for each further worker the remaining budget can pay in full.
+- **BS-0564.** The Delivery Allocation card shows how many deliveries remain in the total.
+- **BS-0565.** The Delivery Allocation card shows the number of approved, pending and rejected deliveries, each with a text label and an icon.
+- **BS-0566.** Given an opportunity has no pending deliveries, the Delivery Allocation card hides the pending count and keeps its height.
+- **BS-0567.** The Delivery Allocation card has one bar for completed deliveries against the total, and one that splits completed deliveries into approved, pending and rejected.
+- **BS-0568.** The Delivery Allocation card's header says how many active workers synced in the last 24 hours, for example "3 of 5 workers synced in the last 24 hours".
+- **BS-0569.** A worker counts as active on the Delivery Allocation card when they have claimed the opportunity, are not suspended and their claim has not ended.
+- **BS-0570.** A worker counts as synced on the Delivery Allocation card when the server received a delivery from them in the last 24 hours.
+- **BS-0571.** A "Show Payment Units" button on the Delivery Allocation card opens a list of the payment units, which is closed by default, and "Hide Payment Units" closes it.
+- **BS-0572.** Each payment unit on the Delivery Allocation card shows its completed deliveries against its own total, the deliveries remaining, and its approved, pending and rejected counts.
+- **BS-0573.** The payment units' totals and status counts on the Delivery Allocation card add up to the card's own.
+- **BS-0574.** Given the payment units fail to load on the Delivery Allocation card, the card says so and asks the user to refresh the page.
+- **BS-0575.** Given a payment unit has a daily limit, the Delivery Allocation card shows a "Today (all workers)" bar with how much of the limit workers have used today, out of the daily limit times the number of active workers who can deliver that unit.
+- **BS-0576.** A worker's use of a payment unit's daily limit is the higher of their visits today to their busiest required deliver unit and to their least busy optional one.
+  - Superseded by: BS-0124 (PR 1871 counts only visits to required deliver units)
+- **BS-0577.** Over-limit and trial visits don't count toward the "Today (all workers)" bar.
+- **BS-0578.** The "Today (all workers)" bar uses the UTC date.
+- **BS-0579.** When a payment unit's use today reaches its combined daily limit, its Today bar changes to the warning colour.
+- **BS-0580.** When 10% or less of a delivery total remains, for the card or for a payment unit, a warning icon appears next to the remaining count.
+- **BS-0581.** When a payment unit reaches its total, its remaining count is replaced by "Limit reached" with a warning icon, and the card itself doesn't switch to its warning state.
+- **BS-0582.** When completed deliveries reach the opportunity's total, the Delivery Allocation card changes to the warning colour and says "Total limit reached" and "Total delivery limit reached."
+- **BS-0583.** When completed deliveries go past a total, the actual numbers are shown (for example "1,050/1,000") and never a negative number remaining.
+- **BS-0584.** The Payments to Connect Workers card shows earned pay against the opportunity's budget as one bar with two parts, worker pay and org pay, and gives both amounts and the budget as text.
+- **BS-0585.** The earned percentage on the Payments to Connect Workers card is worker pay plus org pay, divided by the budget.
+- **BS-0586.** Given an opportunity has no org pay, the Payments to Connect Workers card shows only worker pay.
+- **BS-0587.** The Payments to Connect Workers card shows what has been paid against what workers earned, leaving out org pay.
+- **BS-0588.** The worker pay on the Payments to Connect Workers card is the same amount as on the Worker Payments card.
+- **BS-0589.** Given earned pay is more than the budget, the Payments to Connect Workers card says by how much it is over budget.
+- **BS-0590.** Percentages on the Payments to Connect Workers card can go above 100%, while the bars stop at full.
+- **BS-0591.** Given an opportunity has no budget, the dashboard cards show "--" in place of the total and the earned percentage.
+- **BS-0592.** "Max Connect Workers" on the opportunity dashboard counts the workers who have claimed plus the workers the remaining budget can still pay in full.
+- **BS-0593.** Once an opportunity has ended, Max Connect Workers and Max Service Deliveries on the dashboard count only the workers who have claimed.
+- **BS-0594.** Given an opportunity's payment units cost nothing and it hasn't ended, the dashboard shows "Unlimited" for Max Connect Workers and Max Service Deliveries.
+- **BS-0595.** Given an opportunity's payment units cost nothing, "Max Connect Workers" on the finalize page starts out empty.
+- **BS-0596.** A payment unit with no total visit limit adds nothing to the budget a worker needs, so workers can claim an opportunity that has one.
+
+---
+
+### Stories from PR 1732
+
+[Sources](#pr-1732)
+
+- **BS-0597.** On the Deliver tab, a worker's payment unit rows always appear in the order the payment units were created.
+- **BS-0598.** In the deliver status export, each worker's rows are in the order the payment units were created.
+
+---
+
+### Stories from PR 1654
+
+[Sources](#pr-1654)
+
+- **BS-0599.** Given the program ID in the URL of the page for creating or editing a program's opportunity is not a valid ID, the user is sent to the Programs page with the message "Program not found.", as for a program that doesn't exist.
+
+---
+
+### Stories from PR 1714
+
+[Sources](#pr-1714)
+
+- **BS-0600.** When the invoice line items download is requested with a malformed `start_date` or `end_date` (for example `2026-11-02/`), it answers 400 with "Invalid date format. Use YYYY-MM-DD."
+
+---
+
+### Stories from PR 1682
+
+[Sources](#pr-1682)
+
+- **BS-0601.** Each deploy to staging or production through the Deploy workflow is recorded as a GitHub deployment for that environment, naming the commit that was deployed and linking to the run and the site.
+- **BS-0602.** A deploy's GitHub deployment record is in progress while the deploy runs, then success or failure, or error if the deploy was cancelled or never got to deploying.
+- **BS-0603.** Given the GitHub deployment record can't be created or updated, the deploy carries on.
+- **BS-0604.** When a staging deploy succeeds, earlier staging deployment records are marked inactive.
+
+---
+
+### Stories from PR 1702
+
+[Sources](#pr-1702)
+
+- **BS-0605.** On the Add visits page's Existing Connect Workers tab, the validation messages can be translated.
+- **BS-0606.** On the Add visits page's Existing Connect Workers tab, the summary in the confirmation popup can be translated.
+- **BS-0607.** On the Add visits page's Existing Connect Workers tab, the "select all" checkbox shows as checked when all workers are selected.
+
+---
+
+### Stories from PR 1701
+
+[Sources](#pr-1701)
+
+- **BS-0608.** When a user sets up an opportunity, the HQ API key must be one of their own keys on the selected HQ server. Any other key is refused with "Select one of your own API keys for this HQ server."
+- **BS-0609.** Given an opportunity already has an HQ API key, a user can save its setup page with that key, even if it belongs to a colleague, as long as the HQ server stays the same.
+- **BS-0610.** An HQ API key that an opportunity uses can't be deleted along with its owner: deleting the user is refused until the key is replaced.
+- **BS-0611.** When an opportunity's HQ API key changes, the change is recorded in the audit history and shown in the Django admin.
+
+---
+
+### Stories from PR 1685
+
+[Sources](#pr-1685)
+
+- **BS-0612.** An API or form request body of up to 10 MB is accepted; a larger one is refused with a 400.
+- **BS-0613.** Given a request sends a list of items (a work area bulk update, or `payment_units` in the automation API), when some are invalid, the 400 response gives the errors as a list, as before.
+
+---
+
+### Stories from PR 1703
+
+[Sources](#pr-1703)
+
+- **BS-0614.** Every Monday, Wednesday and Friday at 12:00 UTC, production is deployed automatically from `main` when `main` has changed since the latest release and CI passed on its latest commit.
+- **BS-0615.** Given `main` is already released, the scheduled deploy is skipped with an info message in the production deploy channel.
+- **BS-0616.** Given CI is still running on `main`'s latest commit at the scheduled time, the scheduled deploy waits up to 20 minutes for it to finish.
+- **BS-0617.** Given CI failed on `main`'s latest commit, hasn't run on it or is still running after the wait, the scheduled deploy is skipped with a warning in the production deploy channel.
+- **BS-0618.** Given the latest release isn't in `main`'s history, the scheduled deploy is skipped with a warning.
+- **BS-0619.** A scheduled deploy and a manual production deploy never run at the same time: the later one waits.
+- **BS-0620.** A scheduled deploy ships the commit that was checked, so anything merged while it runs waits for the next one.
+- **BS-0621.** When a failed scheduled deploy is re-run, it refuses to deploy a commit that isn't ahead of the latest release, so it can't roll production back.
+- **BS-0622.** Turning off the scheduled deploy workflow in GitHub stops scheduled deploys and leaves manual deploys working.
+- **BS-0623.** CI runs on commits and PRs that change only `docs/`.
+
+---
+
+### Stories from PR 1700
+
+[Sources](#pr-1700)
+
+- **BS-0624.** Only program managers of an opportunity can open its Edit Opportunity page. Users of the organization running the opportunity get a 404.
+- **BS-0625.** Only program managers of an opportunity can add or edit its payment units. Users of the organization running the opportunity get a 404 on those pages.
+- **BS-0626.** Only program managers of an opportunity can open its verification flags page. Users of the organization running the opportunity get a 404.
+- **BS-0627.** A member of the program's organization who is not an admin gets a 404 on the Edit Opportunity, payment unit and verification flags pages.
+
+---
+
+### Stories from PR 1645
+
+[Sources](#pr-1645)
+
+- **BS-0628.** When a program manager adds or edits a payment unit, they can give it an optional display name for workers of at most 30 characters.
+- **BS-0629.** When a program manager adds or edits a payment unit, they can give each deliver unit they tick an optional display name for workers of at most 30 characters.
+- **BS-0630.** When a program manager saves a payment unit, the deliver units that aren't ticked keep the display names they had.
+- **BS-0631.** Web pages and reports keep showing the internal names of payment units and deliver units, not their display names.
+- **BS-0632.** The mobile API's opportunity data gives each payment unit's `display_name`. It is an empty string when none is set, and the app then shows the payment unit's name.
+- **BS-0633.** The data export's opportunity data lists the opportunity's payment units, each with its `display_name`.
+- **BS-0634.** Syncing deliver units from CommCare HQ never overwrites a deliver unit's display name.
+- **BS-0635.** A later opportunity that reuses a deliver unit starts with the display name the unit already has.
+  - Superseded by: BS-0490 (PR 1771 gives a new opportunity its own new deliver units)
+- **BS-0636.** When a program manager ticks the same deliver unit as both required and optional, the payment unit form refuses it with "A deliver unit cannot be both required and optional."
+- **BS-0637.** When a program manager adds a payment unit and ticks a deliver unit that belongs to an inactive opportunity, the deliver unit moves to the new payment unit, as it does when editing one.
+  - Superseded by: BS-0493 (PR 1771 offers only the opportunity's own deliver units)
+- **BS-0638.** The payment unit form is titled "Add Payment Unit" when adding one and "Edit Payment Unit" when editing one.
+
+---
+
+### Stories from PR 1662
+
+[Sources](#pr-1662)
+
+- **BS-0639.** A program manager can upload work areas to an opportunity that already has some.
+- **BS-0640.** The microplanning page's upload button and popup say "Upload Work Areas" when the opportunity has no work areas and "Add Work Areas" once it has some.
+- **BS-0641.** When work areas are added to an opportunity, its existing work areas, their assignments and their visits stay as they were.
+- **BS-0642.** Work areas added by an upload start unassigned.
+- **BS-0643.** When an upload adds work areas to an existing group, the group's centre point is updated.
+- **BS-0644.** When adding work areas moves an existing group's centre point (by upload or through the API), Connect updates `wag_centroid` on the CommCare HQ cases of that group's assigned work areas, so workers see the new centre point after their next sync.
+- **BS-0645.** The centre point update changes only `wag_centroid` on the HQ cases; their other properties stay as they are.
+- **BS-0646.** Given CommCare HQ is down, fails or is rate limiting when group centre points are sent, the update is tried again up to 5 times, waiting longer each time.
+- **BS-0647.** Given CommCare HQ rejects a group centre point update (a 4xx answer other than 429), the update is logged and not sent again.
+- **BS-0648.** Given an opportunity has no HQ API key, HQ server or deliver app, the group centre point update is logged and skipped.
+- **BS-0649.** Given the group centre points can't be sent to CommCare HQ, the work area upload still succeeds.
+- **BS-0650.** Given two work area uploads for the same opportunity are sent at the same moment, only one starts; the other is told an import is already in progress.
+- **BS-0651.** When a work area upload has ended or couldn't be started, the next upload can start straight away.
+
+---
+
+### Stories from PR 1681
+
+[Sources](#pr-1681)
+
+- **BS-0652.** On the microplanning map, the Search Work Areas dropdown lists every work area, group and implementation area, so each can be reached by scrolling as well as by typing its name.
+
+---
+
+### Stories from PR 1679
+
+[Sources](#pr-1679)
+
+- **BS-0653.** `/up` answers 200 whenever Connect is serving requests, without a token and without checking the database or any other service.
+- **BS-0654.** `/export/up` gives the same answer as `/up`, so a monitor can check the servers that handle `/export/`.
+- **BS-0655.** `/status/` checks every configured database, the cache and the Redis broker, and answers 500 when one of them fails.
+- **BS-0656.** `/status/celery/` checks that a Celery worker answers and that every queue has a worker, and answers 500 when that is not so.
+- **BS-0657.** `/status/` does not fail because Celery workers are down.
+- **BS-0658.** Given health check tokens are set, `/status/` pages accept a token as `Authorization: Bearer` or as `?token=`.
+- **BS-0659.** Given health check tokens are set, a request to a `/status/` page with a missing or wrong token gets a 404.
+- **BS-0660.** Given no health check tokens are set, the `/status/` pages are open to anyone.
+- **BS-0661.** A deploy checks that a new container is healthy through `/up`, not the marketing home page.
+- **BS-0662.** Requests to the health check pages are never traced in Sentry.
+
+---
+
+### Stories from PR 1642
+
+[Sources](#pr-1642)
+
+- **BS-0663.** On the 1st of each month at 02:00 UTC, the previous month's platform-wide Delivery Stats row is emailed as a CSV to the recipients on the list.
+- **BS-0664.** Recipients of the monthly Delivery Stats email are in bcc, so they don't see each other's addresses.
+- **BS-0665.** The Internal Features page has a "Delivery Stats Monthly Export" card, where users with access to KPI reports can add and remove recipients.
+- **BS-0666.** Only an active user with access to KPI reports can be added as a recipient of the monthly Delivery Stats email.
+- **BS-0667.** Given a recipient has lost access to KPI reports, is inactive or has no email address, they don't get the monthly Delivery Stats email and are marked "Won't receive" on the list.
+- **BS-0668.** Given the monthly Delivery Stats email has no eligible recipients, no email is sent.
+- **BS-0669.** When a user clicks "Export (current)" on the Delivery Stats page, a CSV of the report with the page's current filters is emailed to that user only.
+- **BS-0670.** When a user clicks "Export (monthly)" on the Delivery Stats page, last month's platform-wide CSV is emailed to that user only.
+- **BS-0671.** The numbers in the emailed Delivery Stats CSV are the same as on the Delivery Stats page.
+- **BS-0672.** Given ConnectID can't be reached while a Delivery Stats export is being built, the export is tried again instead of being dropped.
+
+---
+
+### Stories from PR 1622
+
+[Sources](#pr-1622)
+
+- **BS-0673.** The Internal Features page has a Delivery Types card, only for users with the organization management settings permission, that opens a list where they can add, edit and delete delivery types.
+- **BS-0674.** A user without the organization management settings permission gets a 403 on the Delivery Types pages.
+- **BS-0675.** When a user adds a delivery type, the slug is filled in from the name as they type, and they can change it.
+- **BS-0676.** Given a user adds a delivery type and leaves the slug blank, the slug is made from the name.
+- **BS-0677.** Once a delivery type has been created, its slug can't be changed.
+- **BS-0678.** A delivery type with the same name or slug as another one is refused.
+- **BS-0679.** A delivery type with an invalid slug is refused: only lowercase letters, numbers, hyphens and underscores are allowed.
+- **BS-0680.** When a user deletes a delivery type, they are first asked to confirm.
+- **BS-0681.** A delivery type that an opportunity, program, solicitation or worker credential uses can't be deleted: its Delete button is disabled, and the server refuses the delete.
+
+---
+
+### Stories from PR 1613
+
+[Sources](#pr-1613)
+
+- **BS-0682.** The Internal Features page has a Primary Sectors card, only for users with the organization management settings permission, that opens a list where they can add, edit and delete primary sectors.
+- **BS-0683.** A user without the organization management settings permission gets a 403 on the Primary Sectors pages.
+- **BS-0684.** When a user adds a primary sector, the slug is filled in from the name as they type, and they can change it.
+- **BS-0685.** Given a user adds a primary sector and leaves the slug blank, the slug is made from the name.
+- **BS-0686.** Once a primary sector has been created, its slug can't be changed.
+- **BS-0687.** A primary sector with the same name or slug as another one is refused.
+- **BS-0688.** A primary sector with an invalid slug is refused: only lowercase letters, numbers, hyphens and underscores are allowed.
+- **BS-0689.** When a user deletes a primary sector, they are first asked to confirm.
+- **BS-0690.** A primary sector that an organization uses can't be deleted: its Delete button is disabled, and the server refuses the delete.
+- **BS-0691.** The Primary Sectors list can be sorted by name, slug and number of organizations.
+
+---
+
+### Stories from PR 1512
+
+[Sources](#pr-1512)
+
+- **BS-0692.** Given an opportunity's setup isn't complete (for example it has no end date, budget, start date or payment unit limit), when an API caller invites workers to it, the request is refused with "Please finish setting up the opportunity before inviting users." and nobody is invited.
+- **BS-0693.** Given an opportunity's setup isn't complete, invites from any route (the API, the invite page or the edit page) give no worker access to it.
+- **BS-0694.** Given an opportunity's setup isn't complete, when a user resends invites, they are sent to the opportunity's page with "Please finish setting up the opportunity before resending invites." and no invite is sent.
+- **BS-0695.** Given an opportunity's setup isn't complete, when an API caller tries to activate it, the API refuses with "Opportunity setup is not complete and cannot be activated."
+
+---
+
+### Stories from PR 1670
+
+[Sources](#pr-1670)
+
+- **BS-0696.** The limits on how often one client can sign up, log in or ask for a password reset count each visitor separately, by their own IP address, not all visitors together.
+- **BS-0697.** Given the configured number of proxies is higher than the number a request came through, login and signup still work, and the problem is reported to Sentry.
+- **BS-0698.** When a signup fills in the hidden trap field that people don't see, it gets the usual "verification sent" page, but no account is created and no email is sent.
+- **BS-0699.** When someone asks for a password reset for an address that has no account, no email is sent.
+- **BS-0700.** An address gets at most 3 password reset emails an hour.
+- **BS-0701.** An address gets at most 10 account emails a day, counting confirmation, "account already exists" and password reset emails together.
+- **BS-0702.** Gmail addresses that reach the same inbox (with dots, a `+tag` or googlemail.com) share one daily limit on account emails.
+- **BS-0703.** When an account email is held back because of the daily limit, the person who asked for it is not told, and links sent earlier stay valid.
+- **BS-0704.** An account email that fails to send doesn't count toward the address's daily limit.
+- **BS-0705.** The daily limit on account emails doesn't apply to emails sent outside a web request, such as from a command or background task.
+- **BS-0706.** When a visitor is refused for making too many requests, they see a "Too Many Requests" page in Connect's own style.
+
+---
+
+### Stories from PR 1674
+
+[Sources](#pr-1674)
+
+- **BS-0707.** An SMS that Connect sends to a Somalia (+252) number, such as an invite, has "ConnectID" as its sender.
 
 ---
 
@@ -2484,3 +2904,762 @@ refactor(program): fold opportunity init views into the program app
 - Ticket: none linked (part of https://dimagi.atlassian.net/browse/CCCT-2417)
 
 Stories: none. A refactor with no change in behaviour.
+
+### PR 1776
+
+fix(form_receiver): normalize XPath-style question paths and handle parser errors
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1776 (merged 2026-11-18)
+- Ticket: none linked
+- Sentry issue the PR fixes (not read): COMMCARE-CONNECT-XY
+
+Stories: [BS-0521 to BS-0525](#stories-from-pr-1776)
+
+Not recorded:
+
+- The label the flag is shown with. This PR adds the flag without one; BS-0014 (PR 1945) records it.
+- The error is also logged so that the Sentry alert keeps firing. Internal monitoring of a misconfigured rule.
+
+### PR 1766
+
+refactor: remove Opportunity.managed and null-program guards
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1766 (merged 2026-11-18)
+- Ticket: none linked
+- Part of https://dimagi.atlassian.net/browse/CCCT-2417 (named in the review comments)
+
+Stories: [BS-0526](#stories-from-pr-1766)
+
+Not recorded:
+
+- The Supervising Organization field can now appear on the Edit page of an opportunity that used to be unmanaged. The PR calls this an edge case of the refactor, seen in practice only by superusers with all-organization access.
+- Dropping the `managed` database column. The PR keeps it for one release and leaves the removal to a follow-up PR.
+
+### PR 1743
+
+chore(deps): bump anthropics/claude-code-action from 1.0.269 to 1.0.275
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1743 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1744
+
+chore(deps): bump alibaba/open-code-review from 1.13.3 to 1.13.8
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1744 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1750
+
+chore(deps): bump the npm-non-major group across 1 directory with 17 updates
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1750 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. A dependency bump (17 npm packages) with no intended change in behaviour.
+
+### PR 1765
+
+fix(oauth2): return invalid_scope instead of 500 when OIDC requested on app without signing algorithm
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1765 (merged 2026-11-17)
+- Ticket: none linked
+- Sentry issue the PR fixes (not read): COMMCARE-CONNECT-14A
+
+Stories: [BS-0527 to BS-0529](#stories-from-pr-1765)
+
+### PR 1764
+
+chore: add inv find-new-clones and ignore jscpd's baseline cache
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1764 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. The PR only adds a developer command for finding duplicate code.
+
+### PR 1763
+
+fix(opportunity): hide unfinished deliveries from delivery_progress
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1763 (merged 2026-11-17)
+- Tickets: https://dimagi.atlassian.net/browse/CI-1052, https://dimagi.atlassian.net/browse/CI-499
+
+Stories: [BS-0530 to BS-0532](#stories-from-pr-1763)
+
+Not recorded:
+
+- The web worker tables' "Incomplete" column has the same problem, according to the author's review comment. This PR doesn't change it.
+- The status rule from CI-499 (work moves to pending on its first visit). The PR leaves it unchanged.
+
+### PR 1762
+
+fix(opportunity): validate task due dates against the local date
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1762 (merged 2026-11-17)
+- Ticket: none linked
+- Docs named in the PR (still accurate, not changed): https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3952312339/Tasking+Setup and https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3417244053/Connect+Workers+Report
+
+Stories: [BS-0533 to BS-0534](#stories-from-pr-1762)
+
+Not recorded:
+
+- Following a per-user timezone. The PR says the forms would follow one if it is ever activated, but nothing activates one today.
+
+### PR 1761
+
+chore(deps): bump the python-non-major group across 1 directory with 9 updates
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1761 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. A dependency bump (9 Python packages) with no intended change in behaviour.
+
+### PR 1708
+
+docs: add code organization rules for agents
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1708 (merged 2026-11-17)
+- Ticket: none linked
+- Proposal the rules come from: https://github.com/dimagi/commcare-connect/pull/1614
+
+Stories: none. The PR adds code organization rules for agents and changes duplicate-code tooling. Its one code change queues the same background tasks in a different way.
+
+### PR 1755
+
+refactor(opportunity): move assigned-task views, forms and tables into submodules
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1755 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. A refactor with no change in behaviour.
+
+Not recorded:
+
+- The PR notes that task due dates were checked against the server's date. PR 1762 changes that.
+
+### PR 1756
+
+fix(opportunity): consistent breadcrumbs on Connect Workers pages
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1756 (merged 2026-11-17)
+- Ticket: none linked
+- Docs named in the PR: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3417244053/Connect+Workers+Report (doesn't mention breadcrumbs)
+
+Stories: [BS-0535 to BS-0538](#stories-from-pr-1756)
+
+Not recorded:
+
+- The audio transcription page's breadcrumbs, which start at the program's name without "Programs". The PR calls this out of scope.
+
+### PR 1746
+
+fix(users): answer start learning with FAILED_USER_CREATE when HQ fails
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1746 (merged 2026-11-17)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3078
+
+Stories: [BS-0539](#stories-from-pr-1746)
+
+Not recorded:
+
+- Refusing such an API key when it is saved. The ticket leaves this to a product decision; PR 1748 adds it (BS-0319 to BS-0324).
+
+### PR 1757
+
+fix(opportunity): refuse API activation when an active opportunity shares an app
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1757 (merged 2026-11-17)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3003
+
+Stories: [BS-0540 to BS-0541](#stories-from-pr-1757)
+
+### PR 1758
+
+feat(opportunity): remove completed work export and status import
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1758 (merged 2026-11-17)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3064
+- Related: https://dimagi.atlassian.net/browse/CCCT-2883 (the pay rate change rules the import got around)
+- Doc the PR updates: https://dimagi.atlassian.net/wiki/spaces/connect/pages/3062497315/Project+Delivery+Guide
+
+Stories: [BS-0542 to BS-0543](#stories-from-pr-1758)
+
+Not recorded:
+
+- With automatic payment approval off, nothing approves completed work any more. `PAYMENTS.md` now says so, but as a result of the removal, not as a goal.
+- The rule that work which has been invoiced or paid can't be rejected. The PR names it as part of CCCT-2883, which is not in this PR.
+
+### PR 1759
+
+fix(tests): stop test_get_task_units_for_app hitting a stale Redis cache
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1759 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. The PR only changes tests.
+
+### PR 1723
+
+feat: set up isolated databases for git worktrees
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1723 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. The PR only adds local development tooling (separate databases for git worktrees).
+
+### PR 1754
+
+fix(simulation): patch queue_message_bulk instead of the removed send_message_bulk
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1754 (merged 2026-11-17)
+- Ticket: none linked
+
+Stories: none. The PR only fixes the local simulation tooling and its test.
+
+### PR 1749
+
+fix(connect_id_client): queue bulk push notifications on ConnectID
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1749 (merged 2026-11-17)
+- Ticket: none linked
+- ConnectID's side of the change: https://github.com/dimagi/connect-id/pull/335
+
+Stories: [BS-0544 to BS-0545](#stories-from-pr-1749)
+
+Not recorded:
+
+- Sending to more than 1,000 workers at once. ConnectID refuses such a request and the reminder task sends all inactive workers in one; the PR says this is not addressed.
+
+### PR 1665
+
+Seed local data by driving the real app code (2/2: steps and scenarios)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1665 (merged 2026-11-17)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2850
+
+Stories: none. The PR only adds local development tooling (scenarios that build local data).
+
+### PR 1739
+
+Run pytest in parallel in CI and speed up the slowest tests
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1739 (merged 2026-11-16)
+- Ticket: none linked
+
+Stories: none. The PR only changes how tests run.
+
+### PR 1752
+
+Replace ConnectID web host in the production inventory
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1752 (merged 2026-11-16)
+- Ticket: none linked
+
+Stories: none. The PR only changes server deployment configuration.
+
+### PR 1673
+
+Close solicitations at their application deadline
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1673 (merged 2026-11-16)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2631
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+
+Stories: [BS-0546 to BS-0553](#stories-from-pr-1673)
+
+Not recorded:
+
+- The ticket and spec ask for a daily task. Product asked in the ticket for closing at the exact time shown to the user, and accepted whole-hour deadlines with an hourly task.
+- The PR description says the task runs every minute. After review it was changed to hourly, and the code runs it hourly, so the hourly run is recorded.
+- Showing the deadline in the user's timezone. Product mentions it in the ticket; the PR doesn't add it.
+
+### PR 1733
+
+fix: stop Celery eager-mode overrides leaking (unblocks celery 5.7 bump)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1733 (merged 2026-11-16)
+- Ticket: none linked
+
+Stories: none. The PR only changes tests and the local simulation tooling.
+
+### PR 1711
+
+fix(audit): keep the review modal working across consecutive reviews
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1711 (merged 2026-11-16)
+- Ticket: https://dimagi.atlassian.net/browse/CI-952
+
+Stories: [BS-0554 to BS-0559](#stories-from-pr-1711)
+
+Not recorded:
+
+- What removed the popup's container on the reporter's machine. The PR suspects a browser extension and couldn't reproduce it.
+
+### PR 1628
+
+CCCT-2897: Rework worker progress dashboard cards
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1628 (merged 2026-11-13)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2897
+- Merged into this PR: https://github.com/dimagi/commcare-connect/pull/1646 (Max Connect Workers and payment units that cost nothing)
+- Not read: the ticket's mockup (Claude Design)
+
+Stories: [BS-0560 to BS-0596](#stories-from-pr-1628)
+
+Not recorded:
+
+- The ticket says the counts match the Services Delivered card. That card counts every visit, over-limit ones included, while this one counts deliveries. Product confirmed in the ticket that only pending, approved and rejected count, so the match is not recorded.
+- The ticket describes the Today bar as the unit's deliveries today. Product then said it should show how close workers are to their daily limit, and the PR counts the way the limit is enforced. The later statement is recorded.
+- The wording "Total limit exceeded" and "Limit exceeded". The ticket gives only "reached", and the author says over-limit deliveries aren't counted, so the page can't normally get there.
+- An estimated date for the budget running out, and emails when a limit is near. Product called these out of scope.
+
+### PR 1725
+
+docs: add architecture decision records
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1725 (merged 2026-11-13)
+- Ticket: none linked
+- Adds `docs/adr/0001-database-trigger-change-history.md`
+
+Stories: none. The PR only adds the ADR template, a skill and ADR-0001, which records an existing decision. No behaviour changed.
+
+### PR 1732
+
+fix(opportunity): order Deliver tab payment units by creation
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1732 (merged 2026-11-13)
+- Ticket: none linked
+
+Stories: [BS-0597 to BS-0598](#stories-from-pr-1732)
+
+### PR 1664
+
+Seed local data by driving the real app code (1/5: frame)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1664 (merged 2026-11-13)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2850
+
+Stories: none. The PR only adds local development tooling, installed under local and test settings only.
+
+### PR 1731
+
+ci: review draft PRs on request with the review-draft label
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1731 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only changes the automated PR review workflow in CI.
+
+### PR 1705
+
+test(users): derive UserFactory email from the unique username
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1705 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only changes tests.
+
+### PR 1729
+
+refactor(opportunity): move worker views and tables into submodules
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1729 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. A refactor with no change in behaviour.
+
+### PR 1728
+
+refactor(opportunity): look up the invoice exchange rate once
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1728 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. A refactor with no change in behaviour.
+
+### PR 1730
+
+docs: call the product "Connect" rather than "CommCare Connect"
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1730 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only changes developer docs.
+
+### PR 1727
+
+docs: restructure the developer docs site and fix stale content
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1727 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only changes developer docs.
+
+### PR 1724
+
+refactor(opportunity): move invoice views, forms and tables into submodules
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1724 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. A refactor with no change in behaviour.
+
+### PR 1722
+
+docs: add Zensical developer docs site
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1722 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only adds the developer docs site.
+
+### PR 1720
+
+ci: add two-stage automated code review workflow
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1720 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. The PR only adds the automated PR review workflow in CI.
+
+### PR 1718
+
+refactor(opportunity): split models.py into a models package
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1718 (merged 2026-11-12)
+- Ticket: none linked
+
+Stories: none. A refactor with no change in behaviour.
+
+### PR 1654
+
+fix(program): handle invalid UUID in managed opportunity views
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1654 (merged 2026-11-11)
+- Ticket: none linked
+- Sentry issue the PR fixes (not read): COMMCARE-CONNECT-12H
+
+Stories: [BS-0599](#stories-from-pr-1654)
+
+### PR 1714
+
+fix(opportunity): return 400 for invalid dates in invoice line items download
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1714 (merged 2026-11-11)
+- Ticket: none linked
+- Sentry issue the PR fixes (not read): COMMCARE-CONNECT-13Z
+
+Stories: [BS-0600](#stories-from-pr-1714)
+
+### PR 1682
+
+ci(deploy): record each deploy as a GitHub deployment
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1682 (merged 2026-11-11)
+- Ticket: https://dimagi.atlassian.net/browse/CI-690
+
+Stories: [BS-0601 to BS-0604](#stories-from-pr-1682)
+
+Not recorded:
+
+- Moving Jira tickets to Done after a production deploy, which is what the ticket asks for. That is a Jira automation triggered by these records, outside this repository.
+- Earlier production records stay active. GitHub does this; the PR doesn't choose it.
+
+### PR 1707
+
+fix(opportunity): renumber display_name migration to resolve leaf conflict
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1707 (merged 2026-11-10)
+- Ticket: none linked
+
+Stories: none. The PR only renumbers a migration.
+
+### PR 1702
+
+Move add visits JS to a static file, translate its strings, fix select-all
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1702 (merged 2026-11-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2081
+- Docs named in the PR (still accurate, not changed): https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940926/Add+Budget+for+Connect+Workers and https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3417244053/Connect+Workers+Report
+
+Stories: [BS-0605 to BS-0607](#stories-from-pr-1702)
+
+### PR 1701
+
+fix(opportunity): protect HQ API keys and only accept the user's own
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1701 (merged 2026-11-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2249
+
+Stories: [BS-0608 to BS-0611](#stories-from-pr-1701)
+
+Not recorded:
+
+- For an opportunity created before this change, the first recorded key change doesn't name the key it replaced. The PR describes this as a limit of the audit history.
+
+### PR 1685
+
+build(deps): python-non-major group bump with fixes for allauth, DRF and DOT
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1685 (merged 2026-11-10)
+- Ticket: none linked
+- Replaces https://github.com/dimagi/commcare-connect/pull/1633 (closed), which holds the full review of the version bumps
+
+Stories: [BS-0612 to BS-0613](#stories-from-pr-1685)
+
+Not recorded:
+
+- Account emails being sent on the new django-allauth version. The fix only keeps them working.
+- Exact redirect URI matching in the new django-oauth-toolkit version. The PR lists it as something to check in QA, not as intended behaviour.
+
+### PR 1703
+
+Schedule production deploys on Mon/Wed/Fri
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1703 (merged 2026-11-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2932
+- Split out of https://github.com/dimagi/commcare-connect/pull/1634; the release notes half is https://github.com/dimagi/commcare-connect/pull/1704
+
+Stories: [BS-0614 to BS-0623](#stories-from-pr-1703)
+
+Not recorded:
+
+- A waiting scheduled deploy and a waiting manual deploy can cancel each other, because GitHub keeps only one waiting run. The PR calls this a known limitation.
+- Release notes as part of the scheduled deploy. The ticket puts them in a separate ticket.
+
+### PR 1700
+
+refactor(opportunity): require a program manager for the PM-only opportunity pages
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1700 (merged 2026-11-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2249
+
+Stories: [BS-0624 to BS-0627](#stories-from-pr-1700)
+
+Not recorded:
+
+- The fourth story comes from the ticket, where QA asked whether it was intended and the author confirmed it. The PR only names the delivering organization.
+
+### PR 1645
+
+CCCT-2768: worker-facing display names for payment and deliver units
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1645 (merged 2026-11-10)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2768
+- Mobile side: https://dimagi.atlassian.net/browse/CCCT-2875
+- Bug found in QA and fixed in this PR: https://dimagi.atlassian.net/browse/CCCT-3039 (empty `payment_units` in the data export)
+- Not read: the user testing notes, design doc and QA test plan (Google Docs and Sheets), the Figma designs and a Claude artifact linked from the ticket
+
+Stories: [BS-0628 to BS-0638](#stories-from-pr-1645)
+
+Not recorded:
+
+- Showing deliver unit display names to workers. The PR says they aren't sent anywhere yet, pending what mobile needs.
+- The ticket's stories about workers seeing their limits per visit type. They are for the mobile app (CCCT-2875).
+- Translated display names. Product put them out of scope for this ticket.
+
+### PR 1696
+
+fix(ci): pass GITHUB_TOKEN to claude-code-action in dependabot review
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1696 (merged 2026-11-09)
+- Ticket: none linked
+
+Stories: none. The PR only fixes the Dependabot review workflow in CI.
+
+### PR 1693
+
+build(deps): bump actions/checkout from 4 to 7
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1693 (merged 2026-11-09)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1694
+
+build(deps): bump actions/setup-node from 4 to 7
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1694 (merged 2026-11-09)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1695
+
+build(deps): bump step-security/harden-runner from 2.21.0 to 2.22.4
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1695 (merged 2026-11-09)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1692
+
+build(deps): bump anthropics/claude-code-action from 1.0.206 to 1.0.269
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1692 (merged 2026-11-09)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1662
+
+Add work areas to an opportunity and sync group centre points to HQ
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1662 (merged 2026-11-06)
+- Tickets: https://dimagi.atlassian.net/browse/CCCT-2954, https://dimagi.atlassian.net/browse/CCCT-2955
+- Spec: https://github.com/dimagi/commcare-connect/pull/1593 (closed, not merged)
+- Doc named in the PR (not updated yet): https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3952410638/Microplanning+Setup
+- Not read: the QA test plan (Google Sheets) linked from CCCT-2954
+
+Stories: [BS-0639 to BS-0651](#stories-from-pr-1662)
+
+Not recorded:
+
+- The spec's overlap check (more than 5% of the smaller work area) and its check that a group stays in one ward. They are separate tickets and not in this PR.
+- What clustering should do after work areas are added. The ticket's grooming note calls it unclear; the PR leaves the clustering and clear rules unchanged.
+- The 30-second limit on bulk case updates to HQ. A reviewer asked about it and the author called it a judgement call.
+- The local stand-in for CommCare HQ (`run_fake_hq`, `--fake-hq`). Developer tooling.
+
+### PR 1608
+
+dependabot review skill
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1608 (merged 2026-11-06)
+- Ticket: none linked
+
+Stories: none. The PR only adds a Dependabot review skill and the CI workflow that runs it.
+
+### PR 1681
+
+fix: show every option in the work area search dropdown
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1681 (merged 2026-11-06)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3035
+
+Stories: [BS-0652](#stories-from-pr-1681)
+
+### PR 1679
+
+Add /up, /export/up and token-gated /status/ health checks
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1679 (merged 2026-11-05)
+- Ticket: none linked
+- Modelled on https://github.com/dimagi/connect-id/pull/331
+- Doc added: `commcare_connect/health/README.md`
+
+Stories: [BS-0653 to BS-0662](#stories-from-pr-1679)
+
+### PR 1642
+
+feat(reports): scheduled monthly Delivery Stats export email
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1642 (merged 2026-11-05)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1008
+- Not read: the KPI sheet (Google Sheets) linked from the ticket
+
+Stories: [BS-0663 to BS-0672](#stories-from-pr-1642)
+
+Not recorded:
+
+- An API endpoint for the same data. The ticket offers it as an alternative; the emailed export was chosen.
+
+### PR 1622
+
+Internal Features: manage Delivery Types
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1622 (merged 2026-11-05)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1014
+- Built on https://github.com/dimagi/commcare-connect/pull/1613
+- Not read: a Loom video linked from the ticket
+
+Stories: [BS-0673 to BS-0681](#stories-from-pr-1622)
+
+Not recorded:
+
+- The PR description says the slug stays editable and that the edit popup warns about it. A later commit locks the slug after creation, and the code does so, so the lock is recorded.
+
+### PR 1613
+
+Internal Features: manage Primary Sectors
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1613 (merged 2026-11-05)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1014
+- Not read: a Loom video and a QA test case (Google Sheets) linked from the ticket
+
+Stories: [BS-0682 to BS-0691](#stories-from-pr-1613)
+
+Not recorded:
+
+- Moving other fields that only Django admin can edit to Internal Features. The ticket asks for it in general terms; PR 1622 does it for delivery types.
+
+### PR 1680
+
+fix(deploy): get inv django-settings working on production
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1680 (merged 2026-11-05)
+- Ticket: none linked
+
+Stories: none. The PR only fixes deploy tooling.
+
+### PR 1672
+
+Fix sample data generation and add Media
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1672 (merged 2026-11-05)
+- Ticket: none linked
+
+Stories: none. The PR only changes the local sample data command.
+
+### PR 1512
+
+Require a complete opportunity setup before inviting or activating
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1512 (merged 2026-11-05)
+- Ticket: none linked
+- Issue: https://github.com/dimagi/commcare-connect/issues/1401
+
+Stories: [BS-0692 to BS-0695](#stories-from-pr-1512)
+
+Not recorded:
+
+- Making the end date required in the database, and repairing opportunities that already lack one. The PR leaves both out.
+- The Android app handling a missing end date. The issue asks for it in the app's own repository.
+
+### PR 1670
+
+Harden signup and account mail against bots and mail bombing
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1670 (merged 2026-11-04)
+- Ticket: none linked
+
+Stories: [BS-0696 to BS-0706](#stories-from-pr-1670)
+
+Not recorded:
+
+- The doubled `To:` and the `Re:` subject in the complaint reports. The PR found nothing in Connect that produces them.
+
+### PR 1676
+
+chore(deploy): set HEALTH_CHECK_TOKENS from a secret for connect
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1676 (merged 2026-11-04)
+- Ticket: none linked
+
+Stories: none. The PR only adds a setting to the deploy configuration, which Connect doesn't read yet. PR 1679 adds the pages that use it.
+
+### PR 1674
+
+Add ConnectID SMS sender for Somalia numbers
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1674 (merged 2026-11-04)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1037
+- ConnectID's side of the change: https://github.com/dimagi/connect-id/pull/330
+- Doc named in the PR (doesn't list Somalia yet): https://dimagi.atlassian.net/wiki/spaces/connect/pages/3075801139/SMS+Enabled+Countries+for+Connect
+
+Stories: [BS-0707](#stories-from-pr-1674)
