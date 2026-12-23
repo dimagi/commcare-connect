@@ -546,10 +546,12 @@ def invoice_update_status(request, org_slug, opp_id):
 
     messages.success(request, InvoiceWorkflow.get_status_update_message(new_status, invoice.invoice_number))
 
-    return HttpResponse(
-        status=204,
-        headers={"HX-Redirect": _invoice_list_redirect_url(request, org_slug, opp_id)},
-    )
+    redirect_url = _invoice_list_redirect_url(request, org_slug, opp_id)
+    if new_status == InvoiceStatus.READY_TO_PAY:
+        # The program manager's next step, Send to Finance, is on the invoice page.
+        review_url = reverse("opportunity:invoice_review", args=(org_slug, opp_id, invoice.payment_invoice_id))
+        redirect_url = with_invoice_month(review_url, request.GET.get("month"))
+    return HttpResponse(status=204, headers={"HX-Redirect": redirect_url})
 
 
 @opp_standard_access_required

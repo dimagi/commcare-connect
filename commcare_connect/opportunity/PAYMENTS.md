@@ -380,6 +380,7 @@ stateDiagram-v2
 
 - Transitions and the roles allowed to make them are defined in `InvoiceWorkflow` (`utils/invoice.py`).
 - **Submit** (`views.invoices.invoice_update_status`): when the NM submits, `send_invoice_submitted_mail` emails the program's PM organization members (viewers excluded) with a link to the invoice review page.
+- **Approve** (`views.invoices.invoice_update_status`): the PM stays on the invoice page, where the Send to Finance card appears. Every other status change, and Pay, returns to the invoice list.
 - **Cancel or reject** (service delivery only): `rollback_invoice_line_items()` lowers each work's `invoiced_approved_count` by its `billed_count` and deletes the invoice's `CompletedWorkInvoice` rows, so the units are billable again.
 - **Mark paid** (`views.invoices.invoice_pay`): only from `ready_to_pay`. Creates one `Payment` per invoice with `organization` and `invoice` set, copying the invoice's `amount` and `amount_usd`.
 - NM and PM certification (who moved the invoice and when) is read from the `pghistory` status events on `PaymentInvoice`.
