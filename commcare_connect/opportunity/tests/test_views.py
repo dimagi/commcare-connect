@@ -2541,6 +2541,54 @@ class TestInvoiceUpdateStatus:
         assert completed_work.invoiced_approved_count == 1
         assert invoice.work_items.count() == 1
 
+    @pytest.mark.parametrize("query", ["", "?month=2025-11"])
+    def test_approving_returns_to_the_invoice_page(
+        self, client, nm_organization, pm_organization, pm_user_admin, query
+    ):
+        opportunity, invoice = self._create_invoice(
+            nm_organization, pm_organization, InvoiceStatus.PENDING_PM_REVIEW, "INV-PM-004"
+        )
+        url_args = (pm_organization.slug, opportunity.opportunity_id)
+
+        client.force_login(pm_user_admin)
+        response = client.post(
+            reverse("opportunity:invoice_update_status", args=url_args) + query,
+            data={"invoice_id": invoice.payment_invoice_id, "new_status": InvoiceStatus.READY_TO_PAY},
+        )
+
+        invoice_url = reverse("opportunity:invoice_review", args=(*url_args, invoice.payment_invoice_id))
+        assert response.headers["HX-Redirect"] == invoice_url + query
+        page = client.get(response.headers["HX-Redirect"])
+        assert page.context["show_finance_request"] is True
+        assert "Invoice INV-PM-004 has been approved and is ready to pay." in page.content.decode()
+        assert page.context["invoice_list_url"] == reverse("opportunity:invoice_list", args=url_args) + query
+
+    @pytest.mark.parametrize(
+        "status, new_status",
+        [
+            (InvoiceStatus.PENDING_NM_REVIEW, InvoiceStatus.PENDING_PM_REVIEW),
+            (InvoiceStatus.PENDING_NM_REVIEW, InvoiceStatus.CANCELLED_BY_NM),
+            (InvoiceStatus.PENDING_PM_REVIEW, InvoiceStatus.REJECTED_BY_PM),
+        ],
+    )
+    def test_other_status_changes_return_to_the_invoice_list(
+        self, client, nm_organization, pm_organization, nm_user_admin, pm_user_admin, status, new_status
+    ):
+        opportunity, invoice = self._create_invoice(nm_organization, pm_organization, status, "INV-005")
+        acting_as_pm = new_status == InvoiceStatus.REJECTED_BY_PM
+        org, user = (pm_organization, pm_user_admin) if acting_as_pm else (nm_organization, nm_user_admin)
+        url_args = (org.slug, opportunity.opportunity_id)
+
+        client.force_login(user)
+        response = client.post(
+            reverse("opportunity:invoice_update_status", args=url_args) + "?month=2025-11",
+            data={"invoice_id": invoice.payment_invoice_id, "new_status": new_status, "attestation": "true"},
+        )
+
+        assert response.headers["HX-Redirect"] == (
+            reverse("opportunity:invoice_list", args=url_args) + "?month=2025-11"
+        )
+
     def test_pm_reject_invoice_success(self, client, nm_organization, pm_organization, pm_user_admin):
         opportunity, invoice = self._create_invoice(
             nm_organization, pm_organization, InvoiceStatus.PENDING_PM_REVIEW, "INV-PM-002"
