@@ -15,16 +15,25 @@
 {% block content %}
   {% include "components/breadcrumbs.html" with path=path %}
   <div class="card_bg">
-    <div class="card_title mb-4">
-      {% if is_service_delivery %}
-        {% translate "Review Service Delivery Invoice" %}
-      {% else %}
-        {% translate "Review Custom Invoice" %}
-      {% endif %}
-      <span class="badge badge-sm bg-gray-200 text-gray-700 ml-2">{% translate "Read Only" %}</span>
-      {% if form.instance.payment %}
-        <span class="badge badge-sm bg-gray-200 text-gray-700 ml-2">{% translate "Paid" %}</span>
-      {% endif %}
+    <div class="flex items-center justify-between mb-4">
+      <div class="card_title">
+        {% if is_service_delivery %}
+          {% translate "Review Service Delivery Invoice" %}
+        {% else %}
+          {% translate "Review Custom Invoice" %}
+        {% endif %}
+        <span class="badge badge-sm bg-gray-200 text-gray-700 ml-2">{% translate "Read Only" %}</span>
+        {% if form.instance.payment %}
+          <span class="badge badge-sm bg-gray-200 text-gray-700 ml-2">{% translate "Paid" %}</span>
+        {% endif %}
+      </div>
+      <a href="https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940891/Record+and+Track+Your+Invoice+in+Connect#Reviewing-Invoices"
+         target="_blank"
+         rel="noopener"
+         class="text-sm text-brand-indigo hover:underline">
+        <i class="fa-regular fa-circle-question mr-1" aria-hidden="true"></i>
+        {% translate "How invoice review works" %}
+      </a>
     </div>
     <div x-data="invoiceFormHandler()">
       {% crispy form %}

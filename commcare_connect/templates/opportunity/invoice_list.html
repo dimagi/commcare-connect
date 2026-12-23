@@ -10,6 +10,13 @@
 {% endblock javascript %}
 {% block top_buttons %}
   {{ block.super }}
+  <a href="https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940891/Record+and+Track+Your+Invoice+in+Connect"
+     target="_blank"
+     rel="noopener"
+     class="text-sm text-brand-indigo hover:underline">
+    <i class="fa-regular fa-circle-question mr-1" aria-hidden="true"></i>
+    {% translate "How invoicing works" %}
+  </a>
   {% if exportable_count %}
     <div x-data="{ open: false }" @click.away="open = false" class="relative">
       <button type="button"
