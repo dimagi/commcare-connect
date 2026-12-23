@@ -12,10 +12,11 @@ Rules for this file:
 
 ## Runs
 
-| Run date   | Covered from (UTC)  | Covered up to (UTC) | PRs checked                                                                                                                                                                                                                                                                                                                                                         | Stories added | Notes                                  |
-| ---------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | -------------------------------------- |
-| 2026-12-17 | 2026-12-16 12:29:27 | 2026-12-16 13:49:20 | #1943, #1944, #1945                                                                                                                                                                                                                                                                                                                                                 | 14            | Trial run: the last 3 merged PRs only. |
-| 2026-12-17 | 2026-12-02 12:29:27 | 2026-12-17 13:14:00 | #1942, #1934, #1941, #1939, #1812, #1933, #1897, #1902, #1716, #1899, #1888, #1914, #1877, #1912, #1661, #1910, #1908, #1895, #1891, #1871, #1906, #1898, #1872, #1905, #1858, #1861, #1860, #1859, #1862, #1866, #1892, #1893, #1842, #1903, #1901, #1894, #1884, #1896, #1849, #1890, #1869, #1810, #1745, #1887, #1875, #1886, #1881, #1885, #1721, #1880, #1874 | 232           | Run by hand. Backward window: 2 weeks. |
+| Run date   | Covered from (UTC)  | Covered up to (UTC) | PRs checked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Stories added | Notes                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-17 | 2026-12-16 12:29:27 | 2026-12-16 13:49:20 | #1943, #1944, #1945                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 14            | Trial run: the last 3 merged PRs only.                                                                                                                                                                                                                                  |
+| 2026-12-17 | 2026-12-02 12:29:27 | 2026-12-17 13:14:00 | #1942, #1934, #1941, #1939, #1812, #1933, #1897, #1902, #1716, #1899, #1888, #1914, #1877, #1912, #1661, #1910, #1908, #1895, #1891, #1871, #1906, #1898, #1872, #1905, #1858, #1861, #1860, #1859, #1862, #1866, #1892, #1893, #1842, #1903, #1901, #1894, #1884, #1896, #1849, #1890, #1869, #1810, #1745, #1887, #1875, #1886, #1881, #1885, #1721, #1880, #1874                                                                                                                        | 232           | Run by hand. Backward window: 2 weeks.                                                                                                                                                                                                                                  |
+| 2026-12-23 | 2026-11-18 12:29:27 | 2026-12-17 13:14:00 | #1736, #1715, #1867, #1868, #1831, #1777, #1824, #1748, #1803, #1854, #1779, #1852, #1807, #1847, #1826, #1768, #1850, #1837, #1838, #1840, #1841, #1844, #1801, #1687, #1836, #1843, #1835, #1845, #1834, #1793, #1795, #1794, #1789, #1788, #1791, #1804, #1734, #1833, #1649, #1832, #1830, #1747, #1822, #1778, #1829, #1827, #1825, #1823, #1813, #1814, #1809, #1798, #1786, #1808, #1771, #1805, #1806, #1770, #1799, #1760, #1784, #1785, #1782, #1783, #1781, #1780, #1773, #1769 | 274           | Scheduled run. Forward window: no PRs merged. Backward window: 2 weeks. Not reached: Google Docs and Sheets linked from tickets (CCCT-3014, CCCT-2908, CCCT-2972, CCCT-2892, CCCT-2741, CCCT-2616, CCCT-2249, CI-1060), Sentry issues, a Slack thread and a Loom video. |
 
 ## Stories
 
@@ -466,6 +467,494 @@ Rules for this file:
 
 - **BS-0245.** Given an opportunity in a low-value currency such as UGX, when an invoice's amount in local currency is 100,000,000 or more (for example 179,788,830 UGX), the invoice is saved with that amount, including by the automated monthly invoicing.
 - **BS-0246.** A payment whose amount in local currency is 100,000,000 or more is saved with that amount.
+
+---
+
+### Stories from PR 1715
+
+[Sources](#pr-1715)
+
+- **BS-0247.** Given a Program Manager edits a payment unit, when they set its start or end date outside its opportunity's start and end dates, the payment unit form refuses it and names the opportunity date it crosses, for example "Start date can't be before the opportunity's start date (<date>)."
+- **BS-0248.** When an automation API caller sends a payment unit whose start or end date falls outside its opportunity's dates, the API answers 400 and the unit is not saved.
+- **BS-0249.** Only new or changed payment unit dates are checked against the opportunity's dates. Given a unit saved before this rule has dates outside its opportunity's, a Program Manager can still edit and save its other fields.
+- **BS-0250.** Given a payment unit has a visit that isn't trial, its start date field is locked, and the field says "Start date can't be changed because this payment unit already has visits."
+- **BS-0251.** Trial visits don't lock a payment unit's start date: given a unit has only trial visits, its start date can still be changed.
+- **BS-0252.** A rejected visit locks a payment unit's start date as an approved one does, because a Network Manager can still approve it later.
+- **BS-0253.** When a Program Manager moves a payment unit's start date to a date before today, the form refuses it with "Start date can't be in the past."
+- **BS-0254.** A Program Manager can move a payment unit's start date to today, even if trial visits for the unit came in earlier today.
+- **BS-0255.** Given a payment unit has a start date, when a Program Manager clears it, the form refuses it with "Start date can't be cleared once it has been set."
+- **BS-0256.** When a Program Manager moves an opportunity's start date to after the start or end date of one of its payment units, the Budget page refuses it and names that payment unit and date, for example "Start date can't be after the start date of payment unit <name> (<date>)."
+- **BS-0257.** When a Program Manager moves an opportunity's end date to before the end or start date of one of its payment units, the change is refused with an error naming that payment unit and date, on both the Budget page and the Edit opportunity page.
+- **BS-0258.** When a Program Manager moves an opportunity's start date to a date before today, the Budget page refuses it with "Start date can't be in the past." Moving it to today is allowed.
+- **BS-0259.** Given an opportunity's start day has passed, its start date is locked on the Budget page, even if the opportunity has no visits that could be paid.
+- **BS-0260.** On an opportunity's start day, its start date can still be changed until the opportunity gets a visit that isn't trial; from then on it is locked.
+- **BS-0261.** Given an opportunity's start date is locked, the Budget page shows "Start date can't be changed once it has passed, or once the opportunity has visits." under the field.
+- **BS-0262.** A locked start date, on the Budget page or on the payment unit form, is greyed out like other disabled fields.
+- **BS-0263.** The date pickers on the payment unit form, the Budget page and the Edit opportunity page grey out the dates that the server would refuse.
+- **BS-0264.** On the payment unit form, the start and end date help text gives the opportunity's dates, for example "Within the opportunity's dates: May 1, 2026 – Dec 31, 2026."
+- **BS-0265.** Given an opportunity has payment units with dates, the help text of its start date says the latest date it can take (its first payment unit date), and the help text of its end date says the earliest date it can take (its last payment unit date).
+- **BS-0266.** A date that is already saved can always be picked in its date picker, even if it falls outside the range the rules now allow, so a page whose dates nobody changed can still be saved.
+- **BS-0267.** When a Program Manager sets an opportunity's end date to a date before today on the Edit opportunity page, the form refuses it with "End date can't be in the past."
+- **BS-0268.** Given an opportunity's end date has passed, a Program Manager can still save the Edit opportunity page as long as they leave the end date unchanged.
+- **BS-0269.** When a Program Manager sets an opportunity's end date on or before its start date on the Edit opportunity page, the form refuses it with "End date must be after start date", as the Budget page does.
+- **BS-0270.** Given an opportunity has ended, when a Program Manager invites workers on the Edit opportunity page and the same submission extends the end date to today or later, the workers are invited.
+- **BS-0271.** Given an opportunity has ended, when a Program Manager invites workers without extending the end date, the invite is refused with "This opportunity has ended. You cannot invite more workers."
+
+---
+
+### Stories from PR 1867
+
+[Sources](#pr-1867)
+
+- **BS-0272.** Given the `solicitations` switch is on, a logged-in user sees an "Invitations" tab on the marketplace that lists the private solicitations any of their organizations was invited to.
+- **BS-0273.** The marketplace's Invitations tab lists only active solicitations. Draft, scheduled and closed solicitations never appear on it, even when the user's organization was invited.
+- **BS-0274.** A private solicitation that none of the user's organizations was invited to never appears on their Invitations tab.
+- **BS-0275.** A logged-out visitor sees only the marketplace's "Open to all" tab, not the Invitations tab.
+- **BS-0276.** When a logged-out visitor opens `/solicitations/invited/`, they are sent to log in.
+- **BS-0277.** The marketplace's filters open in the same filter modal used across Connect.
+- **BS-0278.** The marketplace filter choices include values from the private solicitations the user's organizations were invited to.
+
+---
+
+### Stories from PR 1831
+
+[Sources](#pr-1831)
+
+- **BS-0279.** Given a Program Manager is on a solicitation's publish step, they can turn on a Schedule toggle and pick a go-live date instead of publishing straight away. The solicitation is then saved as Scheduled, and the page says "Solicitation scheduled to go live."
+- **BS-0280.** Given a Program Manager publishes a solicitation with the Schedule toggle off, it goes live straight away, as before.
+- **BS-0281.** The go-live date is a whole hour in UTC, and the field says "Time is in UTC."
+- **BS-0282.** When a Program Manager schedules a solicitation with a go-live date that isn't in the future, the publish step refuses it with "The go-live date must be in the future."
+- **BS-0283.** When a Program Manager schedules a solicitation with a go-live date on or after its application deadline, the publish step refuses it with "The go-live date must be before the application deadline."
+- **BS-0284.** In the solicitation list, a scheduled solicitation shows a Scheduled badge with its go-live date.
+- **BS-0285.** Until a scheduled solicitation goes live, other organizations can't see it or apply to it.
+- **BS-0286.** Given a scheduled solicitation's go-live date has passed, the hourly status task makes it active, with no action from the Program Manager.
+- **BS-0287.** A scheduled solicitation can't be edited.
+- **BS-0288.** From a scheduled solicitation's review page, a Program Manager can publish it now or change its go-live date.
+- **BS-0289.** From a scheduled solicitation's review page, a Program Manager can click "Move back to edit", which returns it to draft so it can be edited again.
+- **BS-0290.** Once a scheduled solicitation has gone live, it can no longer be moved back to draft.
+- **BS-0291.** Organizations can be invited to a solicitation while it is scheduled. Their invitation emails are held and sent when it goes live, and the confirmation says "Invited N organization(s). They'll be emailed when the solicitation goes live."
+- **BS-0292.** Given a scheduled solicitation has invited organizations, when a Program Manager publishes it now, the held invitation emails are sent then.
+- **BS-0293.** Each invited organization is emailed about a solicitation exactly once, whether it was invited before or after the solicitation went live.
+- **BS-0294.** On the invitations page of a scheduled solicitation, a banner under the title says when it goes live and that the invitation emails go out then.
+- **BS-0295.** Given an active solicitation's application deadline has passed, it is closed by the next run of the hourly status task, not at the moment of the deadline. Until that run, which can be up to an hour later, it is still listed and still accepts applications and invitations.
+- **BS-0296.** Given a scheduled solicitation's application deadline passes before it went live, the hourly status task closes it without taking it live, and no invitation emails are sent.
+- **BS-0297.** Given a solicitation's deadline has passed but the hourly task has not closed it yet, the marketplace shows it as "Closes today".
+
+---
+
+### Stories from PR 1777
+
+[Sources](#pr-1777)
+
+- **BS-0298.** The header's organization dropdown is replaced by a context selector button that shows the current organization's name. Clicking it opens a panel with three columns: Organizations, Programs and Opportunities.
+- **BS-0299.** Given the current organization is a test organization, the context selector button in the header shows a "Test" badge next to its name.
+- **BS-0300.** Given a user is on a page of an organization, program or opportunity, when they open the context selector, that organization, program and opportunity are already selected.
+- **BS-0301.** The context selector preselects the page's program or opportunity only when the user is allowed to see it.
+- **BS-0302.** A search box in the context selector filters all three columns at once.
+- **BS-0303.** Every row in the context selector shows its total number of visits and its last visit date. A program's figures cover all of its opportunities, and an organization's cover all of its opportunities.
+- **BS-0304.** In the context selector, each program and opportunity has a green dot when it is active and a grey dot when it is not.
+- **BS-0305.** Hovering over a program's or opportunity's dot in the context selector shows its end date, and for a test or inactive opportunity, why it is not active.
+- **BS-0306.** In the context selector, test organizations and test opportunities have a "Test" badge.
+- **BS-0307.** The context selector lists all of the user's opportunities, test and inactive ones included.
+- **BS-0308.** Given a user selects an organization in the context selector, when they press Apply or double-click the row, an admin of that organization goes to its Organization Home and a member goes to its opportunity list.
+- **BS-0309.** Given a user selects a program in the context selector, when they press Apply or double-click the row, they go to the Programs list.
+- **BS-0310.** Given a user selects an opportunity in the context selector, when they press Apply or double-click the row, they go to that opportunity's home page.
+- **BS-0311.** The context selector's "See all" link opens the opportunity list, filtered by the selected program where the list allows it.
+- **BS-0312.** The opportunity list opened from the context selector's "See all" link has its default filters (Active, not test) turned off, so it shows the same test and inactive opportunities as the selector.
+- **BS-0313.** The context selector's footer shows the current selection and updates as the user changes it.
+- **BS-0314.** The context selector's footer has a Clear button that clears the selection.
+- **BS-0315.** The context selector's footer has a Create Organization button for users who may create an organization.
+- **BS-0316.** Given a user belongs to no organization, the header shows a Create Organization link instead of the context selector.
+
+---
+
+### Stories from PR 1824
+
+[Sources](#pr-1824)
+
+- **BS-0317.** Given a network manager opens an opportunity's Payment Units tab, the table shows the "Worker pay per delivery" and "Org pay per delivery" columns, as it does for program managers.
+- **BS-0318.** Only program managers see the edit link in an opportunity's Payment Units table; network managers see the pay columns but cannot edit payment units.
+
+---
+
+### Stories from PR 1748
+
+[Sources](#pr-1748)
+
+- **BS-0319.** Given a program admin replaces an opportunity's HQ API key on the Edit Opportunity page, when the key's HQ user can't create mobile workers in the learn or deliver project space, the key is refused and not saved.
+- **BS-0320.** Given a user sets up an opportunity on the setup pages, when the chosen HQ API key's user can't create mobile workers in the learn or deliver project space, the key is refused.
+- **BS-0321.** Given a caller creates a managed opportunity through the program API, when the HQ API key's user can't create mobile workers in the learn or deliver project space, the create is refused and no opportunity is created.
+- **BS-0322.** Given HQ can't be reached to check whether an API key can create mobile workers, the user gets a "Could not reach CommCare HQ" error and the key is not accepted.
+- **BS-0323.** Given a learn or deliver domain sent on the opportunity setup or Edit pages, or to the program API, is not a valid HQ project space name, it is refused.
+- **BS-0324.** The mobile worker check runs only when an opportunity's API key or apps change, so saving an existing opportunity without changing them is not refused because of it.
+
+---
+
+### Stories from PR 1803
+
+[Sources](#pr-1803)
+
+- **BS-0325.** Given an HQ learn module has a time estimate in minutes, Connect stores it, and the mobile API gives it to the app as `time_estimate_minutes`.
+- **BS-0326.** The mobile API's `time_estimate` for a learn module stays in whole hours, so older app versions keep working. When the module has a minutes estimate, `time_estimate` is the minutes rounded up to the next hour.
+- **BS-0327.** Given an HQ learn module has both an hours and a minutes estimate that disagree, the minutes win, and the hours are worked out from the minutes.
+- **BS-0328.** Given an HQ learn module has only an hours estimate (a form built before minutes existed), its minutes estimate is the hours × 60.
+- **BS-0329.** After the deploy, every learn module that existed before it has a minutes estimate equal to its hours × 60.
+- **BS-0330.** The program API's learn module data includes `time_estimate_minutes`.
+- **BS-0331.** The Learn Modules table on the opportunity page shows each module's duration as, for example, "10 min", "1 hr" or "1 hr 30 min", instead of whole hours such as "1hr".
+- **BS-0332.** Given a learn module already exists in Connect, a later learn form submission for it does not change its time estimate.
+
+---
+
+### Stories from PR 1854
+
+[Sources](#pr-1854)
+
+- **BS-0333.** Given ConnectID is temporarily unavailable (a network error, or an HTTP 404, 502, 503 or 504), when Connect adds invited users to an opportunity, it tries again later instead of dropping the invites.
+- **BS-0334.** Connect retries adding invited users up to 5 times, waiting 30 seconds before the first retry and doubling the wait each time, up to 300 seconds.
+- **BS-0335.** Given ConnectID is still unavailable after the last retry, the invite task fails and the error is reported to Sentry.
+- **BS-0336.** Given ConnectID answers with an error that is not temporary (such as 401 Unauthorized), Connect does not retry adding the invited users; the task fails straight away and the error is reported to Sentry.
+
+---
+
+### Stories from PR 1779
+
+[Sources](#pr-1779)
+
+- **BS-0337.** Given the `solicitations` switch is on, a program manager can open a solicitation's Review Team page and add members of their organization to it, each as a reviewer or an observer.
+- **BS-0338.** Only members of the solicitation's organization can be added to its review team. Anyone else is refused.
+- **BS-0339.** A person holds at most one role on a solicitation's review team. The member picker leaves out members who are already a reviewer or observer on that solicitation, and adding one again is refused.
+- **BS-0340.** A program manager can remove people from a solicitation's review team.
+- **BS-0341.** A solicitation's review team can be managed while it is a draft, scheduled, open or closed. Once it is cancelled, the review team can't be changed.
+- **BS-0342.** The solicitations list has a "Review Team" column showing how many people are on each solicitation's review team, and the count links to its Review Team page.
+- **BS-0343.** A solicitation's row menu in the solicitations list has "Manage Review Team", which opens its Review Team page.
+- **BS-0344.** When a person is added to a solicitation's review team, they get one email saying which role they were given on which solicitation. Nobody else gets that email.
+- **BS-0345.** The email telling a person they were added to a solicitation's review team has no link.
+  - Superseded by: BS-0192 (PR 1869 links the email to the person's "My reviews" page)
+- **BS-0346.** Removing a person from a solicitation's review team sends them no email.
+- **BS-0347.** When a member is removed from an organization, they are also removed from the review teams of that organization's solicitations. Other people's review team places are kept.
+- **BS-0348.** Only admins of the program manager organization that owns a solicitation can manage its review team.
+  - Superseded by: BS-0043 (PR 1812 also lets LLO Directory users manage the review team)
+
+---
+
+### Stories from PR 1852
+
+[Sources](#pr-1852)
+
+- **BS-0349.** Given the `solicitations` switch is on, an admin of a program manager organization sees "Applications" in the sidebar under Solicitations. It opens a list of every response to their organization's solicitations.
+- **BS-0350.** Draft and withdrawn applications are not responses: they are not listed on the Applications page.
+- **BS-0351.** Each row on the Applications page shows the application's status, its average review score, the reviewers' recommendations, whether it is shortlisted, and its review progress.
+- **BS-0352.** An application's review progress counts only reviews by the current reviewers of its solicitation. Reviews by observers don't count.
+- **BS-0353.** An application's average score and recommendations use every submitted review of it.
+- **BS-0354.** On My solicitations, a solicitation's Responses count opens the Applications page filtered to that solicitation.
+- **BS-0355.** The Applications page can be filtered by solicitation.
+- **BS-0356.** The Applications page can be filtered by application status.
+- **BS-0357.** The Applications page can be filtered to shortlisted applications only.
+- **BS-0358.** The Applications page's filters apply as soon as they change, and can be cleared.
+  - Superseded by: BS-0232 (PR 1875 moves the filters into the filter modal used across Connect)
+- **BS-0359.** Given the Applications page's solicitation filter names a solicitation of another organization, the page shows no applications.
+- **BS-0360.** Only admins of a program manager organization can open its Applications page.
+  - Superseded by: BS-0043 (PR 1812 also lets LLO Directory users open received applications)
+- **BS-0361.** When the Applications page is sorted by a column, applications with the same value keep the same order, so a row doesn't move between pages.
+- **BS-0362.** A breadcrumb that has no link is shown as plain text, not as a link.
+
+---
+
+### Stories from PR 1847
+
+[Sources](#pr-1847)
+
+- **BS-0363.** Given the `solicitations` switch is on, each solicitation card on the marketplace links to that solicitation's details page.
+- **BS-0364.** A solicitation's marketplace details page shows its scope of work, budget range, deadline, country, delivery type, expected dates, contact email and attachments.
+- **BS-0365.** Anyone, including a logged-out visitor, can open the details page of an open public solicitation.
+- **BS-0366.** A private solicitation's details page can be opened by members of the organizations it invited and of the organization that posted it. Everyone else, including logged-out visitors, gets a 404.
+- **BS-0367.** A solicitation's attachments download through Connect, and only for people who can see its details page. Anyone else gets a 404.
+- **BS-0368.** Only open solicitations have a marketplace details page. Given a solicitation is a draft, not yet open, closed or cancelled, its details URL returns 404.
+- **BS-0369.** Until the apply flow exists, the details page shows a disabled "Submit proposal" button for an RFP and a disabled "Express interest" button for an EOI.
+- **BS-0370.** The email inviting an organization to a solicitation links to the solicitation's marketplace details page.
+- **BS-0371.** The sidebar groups the solicitation pages under a collapsible "Solicitations" section, which holds "My solicitations" and "Marketplace".
+  - Superseded by: BS-0349 (PR 1852 adds "Applications" to the section)
+- **BS-0372.** The organization's own solicitation list is called "My solicitations" in the sidebar, in its heading and in its breadcrumbs.
+
+---
+
+### Stories from PR 1826
+
+[Sources](#pr-1826)
+
+- **BS-0373.** When a worker is invited to an opportunity, they get the invite SMS with the link to accept, and no push notification about the invite.
+- **BS-0374.** When a worker's assigned task is completed, the "Task Completed" notification is not pushed to their phone. It appears in the app's notification list.
+- **BS-0375.** Notifications other than "Task Completed", such as the task assignment notification, are still pushed to the worker's phone.
+
+---
+
+### Stories from PR 1768
+
+[Sources](#pr-1768)
+
+- **BS-0376.** Given the `solicitations` switch is on, an admin of a program manager organization can close one of its active solicitations from the row menu on the Solicitations list, which ends it before its deadline.
+- **BS-0377.** Given the `solicitations` switch is on, an admin of a program manager organization can cancel one of its draft or active solicitations from the row menu on the Solicitations list.
+- **BS-0378.** On the Solicitations list, a draft solicitation's row menu offers Cancel but not Close, and an active solicitation's row menu offers both Close and Cancel.
+- **BS-0379.** A solicitation that is closed, cancelled or past its deadline offers neither Close nor Cancel.
+- **BS-0380.** When an admin closes or cancels a solicitation, they must give a reason in the popup. An empty or spaces-only reason is refused and the solicitation stays as it was.
+- **BS-0381.** The reason for closing or cancelling a solicitation can be at most 150 characters.
+- **BS-0382.** Given a solicitation was closed or cancelled with a reason, the reason is saved and shown in a tooltip next to its status badge on the Solicitations list.
+- **BS-0383.** Once a solicitation is closed or cancelled, it can't be edited, its invitations can't be managed and it can't be reopened: its Edit and invitations pages return 404.
+- **BS-0384.** A cancelled solicitation stays Cancelled after its deadline passes.
+- **BS-0385.** Only admins of the organization that owns a solicitation can close or cancel it. Everyone else gets a 404, and so does everyone when the `solicitations` switch is off.
+  - Superseded by: BS-0043 (PR 1812 also lets LLO Directory users close and cancel any program manager organization's solicitations)
+
+---
+
+### Stories from PR 1801
+
+[Sources](#pr-1801)
+
+- **BS-0386.** Given the `solicitations` switch is on, anyone, including a visitor who is not logged in, can open the Marketplace at `/solicitations/`.
+- **BS-0387.** The Marketplace lists only solicitations that are public and still open for applications. Private, draft, closed and cancelled solicitations never appear on it.
+- **BS-0388.** A solicitation drops off the Marketplace as soon as its application deadline passes, without waiting for the hourly task to close it.
+- **BS-0389.** The Marketplace shows 12 solicitations per page, the one with the soonest deadline first.
+- **BS-0390.** Each Marketplace card shows the solicitation's title, type (RFP or EOI), posting organization, budget range with its currency and deadline in UTC, and its country and delivery type when they are set.
+- **BS-0391.** On the Marketplace, RFP and EOI type badges have different colours.
+- **BS-0392.** Marketplace cards never show a solicitation's questions, criteria or attachments.
+- **BS-0393.** A Marketplace visitor can filter the list by type (RFP or EOI).
+- **BS-0394.** A Marketplace visitor can filter the list by one or more countries and by one or more delivery types.
+- **BS-0395.** A Marketplace visitor can filter by deadline: the next 30 days, 3 months or 6 months, or a custom From/To range. A custom range takes in the whole of its last day.
+- **BS-0396.** The Marketplace's country and delivery type filters offer only values that some public, open solicitation uses. A filter with no options is left out.
+- **BS-0397.** Given a Marketplace link submits a filter value that isn't offered (for example a stale country in a saved link, or a value only a private or closed solicitation uses), or a From date after the To date, the list is empty and the field's error is shown above it. A value from a private solicitation is refused the same way as one that doesn't exist.
+- **BS-0398.** The Marketplace's page links keep the filters that are applied.
+- **BS-0399.** The Marketplace shows "Clear filters" only when a filter is applied.
+- **BS-0400.** A visitor who is not logged in sees the Marketplace without the sidebar.
+- **BS-0401.** Given the `solicitations` switch is on, logged-in users have a "Marketplace" item in the sidebar, including users who belong to no organization.
+- **BS-0402.** Given the `solicitations` switch is off, `/solicitations/` returns 404 and the sidebar has no "Marketplace" item.
+
+---
+
+### Stories from PR 1687
+
+[Sources](#pr-1687)
+
+- **BS-0403.** Given a user is an admin of the organization that owns or funds an opportunity's program, they can replace the opportunity's CommCare HQ API key on the Edit Opportunity page, also after workers have joined.
+- **BS-0404.** Replacing an opportunity's API key on the Edit page leaves its HQ server and its learn and deliver apps as they were.
+- **BS-0405.** Only admins of the organization that owns or funds an opportunity's program can replace its API key. Admins of the organization running the opportunity, or of a supervising organization, cannot.
+- **BS-0406.** Given workers have joined an opportunity, the setup page still does not let anyone change its API key.
+- **BS-0407.** On the Edit page, the API key list shows the opportunity's current key labelled "<masked key> (added by <name>)", followed by the admin's own keys on the opportunity's HQ server.
+- **BS-0408.** A replacement API key must be one of the admin's own keys for the opportunity's HQ server. Any other key is refused with "Select one of your own API keys for this HQ server.".
+- **BS-0409.** Before a new API key is saved on the Edit page, Connect asks CommCare HQ whether the key can fetch both the learn and deliver apps. If HQ refuses, the key is not saved and the field says "This API key cannot access the <learn or deliver> app on domain "<domain>".".
+- **BS-0410.** Given CommCare HQ can't be reached, fails or doesn't answer while a new API key is checked, the key is not saved and the field says "Could not reach CommCare HQ to check this API key. Please try again.".
+- **BS-0411.** The check that an API key can reach an opportunity's apps gives up after 50 seconds.
+  - Superseded by: BS-0208 (PR 1745 lowered the limit to 25 seconds for the whole request)
+- **BS-0412.** Connect asks CommCare HQ about an opportunity's API key only when the key or the apps differ from what is saved. Saving other changes on the Edit or setup page never calls HQ.
+- **BS-0413.** On the opportunity setup page, before saving a new key or new apps, Connect checks with CommCare HQ that the key can fetch both chosen apps, and shows the same "cannot access" or "Could not reach CommCare HQ" error on the key field if not.
+- **BS-0414.** Given the person who added an opportunity's API key is no longer in an organization that owns or funds its program and does not have all-organization access, the Edit page warns: "The API key on this opportunity was added by <name>, who can no longer manage the <program> program. Replace it with one of your own keys."
+- **BS-0415.** Given a member's HQ API key is used by an opportunity in a program their organization owns or funds, when an admin removes them from that organization, the removal is refused unless the member stays in another organization that owns or funds that program.
+- **BS-0416.** Archived opportunities never block a member's removal.
+- **BS-0417.** A member with all-organization access (`ALL_ORG_ACCESS`) is never blocked from removal because of their API key.
+- **BS-0418.** Membership of the organization running an opportunity, or of a supervising organization, does not count for the API key rule: removing a member from one of those is never blocked by their key, and staying in one of those does not prevent the block.
+- **BS-0419.** The message refusing a removal says "<name> can't be removed because their HQ API key is used by these opportunities: <opportunities>. Replace the API key on each one first. Learn how to replace an API key.", with each opportunity linked to its Edit page and the last sentence linked to the help page on replacing API keys.
+- **BS-0420.** Given an admin removes several members at once and any of them is blocked by their API key, nobody in the request is removed.
+- **BS-0421.** Given an API key's owner has no name, the key list label, the "owner has left" warning and the removal message name them by their username.
+- **BS-0422.** When a key fails to save in the "Create API Key" popup, the popup stays open and shows the error. When it saves, the popup closes and the new key appears in the API key list.
+- **BS-0423.** On the Edit page, the "Create API Key" popup is fixed to the opportunity's HQ server, so a key can't be added there for another server.
+- **BS-0424.** Given an admin picked a replacement key on the Edit page, when they add a new key through the popup and the key list reloads, their pick stays selected if it is still in the list.
+- **BS-0425.** API keys are shown masked, with only their first and last four characters visible. Keys of 12 characters or fewer are hidden completely.
+- **BS-0426.** The "Create API Key" popup closes when the user presses Escape.
+
+---
+
+### Stories from PR 1845
+
+[Sources](#pr-1845)
+
+- **BS-0427.** When an SMS status callback from Twilio arrives with no `MessageSid` or an empty one, Connect answers `400 Bad Request` and no invite is changed.
+
+---
+
+### Stories from PR 1804
+
+[Sources](#pr-1804)
+
+- **BS-0428.** For every `POST` to the form receiver, the system sends a `form_receiver.forms` count metric to Sentry.
+- **BS-0429.** For every `POST` to the form receiver, the system sends a `form_receiver.processing_time` metric to Sentry: the milliseconds from Connect receiving the request to its transaction committing (or to the error).
+- **BS-0430.** Given a form is processed, the system sends a `form_receiver.end_to_end_time` metric to Sentry: the milliseconds from HQ's `received_on` time to Connect's commit. Forms that were not processed send no end-to-end time.
+- **BS-0431.** Each form receiver metric has an `outcome` attribute: `processed` (an active opportunity uses the app), `ignored` (answered 200, but no active opportunity uses the app), `duplicate` (a resent visit, module or inaccessibility request), `rejected` (a 4xx, including an invalid payload) or `error` (a 500).
+- **BS-0432.** Each form receiver metric has an `app_type` attribute: `deliver`, `learn`, or `none` when the form was not processed.
+- **BS-0433.** A form is recorded as `processed` only after its transaction commits, so a form whose transaction rolls back is never counted as processed.
+- **BS-0434.** Given recording a form receiver metric fails, the response the receiver sends to HQ is unchanged, so HQ's retries are not affected.
+- **BS-0435.** Given `SENTRY_DSN` is not set, the form receiver sends no metrics.
+
+---
+
+### Stories from PR 1649
+
+[Sources](#pr-1649)
+
+- **BS-0436.** The LLO Directory's Organizations tab has Countries and Regions columns, and no longer has an "Added" column.
+- **BS-0437.** On the LLO Directory's Organizations tab, sorting by FLWs Managed puts organizations without a value last, in both ascending and descending order.
+- **BS-0438.** The LLO Directory's Add Organization and Edit Organization forms have a "Test Organization?" field, so a user can mark an organization as a test organization when creating or editing it.
+- **BS-0439.** On the LLO Directory's Organizations tab, test organizations are hidden by default, and switching on the Test toggle lists them.
+- **BS-0440.** The organization count on the LLO Directory's Organizations tab leaves out test organizations.
+- **BS-0441.** On the LLO Directory, the yes/no filters (such as Test) are shown as toggle switches.
+- **BS-0442.** Given the LLO Directory's `test` URL parameter has any value other than `true` (for example `test=abc`), it is treated as off and test organizations are hidden.
+- **BS-0443.** The LLO Directory's Contacts tab has a Status column, showing the status of the contact's organization, and an Active column.
+- **BS-0444.** The LLO Directory shows "Point of Contact" in place of "POC" everywhere: the contacts table, the filter, the contact form and the export.
+- **BS-0445.** On the LLO Directory's Contacts tab, contacts of test organizations are hidden by default, and switching on the Test toggle lists them.
+- **BS-0446.** The contact count on the LLO Directory's Contacts tab and the contacts export follow the same rule: contacts of test organizations are left out unless the Test toggle is on.
+- **BS-0447.** On the LLO Directory's Contacts tab, the export is a download icon that opens an export modal where the user picks CSV or Excel, as on the workers page.
+- **BS-0448.** The LLO Directory's contacts export contains only the contacts that match the tab's current filters.
+- **BS-0449.** Given an organization already has a Main Point of Contact, when a user adding or editing a different contact of that organization ticks "Main Point of Contact?", a warning under the field names the change, for example "Please note that this changes Umoja's point of contact from Grace Wanjiru to Peter Otieno."
+- **BS-0450.** Given an organization has no Main Point of Contact, ticking "Main Point of Contact?" on one of its contacts shows no warning.
+- **BS-0451.** Given a contact is their organization's Main Point of Contact, when a user archives them from the LLO Directory, the confirmation warns that the organization will have no Main Point of Contact, and the user can still archive them.
+
+---
+
+### Stories from PR 1832
+
+[Sources](#pr-1832)
+
+- **BS-0452.** Given a user enters a link that does not start with an accepted scheme in an organization profile link field, the error message lists every scheme the field accepts (`http://`, `https://`, `ftp://`, `ftps://`), not only `https://`.
+- **BS-0453.** Given a tag field has tags and an entry that was typed but not yet turned into a tag, when the user selects all and cuts, the clipboard holds every entry, including the typed one.
+- **BS-0454.** Given a tag field in the organization directory's add or edit modal has an invalid entry that was typed but not yet turned into a tag, when the user submits the form, it is not saved and the entry is marked invalid.
+- **BS-0455.** The tag input's messages (such as "This field is required." and "Edit %s") can be translated.
+
+---
+
+### Stories from PR 1830
+
+[Sources](#pr-1830)
+
+- **BS-0456.** When a web container is stopped during a deploy, the web server receives the stop signal and finishes its in-flight requests before it exits, rather than being killed with them.
+- **BS-0457.** When a Celery worker container is stopped during a deploy, the worker shuts down warm: the tasks it is running finish before it exits.
+
+---
+
+### Stories from PR 1747
+
+[Sources](#pr-1747)
+
+- **BS-0458.** On the Invite Connect Workers page, when a user types a phone number and presses Enter or comma, the number becomes a tag.
+- **BS-0459.** When a user pastes several phone numbers into the Invite Connect Workers field, separated by commas or on separate lines, each number becomes its own tag.
+- **BS-0460.** On the Invite Connect Workers page, a phone number tag that isn't a number with a "+" and country code (for example "0826419977") is shown in red.
+- **BS-0461.** Given any phone number tag on the Invite Connect Workers page is invalid, the Submit button stays disabled until every invalid tag is fixed or removed.
+- **BS-0462.** On the organization forms that take contact emails and EOI links, including the LLO Directory's add and edit organization form, each email address and each EOI link entered becomes its own tag.
+- **BS-0463.** An email or EOI link tag that isn't valid is shown in red.
+- **BS-0464.** A user can edit the text of a tag in place.
+- **BS-0465.** A user can remove a tag.
+- **BS-0466.** When a user enters an entry that is already a tag in the same field, the duplicate is dropped.
+- **BS-0467.** In a tag field, Ctrl+A (Cmd+A on a Mac) selects all the tags.
+- **BS-0468.** Given a user typed an entry into a tag field but did not press a separator key, when they submit the form, the entry is turned into a tag first, and if it is invalid the form is not submitted.
+- **BS-0469.** The tag fields send the server the same data as the old text boxes, one entry per line, so the server checks and saves the entries as before.
+
+---
+
+### Stories from PR 1822
+
+[Sources](#pr-1822)
+
+- **BS-0470.** Given an earlier opportunity's payment units lost their deliver units because a later opportunity reused its deliver app (before PR 1771), after this change those payment units list their deliver units again.
+- **BS-0471.** When the earlier opportunity's payment units get their deliver units back, the later opportunity's payment units keep the deliver units they had.
+- **BS-0472.** Given an opportunity used a deliver unit that another opportunity owned (it had visits on it, flag or form-validation rules for it, or a payment unit that counted it), it gets its own copy of that unit, and its visits and verification rules move to the copy.
+- **BS-0473.** A copied deliver unit keeps the original's app, slug, name, display name and whether it is optional.
+- **BS-0474.** A copied deliver unit is put on the payment unit that its opportunity counted it under; failing that, on the payment unit that opportunity's completed work used for its visits on the unit; failing that, on no payment unit.
+- **BS-0475.** Given an opportunity already has its own deliver unit with the same slug, that unit is used instead of making a copy.
+- **BS-0476.** Deliver units that belong to no opportunity are deleted.
+- **BS-0477.** Every deliver unit belongs to exactly one opportunity.
+- **BS-0478.** When an opportunity needs a deliver unit it doesn't have yet (on Sync Deliver Units or when a form arrives), a new unit is created for it. A unit on the same app that belongs to no opportunity is never taken over.
+- **BS-0479.** When a user adds a flag rule or a form-validation rule, the deliver units offered are only the opportunity's own units on its current deliver app.
+- **BS-0480.** When a user edits an existing flag rule or form-validation rule, the rule's saved deliver units that belong to the opportunity stay among the choices, even if they are on the opportunity's previous deliver app, so saving the rule neither fails nor drops them. Units of other opportunities are never offered.
+- **BS-0481.** Deleting an opportunity deletes its own deliver units and leaves the deliver units of other opportunities on the same app alone.
+
+---
+
+### Stories from PR 1778
+
+[Sources](#pr-1778)
+
+- **BS-0482.** The invoice PDF shows the main point of contact that the LLO Directory has for the organization the invoice is from (the organization running the invoice's opportunity).
+- **BS-0483.** On the invoice PDF, the organization's details are in this order: the organization name, then "Contact person: <name>, <title>", then the organization's address, then the contact's email and phone separated by "·".
+- **BS-0484.** Given the organization's main contact is archived, the invoice PDF shows no contact.
+- **BS-0485.** Given the organization has no main contact in the LLO Directory, the contact lines are left off the invoice PDF.
+- **BS-0486.** Given the organization has no address, the address is left off the invoice PDF.
+- **BS-0487.** On the invoice PDF, the organization's office address keeps its line breaks instead of running onto one line.
+
+---
+
+### Stories from PR 1809
+
+[Sources](#pr-1809)
+
+- **BS-0488.** When a worker installs an opportunity's learn or deliver app from Connect, the install URL Connect gives no longer asks CommCare HQ for the latest version of the app (no `latest=true`), as before PR 1799.
+  - Superseded by: BS-0194 (PR 1810 puts `latest=true` back)
+- **BS-0489.** The `install_url` in the data export's opportunity data no longer asks CommCare HQ for the latest version of the app, the same as the mobile install URL.
+  - Superseded by: BS-0195 (PR 1810 puts `latest=true` back)
+
+---
+
+### Stories from PR 1771
+
+[Sources](#pr-1771)
+
+- **BS-0490.** Given a new opportunity uses the deliver app of an earlier opportunity, when Sync Deliver Units runs for the new opportunity, it gets its own new deliver units instead of the earlier opportunity's.
+- **BS-0491.** Given a new opportunity uses the deliver app of an earlier opportunity, when the first form for a deliver unit arrives for the new opportunity, a new deliver unit is created for it instead of the earlier opportunity's unit being used.
+- **BS-0492.** Given a new opportunity reuses an earlier opportunity's deliver app and has no payment unit set up yet, when a form arrives for it, the visit is rejected with "Payment unit is not configured", as on a new app, instead of being checked against the earlier opportunity's payment unit.
+- **BS-0493.** On the Add and Edit Payment Unit pages, the deliver units offered are only the opportunity's own units that none of its other payment units count.
+- **BS-0494.** Through the automation API, a payment unit can only be given deliver units of its own opportunity.
+- **BS-0495.** Given an opportunity reuses an earlier opportunity's deliver app, setting up its payment units leaves the earlier opportunity's payment units and their deliver units unchanged.
+- **BS-0496.** Given an opportunity was running when this change was deployed, its forms keep using the same deliver units, with their visits and rules, so its visit limits and duplicate counts don't change.
+- **BS-0497.** Given an opportunity has changed its deliver app, only the deliver units on its current deliver app are used for it; the old app's units are left out.
+- **BS-0498.** An opportunity has at most one deliver unit per app and slug, so two forms that arrive at the same time for a new deliver unit don't create two units.
+- **BS-0499.** Given a deliver unit on an opportunity's deliver app belongs to no opportunity (for example one created while this change was being deployed), when the opportunity next needs a unit with that slug, it takes over that one unit instead of creating another.
+  - Superseded by: BS-0478 (PR 1822 stops taking over units with no opportunity)
+- **BS-0500.** Given an existing flag rule or form-validation rule's deliver unit was given to another opportunity, when a user edits the rule, that unit stays among the choices, so saving the rule neither fails nor drops it.
+  - Superseded by: BS-0480 (PR 1822 moves rules to their own opportunity's units and offers only those)
+
+---
+
+### Stories from PR 1806
+
+[Sources](#pr-1806)
+
+- **BS-0501.** On the Toggles & Switches page, each switch is shown as a toggle switch, and clicking it saves the change straight away.
+- **BS-0502.** When a staff member flips a switch on the Toggles & Switches page, a message confirms it: "Switch '<name>' is now on." or "Switch '<name>' is now off."
+- **BS-0503.** When a staff member saves a toggle on the Toggles & Switches page, the message "Toggle '<name>' saved." confirms it.
+- **BS-0504.** Given a toggle fails to save on the Toggles & Switches page, an error message appears instead of the confirmation ("Toggle '<name>' was not saved. Please try again.").
+
+---
+
+### Stories from PR 1760
+
+[Sources](#pr-1760)
+
+- **BS-0505.** A work area becomes "Visited" once any worker has visited it, whether or not that worker is the one the area is assigned to now.
+- **BS-0506.** A work area becomes "Expected visit count reached" once the approved visits from all workers who worked in it, added together, reach its target. For example, after a handoff the previous worker's approved visits still count.
+
+---
+
+### Stories from PR 1782
+
+[Sources](#pr-1782)
+
+- **BS-0507.** Given a program manager organization admin calls `POST /export/opportunity/<opp_id>/assigned_tasks/create/` with a `task_type_id`, a worker's `username` and a `due_date`, the task is assigned to that worker, the same as with the Create Task button.
+- **BS-0508.** Given an API token without the `write` scope, a call to the assign-task endpoint is refused.
+- **BS-0509.** Only a program manager organization admin, the same people who can use the Create Task button, can assign a task through the API. Other callers are refused.
+- **BS-0510.** The assign-task endpoint checks its input the same way as the Create Task form, and refuses a request that the form would refuse.
+- **BS-0511.** Given the task is already assigned to the worker, the assign-task endpoint answers 409.
+- **BS-0512.** Given an OCS task is requested and the caller's OCS account is not connected or has expired, the assign-task endpoint answers 400.
+- **BS-0513.** Given CommCare HQ or OCS fails while a task is being assigned through the API, the endpoint answers 502 and no task is assigned.
+- **BS-0514.** The task-type export lists every task type of the opportunity's deliver app, including task types created before they were tied to an opportunity and task types created on other opportunities that share the deliver app.
+- **BS-0515.** Each task type in the task-type export includes its `mode` (for example, relearn or OCS).
+
+---
+
+### Stories from PR 1781
+
+[Sources](#pr-1781)
+
+- **BS-0516.** Given an OAuth application that uses RS256, when it requests an OpenID Connect ID token, Connect issues one signed with its RSA key.
+- **BS-0517.** Connect publishes the public key for its RS256 ID tokens at `/o/.well-known/jwks.json`, so clients can verify the tokens.
+- **BS-0518.** Connect's ID tokens include the user's `name`, `email` and `username`, given the `openid` scope alone. The userinfo endpoint returns the same claims as before.
+- **BS-0519.** Connect's OpenID Connect discovery document lists RS256 as a signing algorithm and lists the `name`, `email` and `username` claims under `claims_supported`.
+- **BS-0520.** Given no RSA signing key is configured, an RS256 application that asks for an ID token gets an `invalid_scope` error, at both the authorize and the token endpoint.
 
 ---
 
@@ -1140,3 +1629,858 @@ Stories: [BS-0245 to BS-0246](#stories-from-pr-1874)
 Not recorded:
 
 - Amounts in USD, invoice line items and completed work still hold at most 99,999,999.99. The PR leaves them as they were because a reviewer said they don't need changing, not as a limit anyone asked for.
+
+### PR 1736
+
+docs(adr): record core domain and integration decisions (ADR-0003 to ADR-0013)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1736 (merged 2026-12-02)
+- Ticket: none linked
+
+Stories: none. The PR only adds and renumbers ADRs and adds rules to `opportunity/PAYMENTS.md`; it says nothing in the code changes.
+
+Not recorded:
+
+- The PR lists places where the code differs from the new ADRs (a rejected visit still rejects its whole `CompletedWork` when `auto_approve_payments` is on; forms matched to an app on another server get a 400; an app used for learning by one opportunity and delivery by another isn't rejected). These are known gaps left for later, not behaviour this PR ships.
+
+### PR 1715
+
+Restrict editing payment unit and opportunity dates (CCCT-3014)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1715 (merged 2026-12-02)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3014 (epic CCCT-2883)
+- Spec the ticket and PR name: https://github.com/dimagi/commcare-connect/blob/cb8e7c582b3dcb370e76d24f4af3917ef8166471/docs/specs/payment-rate-change.md (section 6.5, from #1586)
+- Design doc the ticket names (not read): https://docs.google.com/document/d/16RgaTroDZc36ZnoAnqMhkt7uL41aj-VUq_pz50GVxeU
+- QA test plan named in the ticket (not read): a Google Sheet
+- Docs named in the PR (not updated yet): https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3418619960/Payment+Units, https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3418357872/Setting+up+a+Budget
+
+Stories: [BS-0247 to BS-0271](#stories-from-pr-1715)
+
+Not recorded:
+
+- The spec's section 6.5 differs from what shipped: it allows today only when the unit has no visits, locks a unit once it has started and has any visits, keeps the start date before any scheduled pay rate change, and moves the Initial Rate with the start date. The PR follows the ticket's "updated spec" instead: today is allowed with trial visits, only non-trial visits lock the unit, and the date rules don't touch pay rates. The stories record what the PR and ticket state.
+- The exact help text of the opportunity's start and end dates. The PR gives "Must cover its payment units: on or before <date>." and "on or after <date>."; a later commit ("update wording based on prod feedback") changed it to "Today to <date> (first payment unit start)." and "<date> or later (last payment unit end).". BS-0265 states the meaning without the wording.
+- QA's note that inviting workers to an ended opportunity "requires extending its end date first" reads as a separate step, while the commit says an invite and an end date extension can go through in the same submission. BS-0270 records the commit's stated intent.
+- That a locked start date holds when the field is re-enabled in the browser's devtools, or after the unit's deliver unit is swapped. Only QA's report says so.
+- Translating the Budget page's date and budget errors. A commit with no stated change in behaviour beyond translation.
+- A reviewer (Charl1996) asked whether the opportunity's start date should lock only once it has payable visits, as a unit's does. The author confirmed with product that it stays locked once the start day has passed (BS-0259), and offered to relax it later if product asks.
+
+### PR 1867
+
+Add an Invitations tab and filter panel to the marketplace
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1867 (merged 2026-12-02)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2618
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+- Doc named in the PR (not updated yet): https://dimagi.atlassian.net/wiki/spaces/connect/pages/3927179271/Solicitations
+
+Stories: [BS-0272 to BS-0278](#stories-from-pr-1867)
+
+Not recorded:
+
+- The counts next to each tab and the number of filters applied on the filter button. Only the code and tests show them.
+- The empty-state messages on the Invitations tab. Only the template shows them.
+
+### PR 1868
+
+Add weighted overall score for solicitation reviews
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1868 (merged 2026-12-01)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2611
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (Decision 3 of 3.3; closed, not merged)
+
+Stories: none. The PR adds a scoring function with no callers yet and says there is no user-facing change.
+
+Not recorded:
+
+- The overall score itself: the sum of each criterion's score / 10 × its weight, out of 100, rounded half up to two decimals, as in the ticket's example (74 / 100). Nothing shows it to a user yet.
+- The PR description says only scored criteria count, but after review (Charl1996) the final commit counts unscored criteria as 0, so a partly scored draft shows a lower score. Record this with the PR that first shows the score.
+
+### PR 1831
+
+Schedule solicitations to go live at a set time
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1831 (merged 2026-11-30)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3029
+- Doc named in the PR (covers the Connect Labs version, not updated): https://dimagi.atlassian.net/wiki/spaces/connect/pages/3927179271/Solicitations
+
+Stories: [BS-0279 to BS-0297](#stories-from-pr-1831)
+
+Not recorded:
+
+- Whether go-live is a date or a date and time. The ticket leaves it to product and the PR says the question is still open; the PR ships a whole hour in UTC (BS-0281).
+- Earlier versions of the PR worked out a solicitation's status from its dates at request time. After review (SmittieC) the stored status became the only source of truth, set by the hourly task. This also removed the rule already on `main` that an active solicitation counts as closed from its deadline before the task runs; BS-0295 records the new behaviour.
+- A duplicate invitation email if a Program Manager publishes or reschedules in the same second the hourly task takes the solicitation live. The author calls it a narrow, accepted race, not intended behaviour.
+- Retrying failed invitation emails. The author says it is out of scope.
+- An ADR for the status decision. A reviewer asked for one; the author offered a follow-up PR.
+- Which organization's scheduled solicitations a user can move back to draft. Only the test list says "only own, scheduled solicitations".
+
+### PR 1777
+
+feat: add header context selector
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1777 (merged 2026-11-30)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2908
+- Bug found in QA and fixed in this PR: https://dimagi.atlassian.net/browse/CCCT-3121 (Apply on a program opened the Opportunities list instead of the Programs list)
+- Not reachable: the QA test plan (Google Sheets) linked from the ticket
+
+Stories: [BS-0298 to BS-0316](#stories-from-pr-1777)
+
+Not recorded:
+
+- The ticket asked for the selector to show only active programs and opportunities by default, with a filter to show past ones. The PR lists every opportunity, test and inactive included, and has no Active/All filter. A review bot raised this; the PR description is the later statement of intent.
+- The ticket asked for the header button to show the full context as breadcrumbs. The PR's header shows only the organization's name. An earlier Jira comment by the author described breadcrumbs and an Active/All filter, which the final PR does not have.
+- The ticket said the ID number can be removed; the PR doesn't say whether it was.
+- The ticket's comment split visit totals and last visit dates into a separate ticket, but the PR includes them, so they are recorded.
+- The PR description says visit totals are counted on each open and not cached. The commits and code cache them per opportunity, cleared when a new visit arrives, after a reviewer suggested caching. The description and the code disagree, so neither is recorded.
+- That the panel loads its data only the first time it is opened on a page. An implementation detail.
+
+### PR 1824
+
+Show payment unit pay columns to network managers as well
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1824 (merged 2026-11-30)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1058
+
+Stories: [BS-0317 to BS-0318](#stories-from-pr-1824)
+
+Not recorded:
+
+- A review bot flagged that anyone with view access to the opportunity now sees the org pay column. The author replied that showing it to all users who can open the table is intended; BS-0317 covers network managers, as the ticket asks.
+
+### PR 1748
+
+fix: refuse HQ API keys that can't create mobile workers
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1748 (merged 2026-11-30)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3081
+- QA bug it fixes: https://dimagi.atlassian.net/browse/CCCT-3078
+
+Stories: [BS-0319 to BS-0324](#stories-from-pr-1748)
+
+Not recorded:
+
+- The text of the refusal message (it names the domain and the "Edit Mobile Workers" and "Access APIs" permissions). Only the code and a review thread give it.
+- When HQ refuses one domain and can't be reached for the other, only the refusal is shown. The author says in review that this is deliberate and matches the web form, but the PR description doesn't state it.
+- The "start learning" 500 error that a refused key caused is fixed separately in PR 1746.
+- The Confluence pages "Managing API keys for an Opportunity", "Project Delivery Guide" and "Run Your First Connect Opportunity" are listed as needing the new permission requirement.
+
+### PR 1803
+
+Support learn module time estimates in minutes
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1803 (merged 2026-11-30)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2972
+- Not reachable: the suggested implementation (Google Doc) linked from the ticket
+
+Stories: [BS-0325 to BS-0332](#stories-from-pr-1803)
+
+Not recorded:
+
+- A learn form whose module has neither an hours nor a minutes estimate is refused with a 400 ("Learn module `<slug>` has no time estimate"). Only a commit and a review reply state it, not the PR description or ticket.
+- A mismatch between the hours and minutes estimates is logged. An internal detail.
+- Whether module durations show in minutes on the phone depends on HQ/Vellum and mobile changes outside this PR. Dropping the hours field is a planned follow-up.
+
+### PR 1854
+
+fix(opportunity): retry add_connect_users on transient ConnectID outages
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1854 (merged 2026-11-27)
+- Ticket: none linked
+- Sentry issue it fixes: https://dimagi.sentry.io/issues/7869386856/ (COMMCARE-CONNECT-14K), not reachable
+
+Stories: [BS-0333 to BS-0336](#stories-from-pr-1854)
+
+Not recorded:
+
+- When the task runs inline (`CELERY_TASK_ALWAYS_EAGER`, local development and tests), it raises the original error instead of retrying. Local development behaviour only.
+
+### PR 1779
+
+Add reviewer and observer management to solicitations
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1779 (merged 2026-11-27)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2614
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+
+Stories: [BS-0337 to BS-0348](#stories-from-pr-1779)
+
+Not recorded:
+
+- What each role allows. The ticket says a reviewer can score applications and an observer can read the scores, but scoring isn't part of this PR.
+- The PR description calls the column "Reviewers" and the menu item "Manage reviewers". A later commit renamed the UI to "Review Team"; the stories use the shipped names.
+- The role picker starts on "Reviewer". A review bot suggested forcing an explicit choice; the author kept the default on purpose, so it is a design choice rather than a stated requirement.
+- A reviewer (snopoke) asked for a button in the assignment email that opens the solicitation. The author left it for CCCT-2624, as reviewers had no page they could reach yet.
+
+### PR 1852
+
+feat(solicitation): list the applications an organization's solicitations received
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1852 (merged 2026-11-27)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2626
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+
+Stories: [BS-0349 to BS-0362](#stories-from-pr-1852)
+
+Not recorded:
+
+- The default order of the list. The code orders by newest first, but no source says so.
+- How review progress is shown (the ticket suggests a bar) and how the counts are worded. Only the code shows this.
+- A review bot suggested cancelling a filter request when a newer one starts, so a late response can't undo a newer filter choice. The PR didn't take it up.
+- Reviewers asked for the solicitation parameter in the Responses link to be URL-encoded; the author left it for a follow-up (done in PR 1906).
+
+### PR 1807
+
+docs: ADRs for one access model and a shared service layer
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1807 (merged 2026-11-27)
+- Ticket: none linked
+
+Stories: none. The PR only adds two proposed ADRs (ADR-0002 and ADR-0003). No behaviour changed.
+
+### PR 1847
+
+feat(solicitation): solicitation details on the marketplace
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1847 (merged 2026-11-26)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2619
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (closed, not merged)
+
+Stories: [BS-0363 to BS-0372](#stories-from-pr-1847)
+
+Not recorded:
+
+- The ticket's Apply button that routes through login to the apply flow. The PR leaves it for CCCT-2620; only a disabled placeholder button ships.
+- A commit showed a "this solicitation is closed" message instead of a 404 for closed solicitations. A later commit in the same PR reverted it, so closed solicitations return 404 again.
+- The card redesign's closing-soon badge. The commit names the badge but not when it appears; the number of days is only in the code.
+- The layout of the redesigned cards and details page (banner, badges, fact tiles, scope excerpt). These are design details, not stated as requirements.
+- Sentry noted that a logged-out invitee who follows the invitation email's link to a private solicitation gets a 404 rather than a login page. The PR didn't change this.
+- A review bot noted that "Closes today" is shown for any deadline less than 24 hours away, even when it falls tomorrow. The PR didn't change this.
+
+### PR 1826
+
+feat(opportunity): streamline FLW notifications
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1826 (merged 2026-11-26)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2892
+- Doc the ticket links: a Google Doc on streamlining worker notifications (not reachable)
+- Related: dimagi/connect-id#373 (ConnectID change that stops the push)
+- Docs named as out of date: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146908031/Push+Notifications, https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3203072134/Opportunity+Invitation
+
+Stories: [BS-0373 to BS-0375](#stories-from-pr-1826)
+
+Not recorded:
+
+- The "Task Completed" notification stops being pushed only once dimagi/connect-id#373 is deployed. Until then ConnectID ignores the new setting and still pushes it.
+- The ticket asks for all changes in its linked Google Doc. That doc couldn't be read, so any other changes it lists are not checked here.
+
+### PR 1768
+
+Add close and cancel actions to solicitations
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1768 (merged 2026-11-26)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2616 (including the QA summary of what changed in its comments)
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (`docs/superpowers/specs/2026-06-09-solicitations-design.md`, closed, not merged)
+
+Stories: [BS-0376 to BS-0385](#stories-from-pr-1768)
+
+Not recorded:
+
+- The ticket says closed and cancelled solicitations block new applications. The apply flow did not exist yet when this merged, and QA left those cases blocked, so it is not recorded here.
+- The success messages ("Solicitation closed.", "Solicitation cancelled.") appear only in the code.
+- QA found the row menu can't be reached by keyboard (CCCT-3122), and a stale popup submit gives no feedback (CCCT-3102, accepted as a known limitation). Neither is intended behaviour.
+- PRs 1779 and 1831, merged after this one, change parts of this flow (reviewers on closed solicitations, scheduled solicitations); they are not yet in this file.
+- The combined QA test plan is a Google Sheet, which could not be read.
+
+### PR 1850
+
+docs: link Jira tickets in PRs with 'closes'
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1850 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. The PR only changes contributor guidance in `pr_guidelines.md`.
+
+### PR 1837
+
+chore(deps): bump j178/prek-action from 3.1.0 to 3.1.1
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1837 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1838
+
+chore(deps-dev): bump postcss from 8.5.32 to 8.5.33 in the npm-non-major group
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1838 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A development-only dependency bump with no intended change in behaviour.
+
+### PR 1840
+
+chore(deps): bump the python-non-major group with 3 updates
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1840 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A dependency bump (flatten-dict, djlint, prek) with no intended change in behaviour.
+
+### PR 1841
+
+chore(deps): bump python-slugify from 8.0.4 to 9.2.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1841 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1844
+
+chore(deps-dev): update gunicorn[gevent] requirement from >=21.2.0 to >=27.0.1
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1844 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1801
+
+feat(solicitation): public marketplace list and filters
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1801 (merged 2026-11-25)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2617
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1263 (`docs/superpowers/specs/2026-06-09-solicitations-design.md`, closed, not merged)
+- Doc named in the PR: https://dimagi.atlassian.net/wiki/spaces/connect/pages/3927179271/Solicitations
+
+Stories: [BS-0386 to BS-0402](#stories-from-pr-1801)
+
+Not recorded:
+
+- Cards don't link anywhere yet. The detail page is CCCT-2619, and the look of the cards and filter bar is left for a follow-up ticket.
+- A reviewer asked for a budget filter and for the marketing pages' header; both were left for follow-up tickets.
+- A reviewer suggested moving "Marketplace" under the Solicitations sidebar item. The author kept it separate because that section is only for program manager admins.
+- The ticket asks for a button on the public marketing page; a separate ticket (CCCT-3085) covers it.
+
+### PR 1687
+
+feat: allow rotating an opportunity's HQ API key after workers join
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1687 (merged 2026-11-25)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2249
+- PRs merged into this one before it reached `main`: https://github.com/dimagi/commcare-connect/pull/1712 (block removing a member whose key is in use), https://github.com/dimagi/commcare-connect/pull/1735 (check the key on the setup page)
+- Doc named in PR 1712: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/4522541061/Managing+API+keys+for+an+Opportunity
+
+Stories: [BS-0403 to BS-0426](#stories-from-pr-1687)
+
+Not recorded:
+
+- PR 1712 said the organization running an opportunity counts as managing its key. A later commit in this PR, and the author's answer on the ticket, narrowed this to the program's owner and funder organizations only. The stories record the final rule.
+- The Confluence page gives the warning as "who no longer has access to the <program> program"; the code says "who can no longer manage the <program> program". A commit explains the code's wording is the intended one.
+- The PR notes that a key is only checked for read access to the apps, so a key without "Edit Mobile Workers" saves and then fails new claims. That is a known gap (CCCT-3081, PR 1748), not intended behaviour.
+- Audited key changes and the "own keys only" check on the setup forms are from PR 1701, not this PR.
+- That a program organization's members get a 404 on the Edit page was confirmed on the ticket, but comes from PR 1700.
+- The add-key popup has no focus trap; the author left that for an app-wide change.
+- A reviewer (snopoke) asked about OAuth instead of API keys and about a page for managing keys. Nothing was decided.
+- The QA test plan is a Google Sheet, which could not be read.
+
+### PR 1836
+
+chore(deps): bump alibaba/open-code-review from 1.13.10 to 1.13.11
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1836 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1843
+
+chore(deps): bump django from 5.2.17 to 5.2.19
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1843 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A Django security patch release with no intended change in Connect's behaviour.
+
+### PR 1835
+
+chore(deps): bump anthropics/claude-code-action from 1.0.276 to 1.0.278
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1835 (merged 2026-11-25)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1845
+
+fix(users): reject sms status callbacks missing MessageSid
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1845 (merged 2026-11-25)
+- Ticket: none linked
+- Sentry issue it fixes: https://dimagi.sentry.io/issues/7734074585/ (COMMCARE-CONNECT-12Y, not reachable)
+
+Stories: [BS-0427](#stories-from-pr-1845)
+
+### PR 1834
+
+chore(deps-dev): upgrade Babel to 8 (core + presets together)
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1834 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A development-only build tooling upgrade. The PR says there is no product change.
+
+### PR 1793
+
+chore(deps): update tablib[xlsx] requirement from >=3.5.0 to >=3.10.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1793 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1795
+
+chore(deps): bump django-filter from 25.1 to 26.2
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1795 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1794
+
+chore(deps-dev): update django-storages[boto3] requirement from >=1.13.2 to >=1.14.6
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1794 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A dependency bump with no intended change in behaviour.
+
+### PR 1789
+
+chore(deps): bump j178/prek-action from 2.0.6 to 3.1.0
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1789 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1788
+
+chore(deps): bump astral-sh/setup-uv from 4.2.0 to 10.3.3
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1788 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1791
+
+chore(deps): bump softprops/action-gh-release from 2.6.2 to 3.0.4
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1791 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1804
+
+Measure form receiver volume and processing time
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1804 (merged 2026-11-24)
+- Ticket: none linked
+- Doc it changes: `commcare_connect/form_receiver/README.md` ("Metrics" section)
+
+Stories: [BS-0428 to BS-0435](#stories-from-pr-1804)
+
+Not recorded:
+
+- The Celery tasks that run after the commit (attachments, notifications) are left out of the processing time. This is a limit of what is measured, not a behaviour.
+- A review bot asked how a form holding both a deliver and a learn block is counted when the learn part is a duplicate. The author said such a form is recorded as `duplicate` with `app_type` `none`, and that it doesn't happen in practice. No source states this as intended.
+
+### PR 1734
+
+chore: upgrade vulnerable npm and Python dependencies
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1734 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. A dependency update with no intended change in behaviour; the PR says there are no user-facing changes.
+
+Not recorded:
+
+- A review bot warned that the jwcrypto upgrade rejects HS256 client secrets shorter than 32 bytes, so such OAuth clients could stop receiving ID tokens. No source says whether this is intended.
+
+### PR 1833
+
+Add ADR-0002: TypeScript for front-end modules
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1833 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: none. The PR only adds an ADR, a rule for developers. It changes no behaviour itself.
+
+### PR 1649
+
+Address LLO Directory Feedback
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1649 (merged 2026-11-24)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3023
+- Bug ticket named in a review reply: https://dimagi.atlassian.net/browse/CCCT-3069 (an invalid `test` URL value showed test organizations)
+- Doc named in the PR: https://dimagi.atlassian.net/wiki/spaces/connect/pages/4512546818/LLO+Directory
+
+Stories: [BS-0436 to BS-0451](#stories-from-pr-1649)
+
+Not recorded:
+
+- Styling changes: the search box, filters and Apply button are the same height, the search box is as wide as the filters, the search placeholder is "Search", Reset is an icon button with a tooltip, and searchable dropdowns across the app have rounded corners. These are layout details rather than behaviours.
+- The ticket asked for the point of contact warning to end with "Do you want to proceed?". The PR shows a warning under the field without asking for confirmation.
+- A commit lists the Deliver tab's payment units in creation order. The PR describes it only as a fix for a test failing on `main`, not as an intended change, and the ticket doesn't mention it.
+- A review bot noted that the point of contact warning can be stale if another user changes the organization's point of contact while the form is open. The author chose not to handle this edge case.
+
+### PR 1832
+
+Address remaining review comments on the tag input
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1832 (merged 2026-11-24)
+- Ticket: none linked
+- Follow-up to: https://github.com/dimagi/commcare-connect/pull/1747
+
+Stories: [BS-0452 to BS-0455](#stories-from-pr-1832)
+
+Not recorded:
+
+- The PR description says the URL error now names `http://` or `https://`. Its last commit ("list every accepted URL scheme") makes it list `ftp://` and `ftps://` too, which is what shipped. BS-0452 follows the commit.
+
+### PR 1830
+
+Docker: graceful shutdown, matched Python versions, faster builds, slimmer image
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1830 (merged 2026-11-24)
+- Ticket: none linked
+
+Stories: [BS-0456 to BS-0457](#stories-from-pr-1830)
+
+Not recorded:
+
+- Requests that run longer than 30 seconds are still cut off when a container stops, because gunicorn's graceful timeout and Kamal's stop wait time are both 30 seconds. A reviewer raised this; the change was left to a later decision.
+- Matched Python versions, build caching, a smaller image and read-only application files. These change how the image is built, not what the app does.
+- The compiled Tailwind CSS loses 15 unused selectors. The PR says no page uses them.
+
+### PR 1747
+
+Enter phone numbers, emails and EOI links as tags
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1747 (merged 2026-11-24)
+- Ticket: none linked
+- Docs named in the PR: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3146940568/Add+Connect+Workers+to+an+Opportunity, https://dimagi.atlassian.net/wiki/spaces/connect/pages/4512546818/LLO+Directory (both not updated yet)
+- Related: https://github.com/dimagi/commcare-connect/pull/1832 (follow-up that addressed the remaining review comments, merged 2026-11-24)
+- Not reachable: the Slack thread and the Loom demo the PR links.
+
+Stories: [BS-0458 to BS-0469](#stories-from-pr-1747)
+
+Not recorded:
+
+- The separator keys for the email field (comma, space or Enter) and the EOI link field (space or Enter). They appear only in the code and the new help texts; the PR only says the Confluence page should name them.
+- The phone number rules ("+" then 7 to 14 digits, with spaces, brackets, dots and hyphens stripped) and the email and URL checks. These are only in the code and a commit message.
+- The Edit Opportunity page also loads the phone number tag input. Only the code shows this.
+- Turning the tag input into a shared UI component in Claude artifacts. The PR leaves it for later.
+
+### PR 1822
+
+feat(opportunity): split shared deliver units and require an opportunity
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1822 (merged 2026-11-24)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3057
+- Design doc: https://claude.ai/artifact/KNtSQeJNNzGb1f4GrwxEzH ("Linking DeliverUnit directly to Opportunity", part 2 and "Outcome")
+- Related: https://github.com/dimagi/commcare-connect/pull/1771 (part 1, merged 2026-11-19)
+
+Stories: [BS-0470 to BS-0481](#stories-from-pr-1822)
+
+Not recorded:
+
+- A deliver unit left on another opportunity's payment unit is detached from it, and loses its optional flag. This is a step of the data migration whose visible result is BS-0470 and BS-0471.
+- Deleting an opportunity now deletes its visits before its deliver units, so a visit with no worker access no longer blocks the deletion. This only stops the deletion failing.
+- Completed work of older opportunities is not recalculated after the split. The design doc decides against it.
+
+### PR 1778
+
+feat(invoice): show LLO main contact on invoice PDF
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1778 (merged 2026-11-23)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2741
+- Not reachable: the finance requirements Google Doc the ticket links (https://docs.google.com/document/d/1SvbBWu2pnIpY8zSFyjApLtcV92ygbM71rEvM2xvT_GU).
+
+Stories: [BS-0482 to BS-0487](#stories-from-pr-1778)
+
+Not recorded:
+
+- The ticket's other items (organization name, LLO address, the banking-details reminder and the authorization note with timestamp and user). The PR says they were already on the PDF.
+- The simulation changes (`org_profile` and `contact` steps, and the `payments` scenario's address and main contact). Local-dev tooling.
+
+### PR 1829
+
+build: install postgresql-client in the app image for dbshell
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1829 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. The PR adds a package to the app container image so `./manage.py dbshell` works there. It changes nothing in the application.
+
+### PR 1827
+
+docs: fix stale facts in agent instructions
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1827 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. The PR only changes agent instruction files.
+
+### PR 1825
+
+refactor(dependabot-pr-review): split lockdiff report() and triage main()
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1825 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. A refactor of a developer skill's scripts with no change in behaviour.
+
+### PR 1823
+
+feat(claude): add pr-impact skill for grading PR risk
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1823 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. The PR adds a developer skill and `docs/core-flows.md`. The PR says there is no user-facing change.
+
+### PR 1813
+
+chore(deps): bump anthropics/claude-code-action from 1.0.275 to 1.0.276
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1813 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1814
+
+chore(deps): bump alibaba/open-code-review from 1.13.8 to 1.13.10
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1814 (merged 2026-11-23)
+- Ticket: none linked
+
+Stories: none. A GitHub Action version bump with no intended change in behaviour.
+
+### PR 1809
+
+Revert "Update app installation URL to get the latest release version"
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1809 (merged 2026-11-20)
+- Ticket: none linked (the reverted change was for https://dimagi.atlassian.net/browse/CI-815)
+- Related: https://github.com/dimagi/commcare-connect/pull/1799 (the change this reverts, merged 2026-11-19) and https://github.com/dimagi/commcare-connect/pull/1810 (which puts it back, merged 2026-12-04)
+
+Stories: [BS-0488 to BS-0489](#stories-from-pr-1809)
+
+Not recorded:
+
+- The PR reverts #1799 only so it can go through QA first; #1810 later restores it.
+
+### PR 1798
+
+feat(simulation): solicitation steps and scenario
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1798 (merged 2026-11-20)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2617
+
+Stories: none. The PR only changes the `simulation` app, which is local-dev tooling and ships in neither staging nor production.
+
+### PR 1786
+
+Add a ui-demo skill that records verified UI demo videos
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1786 (merged 2026-11-20)
+- Ticket: none linked
+
+Stories: none. The PR adds a developer skill. The PR says there is no user-facing change.
+
+### PR 1808
+
+Fix conflicting 0155 opportunity migrations on main
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1808 (merged 2026-11-20)
+- Ticket: none linked
+
+Stories: none. The PR renumbers a migration so the migration history has one leaf again. No behaviour changed.
+
+### PR 1771
+
+fix(opportunity): give each opportunity its own deliver units
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1771 (merged 2026-11-19)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-3057
+- Design doc: https://claude.ai/artifact/KNtSQeJNNzGb1f4GrwxEzH ("Linking DeliverUnit directly to Opportunity", part 1, "Form processing" and "Outcome")
+- Docs named in the PR (not yet checked by the PR): https://dimagi.atlassian.net/wiki/spaces/connect/pages/3062497315/Project+Delivery+Guide, https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3418619969/Deliver+Units, https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3418619960/Payment+Units
+
+Stories: [BS-0490 to BS-0500](#stories-from-pr-1771)
+
+Not recorded:
+
+- How the migration picks each existing unit's owner (the payment unit's opportunity if it still uses the app, then the running opportunity on the app, then the latest one) and how it treats duplicate slugs. These are data migration rules; BS-0495 and BS-0496 record the intended result.
+- A reactivated opportunity whose unit the migration gave to a later opportunity gets a fresh unit, and its old visits stay on the other unit. Review left this for part 2 (PR 1822).
+- Deleting an opportunity still deletes deliver units by their payment unit's opportunity. The PR keeps this as before; PR 1822 changes it (BS-0481).
+
+### PR 1805
+
+ci: label PRs included in a production deploy
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1805 (merged 2026-11-19)
+- Ticket: none linked
+
+Stories: none. The PR only changes the deploy workflow, to add a `deployed: production` label on GitHub to each PR a production deploy ships. That is CI tooling, not app behaviour.
+
+### PR 1806
+
+Restyle Toggles & Switches page and confirm changes with a message
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1806 (merged 2026-11-19)
+- Ticket: none linked
+- Doc it names: https://dimagi.atlassian.net/wiki/spaces/connect/pages/3727261698/Release+toggles+in+CommCare+Connect
+
+Stories: [BS-0501 to BS-0504](#stories-from-pr-1806)
+
+Not recorded:
+
+- The headings and empty-state text using the shared style classes. A styling change, with no behaviour to test.
+- A review bot noted that a switch flipped from a stale page (opened before someone else changed it) saves the opposite of the current state rather than the state shown. Nobody addressed or confirmed it.
+- The PR says the restyled page hadn't been checked in a browser yet.
+
+### PR 1770
+
+fix(opportunity): drop the opportunity_opportunity.managed column
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1770 (merged 2026-11-19)
+- Ticket: none linked (follow-up to https://github.com/dimagi/commcare-connect/pull/1766)
+
+Stories: none. The PR only drops a database column nothing reads any more. No user-facing change.
+
+Not recorded:
+
+- The opportunity API still returns a constant `"managed": true`. The PR leaves it for a team decision, not as intended behaviour.
+
+### PR 1799
+
+Update app installation URL to get the latest release version
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1799 (merged 2026-11-19)
+- Ticket: https://dimagi.atlassian.net/browse/CI-815
+- Reverted by: https://github.com/dimagi/commcare-connect/pull/1809 (merged 2026-11-20), so the change could go through QA first
+
+Stories: none. Reverted by PR 1809 the next day.
+
+### PR 1760
+
+fix(microplanning): count visits from all workers in work area status
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1760 (merged 2026-11-19)
+- Ticket: https://dimagi.atlassian.net/browse/CCCT-2956
+- Spec the ticket links: https://github.com/dimagi/commcare-connect/pull/1590 (work area reassignment design)
+- Doc it names: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3952410638/Microplanning+Setup
+
+Stories: [BS-0505 to BS-0506](#stories-from-pr-1760)
+
+Not recorded:
+
+- The status change is still recorded in the history under the current worker's name. The PR says the spec accepts this; it is a known limit, not a behaviour asked for.
+- The one-off recalculation of out-of-date work areas after deploy. A deployment step, not app behaviour.
+
+### PR 1784
+
+ci: add actionlint and zizmor
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1784 (merged 2026-11-19)
+- Ticket: none linked
+
+Stories: none. The PR only changes CI: it adds workflow linters and fixes what they found in the GitHub workflows.
+
+### PR 1785
+
+fix(simulation): schedule learn forms after the recorded learn start
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1785 (merged 2026-11-19)
+- Ticket: none linked
+
+Stories: none. The PR only changes the simulation app, which builds local development data, to fix a flaky test.
+
+### PR 1782
+
+feat(data_export): API for assigning tasks to workers
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1782 (merged 2026-11-19)
+- Ticket: https://dimagi.atlassian.net/browse/CI-1060
+- Docs it names: https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/3952312339/Tasking+Setup, https://dimagi.atlassian.net/wiki/spaces/connectpublic/pages/4124770327/Pulling+Data+from+Connect+A+Guide+for+Data+Engineers, https://dimagi.atlassian.net/wiki/spaces/connect/pages/3928293395/Task+Management
+
+Stories: [BS-0507 to BS-0515](#stories-from-pr-1782)
+
+Not recorded:
+
+- Labs calling the endpoint. Labs must first add the `write` scope to its OAuth scopes; that is Labs work, not part of this PR.
+- The status code for a successful call (201) and for refused callers (403, or 404 for a caller without access to the opportunity). Only the tests show these.
+
+### PR 1783
+
+ci: run the Claude review past minor OCR findings
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1783 (merged 2026-11-18)
+- Ticket: none linked
+
+Stories: none. The PR only changes the automated PR review workflow in CI.
+
+### PR 1781
+
+feat(users): RS256 signing and user claims for OIDC ID tokens
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1781 (merged 2026-11-18)
+- Ticket: none linked
+
+Stories: [BS-0516 to BS-0520](#stories-from-pr-1781)
+
+Not recorded:
+
+- The `sub` claim stays the user's database ID. The PR says it is unchanged, so this PR adds no behaviour there.
+- The change to `inv django-settings` (printing the environment, showing a diff and asking before applying it). Developer tooling.
+
+### PR 1780
+
+test(opportunity): merge managed/non-managed CW status test suites
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1780 (merged 2026-11-18)
+- Ticket: none linked (part of https://dimagi.atlassian.net/browse/CCCT-2417)
+
+Stories: none. The PR only changes tests.
+
+### PR 1773
+
+refactor(program): drop "managed" from opportunity class and function names
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1773 (merged 2026-11-18)
+- Ticket: none linked (part of https://dimagi.atlassian.net/browse/CCCT-2417)
+
+Stories: none. A refactor with no change in behaviour.
+
+Not recorded:
+
+- The add-budget validation error now reads "Only program managers are allowed to add budgets." instead of ending "…for managed opportunities." A rewording of an existing message, not a new behaviour.
+- The local-only `generate_sample_data` command's `--managed_opportunities` option is renamed `--pm_opportunities`. Developer tooling.
+
+### PR 1769
+
+refactor(program): fold opportunity init views into the program app
+
+- PR: https://github.com/dimagi/commcare-connect/pull/1769 (merged 2026-11-18)
+- Ticket: none linked (part of https://dimagi.atlassian.net/browse/CCCT-2417)
+
+Stories: none. A refactor with no change in behaviour.
