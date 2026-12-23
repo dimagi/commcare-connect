@@ -17,6 +17,16 @@ from commcare_connect.opportunity.utils.invoice import with_invoice_month
 from commcare_connect.utils.datetime import get_month_start_date
 from commcare_connect.utils.tables import DMYTColumn, select_column
 
+INVOICE_STATUS_BADGE_CLASSES = {
+    InvoiceStatus.PENDING_NM_REVIEW: "badge-amber",
+    InvoiceStatus.PENDING_PM_REVIEW: "badge-amber",
+    InvoiceStatus.READY_TO_PAY: "badge-indigo",
+    InvoiceStatus.PAID: "positive-light",
+    InvoiceStatus.CANCELLED_BY_NM: "negative-light",
+    InvoiceStatus.REJECTED_BY_PM: "negative-light",
+    InvoiceStatus.ARCHIVED: "label",
+}
+
 
 class PaymentInvoiceTable(OpportunityContextTable):
     select = select_column(
@@ -94,10 +104,11 @@ class PaymentInvoiceTable(OpportunityContextTable):
         return _("Other")
 
     def render_status(self, record):
-        label = record.get_status_display()
-        if record.status in (InvoiceStatus.CANCELLED_BY_NM, InvoiceStatus.REJECTED_BY_PM):
-            return format_html('<span class="badge badge-sm negative-light">{}</span>', label)
-        return label
+        return format_html(
+            '<span class="badge badge-sm {}">{}</span>',
+            INVOICE_STATUS_BADGE_CLASSES[record.status],
+            record.get_status_display(),
+        )
 
     def render_actions(self, record):
         invoice_review_url = with_invoice_month(
