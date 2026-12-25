@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from commcare_connect.opportunity.models import Country
 from commcare_connect.organization.models import (
+    Contact,
     ContactEvent,
     Organization,
     OrganizationCountryEvent,
@@ -253,6 +254,16 @@ class TestContact:
         current_main.refresh_from_db()
         assert new_main.is_main_poc
         assert not current_main.is_main_poc
+
+    def test_replacing_the_main_poc_marks_the_old_one_as_changed(self):
+        current_main = ContactFactory(is_main_poc=True)
+        an_hour_ago = timezone.now() - timedelta(hours=1)
+        Contact.objects.filter(pk=current_main.pk).update(date_modified=an_hour_ago)
+
+        ContactFactory(organization=current_main.organization, is_main_poc=True)
+
+        current_main.refresh_from_db()
+        assert current_main.date_modified > an_hour_ago
 
     def test_email_is_unique_ignoring_case(self):
         ContactFactory(email="grace@umojahealth.org")
