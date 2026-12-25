@@ -54,6 +54,7 @@ class CustomOAuth2Validator(OAuth2Validator):
             "name": lambda request: request.user.name,
             "email": lambda request: request.user.email,
             "username": lambda request: request.user.username,
+            "has_llo_directory_management_access": lambda request: request.user.can_access_organization_directory,
         }
 
     def validate_scopes(self, client_id, scopes, client, request, *args, **kwargs):
