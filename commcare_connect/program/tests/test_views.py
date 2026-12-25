@@ -490,6 +490,27 @@ class TestProgramOpportunityInitViews(BaseProgramTest):
 
 
 @pytest.mark.django_db
+class TestProgramOpportunityListView(BaseProgramTest):
+    @pytest.fixture(autouse=True)
+    def test_setup(self):
+        self.program = ProgramFactory.create(organization=self.organization)
+
+    @pytest.mark.parametrize("actor,expected", PROGRAM_MANAGE_ACCESS)
+    def test_redirects_to_opportunity_list_filtered_by_program(self, actor, expected, program_actors):
+        org = program_actors(self.program)[actor]
+        act_as_admin(self.client, org)
+        url = reverse("program:opportunity_list", kwargs={"org_slug": org.slug, "pk": self.program.program_id})
+        response = self.client.get(url)
+        if not expected:
+            assert was_denied(response), f"{actor} reached program opportunity list: {response.status_code}"
+            return
+        assert response.status_code == HTTPStatus.FOUND
+        list_url = reverse("opportunity:list", kwargs={"org_slug": org.slug})
+        assert response.url == f"{list_url}?program={self.program.slug}"
+        assert self.client.get(response.url).status_code == HTTPStatus.OK
+
+
+@pytest.mark.django_db
 class TestManageApplicationView(BaseProgramTest):
     @pytest.fixture(autouse=True)
     def test_setup(self):

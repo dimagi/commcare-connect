@@ -9,10 +9,11 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.http import urlencode
 from django.utils.timezone import now
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
-from django.views.generic import CreateView, ListView, UpdateView
+from django.views.generic import CreateView, RedirectView, UpdateView
 from waffle import flag_is_active
 
 from commcare_connect.flags.flag_names import LEARN_LESS_OPPORTUNITIES
@@ -53,15 +54,6 @@ from commcare_connect.utils.db import get_object_by_uuid_or_int
 from commcare_connect.utils.security_log import log_denied_as_not_found
 
 from .utils import AccessLevel, program_access_level_from_request, programs_accessible_to_org
-
-ALLOWED_ORDERINGS = {
-    "name": "name",
-    "-name": "-name",
-    "start_date": "start_date",
-    "-start_date": "-start_date",
-    "end_date": "end_date",
-    "-end_date": "-end_date",
-}
 
 
 class ProgramCreateOrUpdate(UpdateView):
@@ -130,26 +122,13 @@ class ProgramUpdate(ProgramCreateOrUpdate):
 
 
 @method_decorator(program_admin_access_required, name="dispatch")
-class ProgramOpportunityList(ListView):
-    model = Opportunity
-    paginate_by = 10
-    default_ordering = "name"
-    template_name = "opportunity/opportunity_list.html"
+class ProgramOpportunityList(RedirectView):
+    """Kept for old links: the opportunity list filtered to this program replaces it."""
 
-    def get_queryset(self):
-        ordering = self.request.GET.get("sort", self.default_ordering)
-        ordering = ALLOWED_ORDERINGS.get(ordering, self.default_ordering)
-        program_id = self.kwargs.get("pk")
-        return Opportunity.objects.filter(program__program_id=program_id).order_by(ordering)
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["program"] = get_object_or_404(Program, program_id=self.kwargs.get("pk"))
-        context["opportunity_init_url"] = reverse(
-            "program:opportunity_init", kwargs={"org_slug": self.request.org.slug, "pk": self.kwargs.get("pk")}
-        )
-        context["base_template"] = "program/base.html"
-        return context
+    def get_redirect_url(self, *args, **kwargs):
+        program = get_object_or_404(Program, program_id=kwargs.get("pk"))
+        url = reverse("opportunity:list", kwargs={"org_slug": self.request.org.slug})
+        return f"{url}?{urlencode({'program': program.slug})}"
 
 
 class ProgramOpportunityInitMixin:
