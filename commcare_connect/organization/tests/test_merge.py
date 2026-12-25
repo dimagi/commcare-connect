@@ -21,6 +21,7 @@ from commcare_connect.organization.merge import (
     relation_counts,
 )
 from commcare_connect.organization.models import (
+    Contact,
     Organization,
     OrganizationInvite,
     OrganizationMerge,
@@ -290,6 +291,19 @@ class TestContacts:
         assert source_main.organization == target
         assert source_main.is_main_poc != target_has_main
         assert target.contacts.filter(is_main_poc=True).get() == (target_main if target_has_main else source_main)
+
+    def test_merged_contacts_are_marked_as_changed(self, source, target):
+        source_main = ContactFactory(organization=source, is_main_poc=True)
+        other_source_contact = ContactFactory(organization=source)
+        ContactFactory(organization=target, is_main_poc=True)
+        an_hour_ago = timezone.now() - timedelta(hours=1)
+        Contact.objects.filter(organization=source).update(date_modified=an_hour_ago)
+
+        merge_organizations(source, target, merged_by=UserFactory())
+
+        for contact in (source_main, other_source_contact):
+            contact.refresh_from_db()
+            assert contact.date_modified > an_hour_ago
 
 
 class TestProgramWatchers:
