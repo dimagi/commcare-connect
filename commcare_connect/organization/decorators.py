@@ -72,6 +72,13 @@ class IsProgramManagerOrgAdmin(BasePermission):
         return is_user_pm_org_admin(request.user, Organization.objects.filter(slug=org_slug).first())
 
 
+class HasLLODirectoryManagementAccess(BasePermission):
+    """Lets in users who hold the llo_directory_management_access permission."""
+
+    def has_permission(self, request, view):
+        return request.user.can_access_organization_directory
+
+
 def can_act_as_program_manager_user(user, org) -> bool:
     # Any member of an org that is program manager, funder or watcher can act as program manager
     return (org_is_program_manager(org) or org.funder or org.watched_programs.exists()) and user_is_org_member(

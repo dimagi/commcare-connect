@@ -571,6 +571,41 @@ class ImplementationAreaDataSerializer(GeoCentroidBoundarySerializer):
         fields = ["id", "name", "centroid", "boundary"]
 
 
+class OrganizationExportSerializer(serializers.ModelSerializer):
+    countries = serializers.SlugRelatedField(many=True, read_only=True, slug_field="code")
+    primary_sectors = serializers.SlugRelatedField(many=True, read_only=True, slug_field="slug")
+
+    class Meta:
+        model = Organization
+        fields = [
+            "id",
+            "slug",
+            "name",
+            "short_name",
+            "is_test",
+            "program_manager",
+            "funder",
+            "verified",
+            "status",
+            "has_used_connect",
+            "year_of_establishment",
+            "team_size",
+            "flws_managed",
+            "countries",
+            "regions",
+            "primary_sectors",
+            "website",
+            "office_address",
+            "contact_emails",
+            "eoi_links",
+            "notes",
+            "latest_msa_link",
+            "latest_work_order_link",
+            "date_created",
+            "date_modified",
+        ]
+
+
 class LLOEntityDataSerializer(serializers.ModelSerializer):
     """Exports the organization profile that used to be modelled as a separate LLO entity."""
 
