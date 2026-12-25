@@ -94,28 +94,24 @@ class CurrentVersionMiddleware:
 
 
 class CustomPGHistoryMiddleware(HistoryMiddleware):
+    """Adds the acting user's username and email to the pghistory context, so audit records still name the user
+    after the user is deleted. Storing them also avoids a user lookup when an audit record is displayed.
+
+    Session requests have request.user set before this middleware runs, so get_context adds the details.
+    """
+
     def get_context(self, request):
         context = super().get_context(request)
         if request.user.is_authenticated:
-            self._add_user_details_to_context(request, context)
+            # Note: "user" in context is the ID of the authenticated user & is added by pghistory.
+            # Failing here keeps an audit record from naming a different user.
+            assert request.user.pk == context["user"]
+            context.update(_audit_user_details(request.user))
         return context
 
-    @staticmethod
-    def _add_user_details_to_context(request, context):
-        """
-        Store user email & username on context to avoid losing them in case the user is deleted, which is critical
-        for an audit record to be useful.
-        This additionally helps avoid a lookup when displaying this audit record.
-        """
 
-        # Even though this would never be false, this ensures that here we use the same user as used by pghistory.
-        # Using an assertion to fail hard since this would be critical, hence, to avoid any faulty audit records.
-        # Note: "user" in context is the ID of the authenticated user & is added by pghistory
-        assert request.user.pk == context["user"]
-
-        # add username to context if user is authenticated
-        context["username"] = request.user.username
-        context["user_email"] = request.user.email
+def _audit_user_details(user):
+    return {"username": user.username, "user_email": user.email}
 
 
 XSS_PROTECTION_HEADER_VALUE = "1; mode=block"
