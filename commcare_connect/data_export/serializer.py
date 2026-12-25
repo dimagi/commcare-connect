@@ -35,7 +35,7 @@ from commcare_connect.opportunity.models import (
     TaskTypeModeChoices,
     UserVisit,
 )
-from commcare_connect.organization.models import Organization
+from commcare_connect.organization.models import Organization, OrganizationMerge
 from commcare_connect.program.models import Program
 from commcare_connect.utils.ocs_api import user_has_connected_ocs
 
@@ -604,6 +604,12 @@ class OrganizationExportSerializer(serializers.ModelSerializer):
             "date_created",
             "date_modified",
         ]
+
+
+class OrganizationMergeExportSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrganizationMerge
+        fields = ["id", "source_id", "source_slug", "source_name", "target_id", "target_slug", "merged_at"]
 
 
 class LLOEntityDataSerializer(serializers.ModelSerializer):
