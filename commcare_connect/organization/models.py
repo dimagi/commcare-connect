@@ -147,6 +147,24 @@ class OrganizationPrimarySector(models.Model):
         unique_together = [("organization", "primary_sector")]
 
 
+class OrganizationMerge(models.Model):
+    """A merge of one organization into another, kept after the source organization is deleted.
+
+    Ids are plain integers rather than foreign keys, so a record outlives both organizations.
+    """
+
+    source_id = models.PositiveBigIntegerField()
+    source_slug = models.SlugField(max_length=255)
+    source_name = models.CharField(max_length=255)
+    target_id = models.PositiveBigIntegerField()
+    target_slug = models.SlugField(max_length=255)
+    merged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    merged_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.source_slug} -> {self.target_slug}"
+
+
 @pghistory.track(
     pghistory.InsertEvent(), pghistory.UpdateEvent(), pghistory.DeleteEvent(), exclude=UNTRACKED_MODEL_FIELDS
 )

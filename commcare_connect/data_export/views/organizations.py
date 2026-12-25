@@ -9,6 +9,7 @@ from commcare_connect.data_export.serializer import (
     OpportunitySerializer,
     OrganizationDataExportSerializer,
     OrganizationExportSerializer,
+    OrganizationMergeExportSerializer,
     ProgramDataExportSerializer,
 )
 from commcare_connect.data_export.views.base import (
@@ -21,7 +22,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
 )
 from commcare_connect.organization.decorators import HasLLODirectoryManagementAccess
-from commcare_connect.organization.models import Organization
+from commcare_connect.organization.models import Organization, OrganizationMerge
 from commcare_connect.program.models import Program
 from commcare_connect.utils.permission_const import LLO_ENTITY_INTERNAL_ACCESS
 
@@ -90,6 +91,24 @@ class OrganizationDataView(BaseDataExportListViewV2):
     def get_queryset(self, *args, **kwargs):
         organizations = Organization.objects.prefetch_related("countries", "primary_sectors")
         return filter_modified_since(self.request, organizations)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        description=(
+            "Every merge of one organization into another. The source organization is deleted by its merge, and "
+            "its contacts move to the target. A target can itself be merged later, so follow the chain to the "
+            "current organization. Merges are only added: to read new ones, pass the last id you processed as "
+            "last_id."
+        )
+    )
+)
+class OrganizationMergeDataView(BaseDataExportListViewV2):
+    serializer_class = OrganizationMergeExportSerializer
+    permission_classes = [*BaseDataExportListViewV2.permission_classes, HasLLODirectoryManagementAccess]
+
+    def get_queryset(self, *args, **kwargs):
+        return OrganizationMerge.objects.all()
 
 
 @extend_schema_view(get=extend_schema(deprecated=True, description="Deprecated: use organizations/."))

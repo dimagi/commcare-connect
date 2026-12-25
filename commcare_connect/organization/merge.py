@@ -8,10 +8,11 @@ from django.db import transaction
 from django.db.models import F, Q
 
 from commcare_connect.opportunity.models import Opportunity
-from commcare_connect.organization.models import Organization, OrganizationInvite
+from commcare_connect.organization.models import Organization, OrganizationInvite, OrganizationMerge
 from commcare_connect.program.models import ProgramApplication
 from commcare_connect.program.utils import clear_cached_opp
 from commcare_connect.solicitation.models import Solicitation, SolicitationApplication
+from commcare_connect.users.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -119,8 +120,8 @@ class MergeSummary:
     flags_cleared: int = 0
 
 
-def merge_organizations(source: Organization, target: Organization) -> MergeSummary:
-    """Merge ``source`` into ``target``, then delete ``source``.
+def merge_organizations(source: Organization, target: Organization, merged_by: User) -> MergeSummary:
+    """Merge ``source`` into ``target`` on behalf of ``merged_by``, then delete ``source``.
 
     Raises ``MergeNotAllowed`` before any change is made; any other exception rolls the whole merge back.
     """
@@ -162,6 +163,14 @@ def merge_organizations(source: Organization, target: Organization) -> MergeSumm
             solicitation_invitations_moved=solicitation_invitations_moved,
             solicitation_invitations_deduped=solicitation_invitations_deduped,
             flags_cleared=flags_cleared,
+        )
+        OrganizationMerge.objects.create(
+            source_id=source.id,
+            source_slug=source.slug,
+            source_name=source.name,
+            target_id=target.id,
+            target_slug=target.slug,
+            merged_by=merged_by,
         )
         source.delete()
 
