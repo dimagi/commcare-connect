@@ -4,6 +4,7 @@ from drf_spectacular.utils import extend_schema, extend_schema_view, inline_seri
 from rest_framework.exceptions import NotFound
 
 from commcare_connect.data_export.serializer import (
+    ContactExportSerializer,
     LLOEntityDataSerializer,
     OpportunityDataExportSerializer,
     OpportunitySerializer,
@@ -22,7 +23,7 @@ from commcare_connect.opportunity.models import (
     Opportunity,
 )
 from commcare_connect.organization.decorators import HasLLODirectoryManagementAccess
-from commcare_connect.organization.models import Organization, OrganizationMerge
+from commcare_connect.organization.models import Contact, Organization, OrganizationMerge
 from commcare_connect.program.models import Program
 from commcare_connect.utils.permission_const import LLO_ENTITY_INTERNAL_ACCESS
 
@@ -109,6 +110,23 @@ class OrganizationMergeDataView(BaseDataExportListViewV2):
 
     def get_queryset(self, *args, **kwargs):
         return OrganizationMerge.objects.all()
+
+
+@extend_schema_view(
+    get=extend_schema(
+        description=(
+            "Every contact in Connect, archived ones included, with their organization's slug. "
+            "modified_since (ISO 8601) returns only the contacts changed at or after that time; pass the time your "
+            "previous sync started, minus a few minutes."
+        )
+    )
+)
+class ContactDataView(BaseDataExportListViewV2):
+    serializer_class = ContactExportSerializer
+    permission_classes = [*BaseDataExportListViewV2.permission_classes, HasLLODirectoryManagementAccess]
+
+    def get_queryset(self, *args, **kwargs):
+        return filter_modified_since(self.request, Contact.objects.select_related("organization"))
 
 
 @extend_schema_view(get=extend_schema(deprecated=True, description="Deprecated: use organizations/."))

@@ -7,8 +7,8 @@ from django.urls import reverse
 from commcare_connect.data_export.tests.helpers import add_export_credentials, add_v2_header
 from commcare_connect.opportunity.models import Country
 from commcare_connect.organization.merge import merge_organizations
-from commcare_connect.organization.models import Organization, OrganizationStatus, PrimarySector
-from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
+from commcare_connect.organization.models import Contact, Organization, OrganizationStatus, PrimarySector
+from commcare_connect.users.tests.factories import ContactFactory, OrganizationFactory, UserFactory
 from commcare_connect.utils.tests.api import add_token_credentials
 
 
@@ -100,6 +100,42 @@ class TestOrganizationMergeDataView:
 
     def test_without_llo_directory_management_access_is_forbidden(self, v2_export_client):
         assert v2_export_client.get(self.url).status_code == 403
+
+
+@pytest.mark.django_db
+class TestContactDataView:
+    @property
+    def url(self):
+        return reverse("data_export:contact_data")
+
+    def test_returns_contact_fields(self, v2_llo_directory_management_client):
+        contact = ContactFactory(title="Director", phone="+254700000000", is_main_poc=True, notes="Prefers email")
+        archived = ContactFactory(is_archived=True)
+
+        response = v2_llo_directory_management_client.get(self.url)
+
+        assert response.status_code == 200
+        rows = {row["contact_id"]: row for row in response.json()["results"]}
+        row = rows[str(contact.contact_id)]
+        assert row["organization"] == contact.organization.slug
+        assert (row["name"], row["email"], row["title"]) == (contact.name, contact.email, "Director")
+        assert (row["phone"], row["notes"]) == ("+254700000000", "Prefers email")
+        assert row["is_main_poc"] is True
+        assert rows[str(archived.contact_id)]["is_archived"] is True
+
+    def test_without_llo_directory_management_access_is_forbidden(self, v2_export_client):
+        assert v2_export_client.get(self.url).status_code == 403
+
+    def test_modified_since_returns_later_changes(self, v2_llo_directory_management_client):
+        old, new = ContactFactory(), ContactFactory()
+        utc = datetime.UTC
+        Contact.objects.filter(pk=old.pk).update(date_modified=datetime.datetime(2026, 5, 31, tzinfo=utc))
+        Contact.objects.filter(pk=new.pk).update(date_modified=datetime.datetime(2026, 6, 2, tzinfo=utc))
+
+        response = v2_llo_directory_management_client.get(self.url, {"modified_since": "2026-06-01T00:00:00Z"})
+
+        assert response.status_code == 200
+        assert [row["contact_id"] for row in response.json()["results"]] == [str(new.contact_id)]
 
 
 def test_llo_entity_is_deprecated_in_schema(admin_client):
