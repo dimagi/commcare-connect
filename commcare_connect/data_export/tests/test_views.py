@@ -441,6 +441,20 @@ class TestProgramOpportunityOrganizationDataView:
         assert is_test_by_id[live_opp.id] is False
         assert is_test_by_id[test_opp.id] is True
 
+    @pytest.mark.parametrize("role", ["admin", "member", "viewer"])
+    def test_organizations_include_the_callers_role(self, api_client, user, role):
+        organization = OrgWithUsersFactory()
+        MembershipFactory(user=user, organization=organization, role=role)
+        viewer_organization = OrgWithUsersFactory()
+        MembershipFactory(user=user, organization=viewer_organization, role="viewer")
+        add_export_credentials(api_client, user)
+
+        response = api_client.get(reverse("data_export:opp_org_program_list"))
+
+        assert response.status_code == 200
+        roles = [(org["id"], org["role"]) for org in response.json()["organizations"]]
+        assert sorted(roles) == sorted([(organization.id, role), (viewer_organization.id, "viewer")])
+
     def test_includes_learn_less_opportunities(self, api_client, organization, org_user_member):
         learn_less_opp = OpportunityFactory(organization=organization, learn_app=None)
         add_export_credentials(api_client, org_user_member)

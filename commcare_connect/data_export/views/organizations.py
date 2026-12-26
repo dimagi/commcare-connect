@@ -1,4 +1,4 @@
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.http import JsonResponse
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework.exceptions import NotFound
@@ -35,7 +35,9 @@ class ProgramOpportunityOrganizationDataView(BaseDataExportView):
         )
     )
     def get(self, request):
-        organizations = Organization.objects.filter(memberships__user=request.user)
+        organizations = Organization.objects.filter(memberships__user=request.user).annotate(
+            role=F("memberships__role")
+        )
         opportunities = (
             Opportunity.objects.filter(Q(organization__in=organizations) | Q(program__organization__in=organizations))
             .annotate(visit_count=Count("uservisit", distinct=True))
