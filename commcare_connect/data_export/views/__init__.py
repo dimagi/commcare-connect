@@ -23,6 +23,7 @@ from .opportunities import (
     SingleOpportunityDataView,
 )
 from .organizations import (
+    ContactDataView,
     LLOEntityDataView,
     OrganizationDataView,
     OrganizationMergeDataView,
@@ -45,6 +46,7 @@ __all__ = [
     "CSVImporterBulkCreateView",
     "CompletedModuleDataView",
     "CompletedWorkDataView",
+    "ContactDataView",
     "ImplementationAreaBulkCreateView",
     "ImplementationAreaDataView",
     "InvoiceDataView",
