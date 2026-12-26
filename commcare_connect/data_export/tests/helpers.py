@@ -9,6 +9,12 @@ def add_export_credentials(api_client, user):
     add_token_credentials(api_client=api_client, user=user, token="export-token", scope="read write export")
 
 
+def add_v2_header(api_client):
+    api_client.credentials(
+        **{**getattr(api_client, "_credentials", {}), "HTTP_ACCEPT": "application/json; version=2.0"}
+    )
+
+
 def add_export_only_credentials(api_client, user):
     """Grants export scope but NOT write — used to assert write endpoints reject it."""
     add_token_credentials(api_client=api_client, user=user, token="export-only-token", scope="read export")
