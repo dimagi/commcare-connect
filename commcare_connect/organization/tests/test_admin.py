@@ -16,7 +16,7 @@ from commcare_connect.organization.admin import (
     OrganizationMergeForm,
     merge_preview,
 )
-from commcare_connect.organization.models import Organization
+from commcare_connect.organization.models import Organization, OrganizationMerge
 from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -107,7 +107,7 @@ class TestMergeActionConfirmation:
 
 
 class TestMergeActionExecution:
-    def test_confirming_merges_the_source_into_the_chosen_target(self, admin_client, source, target):
+    def test_confirming_merges_the_source_into_the_chosen_target(self, admin_client, admin_user, source, target):
         opportunity = OpportunityFactory(organization=source)
 
         response = _run_action(admin_client, [source, target], confirm="yes", target=target.pk)
@@ -116,6 +116,7 @@ class TestMergeActionExecution:
         assert not Organization.objects.filter(pk=source.pk).exists()
         opportunity.refresh_from_db()
         assert opportunity.organization == target
+        assert OrganizationMerge.objects.get().merged_by == admin_user
 
     def test_a_refused_merge_reports_the_reason_and_changes_nothing(self, admin_client, source, target):
         shared = dict(cc_app_id="shared-app", cc_domain="shared-domain", hq_server=HQServerFactory())

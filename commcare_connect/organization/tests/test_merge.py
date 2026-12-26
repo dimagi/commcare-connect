@@ -20,7 +20,12 @@ from commcare_connect.organization.merge import (
     merge_organizations,
     relation_counts,
 )
-from commcare_connect.organization.models import Organization, OrganizationInvite, UserOrganizationMembership
+from commcare_connect.organization.models import (
+    Organization,
+    OrganizationInvite,
+    OrganizationMerge,
+    UserOrganizationMembership,
+)
 from commcare_connect.program.models import ProgramApplication, ProgramApplicationStatus
 from commcare_connect.program.tests.factories import ProgramApplicationFactory, ProgramFactory
 from commcare_connect.program.utils import get_cached_opp
@@ -69,16 +74,45 @@ def failing_merge():
         yield
 
 
+class TestMergeRecord:
+    def test_merge_is_recorded(self, source, target, user):
+        source_id, source_slug, source_name = source.id, source.slug, source.name
+
+        merge_organizations(source, target, merged_by=user)
+
+        record = OrganizationMerge.objects.get()
+        assert (record.source_id, record.source_slug, record.source_name) == (source_id, source_slug, source_name)
+        assert (record.target_id, record.target_slug) == (target.id, target.slug)
+        assert record.merged_by == user
+        assert record.merged_at is not None
+
+    def test_merge_chain_keeps_each_target(self, source, target):
+        final_target = OrganizationFactory(name="Final Organization")
+        target_id, target_slug = target.id, target.slug
+
+        merge_organizations(source, target, merged_by=UserFactory())
+        merge_organizations(target, final_target, merged_by=UserFactory())
+
+        first_merge = OrganizationMerge.objects.order_by("id").first()
+        assert (first_merge.target_id, first_merge.target_slug) == (target_id, target_slug)
+
+    def test_refused_merge_records_nothing(self, source):
+        with pytest.raises(MergeNotAllowed):
+            merge_organizations(source, source, merged_by=UserFactory())
+
+        assert not OrganizationMerge.objects.exists()
+
+
 class TestMergeGuards:
     def test_self_merge_is_refused(self, source):
         with pytest.raises(MergeNotAllowed):
-            merge_organizations(source, source)
+            merge_organizations(source, source, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
 
     def test_unsaved_organization_is_refused(self, target):
         with pytest.raises(MergeNotAllowed):
-            merge_organizations(Organization(name="Never Saved"), target)
+            merge_organizations(Organization(name="Never Saved"), target, merged_by=UserFactory())
 
     @pytest.mark.parametrize("with_hq_server", [True, False], ids=["hq_server", "no_hq_server"])
     def test_a_commcare_app_both_organizations_hold_is_refused(self, source, target, with_hq_server):
@@ -92,7 +126,7 @@ class TestMergeGuards:
         CommCareAppFactory(organization=target, **shared)
 
         with pytest.raises(MergeNotAllowed, match="shared-domain/shared-app"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
 
@@ -101,7 +135,7 @@ class TestMergeGuards:
         ProgramFactory(funder=source, name="Zinc Supplementation")
 
         with pytest.raises(MergeNotAllowed, match="Zinc Supplementation"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
 
@@ -109,7 +143,7 @@ class TestMergeGuards:
         target = OrganizationFactory(name="Target Organization", funder=True)
         program = ProgramFactory(funder=source, name="Zinc Supplementation")
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         program.refresh_from_db()
         assert program.funder == target
@@ -117,7 +151,7 @@ class TestMergeGuards:
     def test_a_source_marked_as_a_funder_but_funding_nothing_is_allowed(self, target):
         source = OrganizationFactory(name="Source Organization", funder=True)
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         target.refresh_from_db()
         assert target.funder is False
@@ -127,7 +161,7 @@ class TestMergeGuards:
         target = OrganizationFactory(name="Target Organization", program_manager=True)
         program = ProgramFactory(organization=source, name="Zinc Supplementation")
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         program.refresh_from_db()
         assert program.organization == target
@@ -137,7 +171,7 @@ class TestMergeGuards:
         source = OrganizationFactory(name="Source Organization", program_manager=True)
 
         with pytest.raises(MergeNotAllowed, match="marked as a program manager"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
 
@@ -148,14 +182,14 @@ class TestMergeGuards:
         other = {"cc_app_id": "other-app", "cc_domain": "other-domain", "hq_server": HQServerFactory()}
         CommCareAppFactory(organization=target, **{**shared, differing_field: other[differing_field]})
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         assert CommCareApp.objects.filter(organization=target).count() == 2
 
 
 class TestSourceRemoval:
     def test_source_is_deleted_and_target_survives(self, source, target):
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert not Organization.objects.filter(pk=source.pk).exists()
         assert Organization.objects.filter(pk=target.pk).exists()
@@ -183,7 +217,7 @@ class TestProfileFields:
         source = OrganizationFactory(**{capability: source_value})
         target = OrganizationFactory(**{capability: target_value})
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         target.refresh_from_db()
         assert getattr(target, capability) is target_value
@@ -194,7 +228,7 @@ class TestProfileFields:
         target = OrganizationFactory(name="Target Organization", program_manager=True, funder=True)
         before = _profile_snapshot(target)
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         target.refresh_from_db()
         assert _profile_snapshot(target) == before
@@ -217,7 +251,7 @@ class TestSimpleReassignments:
         solicitation = SolicitationFactory(organization=source)
         application = SolicitationApplicationFactory(organization=source)
 
-        merge_organizations(source, funder_target)
+        merge_organizations(source, funder_target, merged_by=UserFactory())
 
         for obj, field_name in [
             (commcare_app, "organization"),
@@ -237,7 +271,7 @@ class TestSimpleReassignments:
     def test_summary_reports_a_count_for_every_listed_relation(self, source, target):
         ProgramFactory(organization=source)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert set(summary.reassigned) == {relation.label for relation in SIMPLE_REASSIGNMENTS}
         assert summary.reassigned["program.Program.organization"] == 1
@@ -250,7 +284,7 @@ class TestContacts:
         source_main = ContactFactory(organization=source, is_main_poc=True)
         target_main = ContactFactory(organization=target, is_main_poc=target_has_main)
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         source_main.refresh_from_db()
         assert source_main.organization == target
@@ -263,7 +297,7 @@ class TestProgramWatchers:
         program = ProgramFactory()
         program.watchers.add(source)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert list(program.watchers.all()) == [target]
         assert summary.watchers_moved == 1
@@ -284,7 +318,7 @@ class TestProgramApplications:
     def test_source_only_application_moves(self, source, target):
         application = ProgramApplicationFactory(organization=source)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         application.refresh_from_db()
         assert application.organization == target
@@ -297,7 +331,7 @@ class TestProgramApplications:
         source_application = ProgramApplicationFactory(program=program, organization=source, status=status)
         ProgramApplicationFactory(program=program, organization=target, status=status)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         applications = ProgramApplication.objects.filter(program=program)
         assert applications.count() == 1, "moving both would violate unique_program_application_per_organization"
@@ -322,7 +356,7 @@ class TestProgramApplications:
         ProgramApplicationFactory(program=program, organization=target, status=target_status)
 
         with pytest.raises(MergeNotAllowed, match="Nutrition Pilot"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert ProgramApplication.objects.filter(program=program).count() == 2
         assert Organization.objects.filter(pk=source.pk).exists()
@@ -333,7 +367,7 @@ class TestProgramApplications:
         ProgramApplicationFactory(program=program, organization=target, status=Status.REJECTED)
 
         with pytest.raises(MergeNotAllowed) as error:
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         message = str(error.value)
         assert f"{source.slug}: accepted" in message
@@ -343,7 +377,7 @@ class TestProgramApplications:
         program = ProgramFactory(organization=source)
         ProgramApplicationFactory(program=program, organization=target)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         program.refresh_from_db()
         assert program.organization == target
@@ -358,7 +392,7 @@ class TestSolicitationApplications:
         SolicitationApplicationFactory(solicitation=solicitation, organization=target)
 
         with pytest.raises(MergeNotAllowed, match="Malaria RFP"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert SolicitationApplication.objects.filter(solicitation=solicitation).count() == 2
         assert Organization.objects.filter(pk=source.pk).exists()
@@ -374,7 +408,7 @@ class TestSolicitationApplications:
         SolicitationApplicationFactory(solicitation=solicitation, organization=organizations[applicant])
 
         with pytest.raises(MergeNotAllowed, match="Malaria RFP"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
 
@@ -383,7 +417,7 @@ class TestSolicitationInvitations:
     def test_source_only_invitation_moves(self, source, target):
         invitation = SolicitationInvitationFactory(organization=source)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         invitation.refresh_from_db()
         assert invitation.organization == target
@@ -395,7 +429,7 @@ class TestSolicitationInvitations:
         SolicitationInvitationFactory(solicitation=solicitation, organization=source)
         target_invitation = SolicitationInvitationFactory(solicitation=solicitation, organization=target)
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert list(SolicitationInvitation.objects.filter(solicitation=solicitation)) == [target_invitation]
         assert summary.solicitation_invitations_deduped == 1
@@ -405,7 +439,7 @@ class TestMemberships:
     def test_source_only_membership_moves(self, source, target):
         membership = MembershipFactory(organization=source, role="member")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         membership.refresh_from_db()
         assert membership.organization == target
@@ -417,7 +451,7 @@ class TestMemberships:
         MembershipFactory(organization=source, user=user, role="admin")
         MembershipFactory(organization=target, user=user, role="viewer")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         membership = UserOrganizationMembership.objects.get(user=user)
         assert membership.organization == target
@@ -430,7 +464,7 @@ class TestPendingInvites:
     def test_pending_invite_moves(self, source, target):
         invite = OrganizationInviteFactory(organization=source, email="new@example.com")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         invite.refresh_from_db()
         assert invite.organization == target
@@ -452,7 +486,7 @@ class TestPendingInvites:
         # date_modified is auto_now, so bypass save() to set these.
         OrganizationInvite.objects.filter(pk=invite.pk).update(**not_live())
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         # The row check alone cannot fail: OrganizationInvite.organization is CASCADE,
         # so source.delete() removes it either way. The counters are what discriminate.
@@ -463,7 +497,7 @@ class TestPendingInvites:
         source_invite = OrganizationInviteFactory(organization=source, email="dup@example.com")
         target_invite = OrganizationInviteFactory(organization=target, email="dup@example.com")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert not OrganizationInvite.objects.filter(pk=source_invite.pk).exists()
         assert OrganizationInvite.objects.filter(pk=target_invite.pk).exists()
@@ -474,7 +508,7 @@ class TestPendingInvites:
         MembershipFactory(organization=target, user=member, role="admin")
         invite = OrganizationInviteFactory(organization=source, email="member@example.com")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert (summary.invites_moved, summary.invites_discarded) == (0, 1)
         assert not OrganizationInvite.objects.filter(pk=invite.pk).exists()
@@ -486,7 +520,7 @@ class TestPendingInvites:
         MembershipFactory(organization=source, user=member, role="member")
         OrganizationInviteFactory(organization=source, email="mover@example.com")
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert (summary.invites_moved, summary.invites_discarded) == (0, 1)
         assert not OrganizationInvite.objects.filter(email="mover@example.com").exists()
@@ -510,7 +544,7 @@ class TestFeatureFlags:
         flag = FlagFactory()
         flag.organizations.add(*[organizations[name] for name in held_by])
 
-        summary = merge_organizations(source, target)
+        summary = merge_organizations(source, target, merged_by=UserFactory())
 
         assert list(flag.organizations.all()) == [organizations[name] for name in survivors]
         assert summary.flags_cleared == flags_cleared
@@ -524,7 +558,7 @@ class TestFeatureFlags:
         # Asserted so that a no-op cache fails loudly instead of passing vacuously.
         assert get_cache().get(cache_key) == {source.pk}
 
-        merge_organizations(source, target)
+        merge_organizations(source, target, merged_by=UserFactory())
 
         assert get_cache().get(cache_key) is None
 
@@ -613,7 +647,7 @@ class TestCachedOpp:
 
 def _merge_and_run_commit_hooks(source, target):
     with TestCase.captureOnCommitCallbacks(execute=True):
-        return merge_organizations(source, target)
+        return merge_organizations(source, target, merged_by=UserFactory())
 
 
 def _incoming_relation_labels():
@@ -660,7 +694,7 @@ class TestRelationCoverage:
         SolicitationApplicationFactory(organization=source)
         SolicitationInvitationFactory(organization=source)
 
-        merge_organizations(source, funder_target)
+        merge_organizations(source, funder_target, merged_by=UserFactory())
 
         dangling = []
         for relation in Organization._meta.get_fields(include_hidden=True):
@@ -686,7 +720,7 @@ class TestRollback:
         membership = MembershipFactory(organization=source, role="member")
 
         with pytest.raises(RuntimeError, match="boom"):
-            merge_organizations(source, target)
+            merge_organizations(source, target, merged_by=UserFactory())
 
         assert Organization.objects.filter(pk=source.pk).exists()
         opportunity.refresh_from_db()
