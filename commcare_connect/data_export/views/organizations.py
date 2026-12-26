@@ -1,6 +1,6 @@
 from django.db.models import Count, Q
 from django.http import JsonResponse
-from drf_spectacular.utils import extend_schema, inline_serializer
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
 from rest_framework.exceptions import NotFound
 
 from commcare_connect.data_export.serializer import (
@@ -8,16 +8,19 @@ from commcare_connect.data_export.serializer import (
     OpportunityDataExportSerializer,
     OpportunitySerializer,
     OrganizationDataExportSerializer,
+    OrganizationExportSerializer,
     ProgramDataExportSerializer,
 )
 from commcare_connect.data_export.views.base import (
     BaseDataExportListView,
     BaseDataExportListViewV2,
     BaseDataExportView,
+    filter_modified_since,
 )
 from commcare_connect.opportunity.models import (
     Opportunity,
 )
+from commcare_connect.organization.decorators import HasLLODirectoryManagementAccess
 from commcare_connect.organization.models import Organization
 from commcare_connect.program.models import Program
 from commcare_connect.utils.permission_const import LLO_ENTITY_INTERNAL_ACCESS
@@ -70,8 +73,28 @@ class ProgramOpportunityDataView(BaseDataExportListView):
         )
 
 
+@extend_schema_view(
+    get=extend_schema(
+        description=(
+            "Every organization in Connect. An organization's slug never changes; a merge deletes the "
+            "source organization, and organization_merges/ records where it went. modified_since (ISO 8601) returns "
+            "only the organizations changed at or after that time. To sync incrementally, pass the time your "
+            "previous sync started, minus a few minutes, and update the rows you already have."
+        )
+    )
+)
+class OrganizationDataView(BaseDataExportListViewV2):
+    serializer_class = OrganizationExportSerializer
+    permission_classes = [*BaseDataExportListViewV2.permission_classes, HasLLODirectoryManagementAccess]
+
+    def get_queryset(self, *args, **kwargs):
+        organizations = Organization.objects.prefetch_related("countries", "primary_sectors")
+        return filter_modified_since(self.request, organizations)
+
+
+@extend_schema_view(get=extend_schema(deprecated=True, description="Deprecated: use organizations/."))
 class LLOEntityDataView(BaseDataExportListViewV2):
-    """Exports organization profiles. Kept under the `llo_entity` name for existing consumers."""
+    """Exports organization profiles. Deprecated in favour of `organizations/`; kept until its consumers move."""
 
     serializer_class = LLOEntityDataSerializer
 

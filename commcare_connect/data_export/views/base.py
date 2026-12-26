@@ -1,10 +1,13 @@
 import csv
+import datetime
 
 from django.db.models import Q
 from django.http import StreamingHttpResponse
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import extend_schema
 from oauth2_provider.contrib.rest_framework.permissions import TokenHasScope
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.versioning import AcceptHeaderVersioning
 from rest_framework.views import APIView
@@ -162,3 +165,22 @@ def get_accessible_or_404(accessible, object_id):
         if accessible.model.objects.filter(id=object_id).exists():
             log_denied_as_not_found()
         raise NotFound()
+
+
+def filter_modified_since(request, queryset, field="date_modified"):
+    """The rows whose ``field`` is at or after the ``modified_since`` query parameter, or all rows without one.
+
+    The parameter is an ISO 8601 datetime; one without a timezone is read as UTC.
+    """
+    raw_value = request.query_params.get("modified_since")
+    if not raw_value:
+        return queryset
+    try:
+        modified_since = parse_datetime(raw_value)
+    except ValueError:
+        modified_since = None
+    if modified_since is None:
+        raise ValidationError({"modified_since": "Enter an ISO 8601 datetime, such as 2026-06-01T00:00:00Z."})
+    if timezone.is_naive(modified_since):
+        modified_since = timezone.make_aware(modified_since, datetime.UTC)
+    return queryset.filter(**{f"{field}__gte": modified_since})
