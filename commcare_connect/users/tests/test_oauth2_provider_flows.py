@@ -175,28 +175,39 @@ class TestUserInfoEndpoint:
     """Exercises CustomOAuth2Validator.get_userinfo_claims end-to-end via /o/userinfo/"""
 
     def test_get_userinfo_claims_returns_custom_claims(self):
-        plaintext_secret = "userinfo-test-secret"
-        application = OauthApplicationFactory(
-            client_type=Application.CLIENT_CONFIDENTIAL,
-            authorization_grant_type=Application.GRANT_PASSWORD,
-            client_secret=plaintext_secret,
-        )
         user = UserFactory(name="Jane Doe")
-        token_data = _issue_password_grant_token(
-            application=application,
-            plaintext_secret=plaintext_secret,
-            user=user,
-            plaintext_password="known-test-password",
-            scope="openid read",
-        )
-        assert "openid" in token_data["scope"].split()
 
-        client = APIClient()
-        client.credentials(Authorization=f"Bearer {token_data['access_token']}")
-        response = client.get(USERINFO_URL)
+        response = _get_userinfo(user)
 
         assert response.status_code == 200, response.content
         _assert_user_claims(response.json(), user)
+
+    def test_userinfo_says_the_user_has_llo_directory_management_access(self, user_with_directory_access):
+        response = _get_userinfo(user_with_directory_access)
+
+        assert response.status_code == 200, response.content
+        assert response.json()["has_llo_directory_management_access"] is True
+
+
+def _get_userinfo(user):
+    """Fetches /o/userinfo/ with an openid token issued to the user."""
+    plaintext_secret = "userinfo-test-secret"
+    application = OauthApplicationFactory(
+        client_type=Application.CLIENT_CONFIDENTIAL,
+        authorization_grant_type=Application.GRANT_PASSWORD,
+        client_secret=plaintext_secret,
+    )
+    token_data = _issue_password_grant_token(
+        application=application,
+        plaintext_secret=plaintext_secret,
+        user=user,
+        plaintext_password="known-test-password",
+        scope="openid read",
+    )
+    assert "openid" in token_data["scope"].split()
+    client = APIClient()
+    client.credentials(Authorization=f"Bearer {token_data['access_token']}")
+    return client.get(USERINFO_URL)
 
 
 def _assert_user_claims(claims, user):
@@ -205,6 +216,7 @@ def _assert_user_claims(claims, user):
     assert claims["name"] == user.name
     assert claims["email"] == user.email
     assert claims["username"] == user.username
+    assert claims["has_llo_directory_management_access"] is False
 
 
 class TestScopeEnforcement:
