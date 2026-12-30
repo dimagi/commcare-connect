@@ -304,6 +304,8 @@ class BilledEntityFactory(DjangoModelFactory):
 
 class InvoiceFinanceRequestFactory(DjangoModelFactory):
     invoice = SubFactory(PaymentInvoiceFactory)
+    priority = "expedited"
+    note = ""
     contracted_entity = "1"
     gl_account = "66"
     project_name = "Connect Delivery 2026"

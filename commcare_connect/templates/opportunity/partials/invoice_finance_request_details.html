@@ -1,0 +1,5 @@
+{% load i18n %}
+<p class="card_description mt-2">{% translate "Priority:" %} {{ finance_request.get_priority_display }}</p>
+{% if finance_request.note %}
+  <div class="card_description mt-2">{% translate "Note for Finance:" %} {{ finance_request.note|linebreaksbr }}</div>
+{% endif %}
