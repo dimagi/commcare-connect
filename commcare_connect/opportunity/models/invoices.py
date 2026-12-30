@@ -177,6 +177,12 @@ class InvoiceFinanceRequestStatus(models.TextChoices):
     FAILED = "failed", gettext_lazy("Failed")
 
 
+class InvoiceFinanceRequestPriority(models.TextChoices):
+    URGENT = "urgent", gettext_lazy("Urgent")
+    EXPEDITED = "expedited", gettext_lazy("Expedited")
+    STANDARD = "standard", gettext_lazy("Standard")
+
+
 class InvoiceFinanceRequest(BaseModel):
     """The payment request raised with Finance for one invoice: a ticket on the Project Finance service desk.
 
@@ -192,6 +198,13 @@ class InvoiceFinanceRequest(BaseModel):
         max_length=CHOICE_FIELD_MAX_LENGTH,
     )
     submitted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    # The database default is what requests were sent with before PMs could choose; the form defaults to Expedited.
+    priority = models.CharField(
+        choices=InvoiceFinanceRequestPriority,
+        db_default=InvoiceFinanceRequestPriority.STANDARD,
+        max_length=CHOICE_FIELD_MAX_LENGTH,
+    )
+    note = models.TextField(blank=True, db_default="")
     contracted_entity = models.CharField(max_length=10)
     gl_account = models.CharField(max_length=10)
     project_name = models.CharField(max_length=255, blank=True)

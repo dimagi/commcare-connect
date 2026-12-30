@@ -14,6 +14,7 @@ from commcare_connect.opportunity.forms.invoices import InvoiceFinanceRequestFor
 from commcare_connect.opportunity.models import (
     Currency,
     InvoiceFinanceRequest,
+    InvoiceFinanceRequestPriority,
     InvoiceFinanceRequestStatus,
     InvoiceStatus,
     PaymentInvoice,
@@ -26,6 +27,7 @@ from commcare_connect.opportunity.tests.factories import (
     PaymentInvoiceFactory,
 )
 from commcare_connect.opportunity.utils.finance_request import (
+    EXPEDITED_REASON,
     Question,
     build_form_answers,
     build_request_fields,
@@ -79,7 +81,8 @@ def test_form_answers_for_direct_account(finance_request):
     answers = build_form_answers(finance_request, "temp-1")
 
     assert {question: answer for question, answer in answers.items() if question != "59"} == {
-        Question.PRIORITY: {"choices": ["3"]},
+        Question.PRIORITY: {"choices": ["2"]},
+        Question.EXPEDITED_REASON: {"text": EXPEDITED_REASON},
         Question.APPROVED: {"choices": ["1"]},
         Question.APPROVER_NAME: {"text": "Pat Manager (pat@example.com)"},
         Question.CONTRACTED_ENTITY: {"choices": ["1"]},
@@ -94,6 +97,36 @@ def test_form_answers_for_direct_account(finance_request):
     }
     paragraphs = answers[Question.ADDITIONAL_INFORMATION]["adf"]["content"]
     assert [p["content"][0]["text"] for p in paragraphs] == get_additional_information_lines(finance_request)
+
+
+@pytest.mark.parametrize(
+    "priority, choice, reasons",
+    [
+        (InvoiceFinanceRequestPriority.URGENT, "1", {"61": {"text": "Clinic closes Friday"}}),
+        (InvoiceFinanceRequestPriority.EXPEDITED, "2", {"62": {"text": EXPEDITED_REASON}}),
+        (InvoiceFinanceRequestPriority.STANDARD, "3", {}),
+    ],
+)
+def test_form_answers_give_the_reason_each_priority_requires(finance_request, priority, choice, reasons):
+    finance_request.priority = priority
+    finance_request.note = "Clinic closes Friday"
+
+    answers = build_form_answers(finance_request, "temp-1")
+
+    assert answers[Question.PRIORITY] == {"choices": [choice]}
+    assert {question: answers[question] for question in ("61", "62") if question in answers} == reasons
+
+
+def test_additional_information_starts_with_the_note(finance_request):
+    without_note = get_additional_information_lines(finance_request)
+    finance_request.note = "Deduct the 5,000 advance.\r\nCall me first."
+
+    assert get_additional_information_lines(finance_request) == [
+        "Note from the Program Manager:",
+        "Deduct the 5,000 advance.",
+        "Call me first.",
+        *without_note,
+    ]
 
 
 def test_form_answers_leave_out_project_name_for_overhead_account(finance_request):
@@ -375,7 +408,14 @@ class TestSubmitInvoiceFinanceRequest:
 
 class TestInvoiceFinanceRequestForm:
     def _form(self, **data):
-        data = {"contracted_entity": "1", "gl_account": "66", "project_name": "", "new_vendor": "False", **data}
+        data = {
+            "priority": "expedited",
+            "contracted_entity": "1",
+            "gl_account": "66",
+            "project_name": "",
+            "new_vendor": "False",
+            **data,
+        }
         return InvoiceFinanceRequestForm(data=data)
 
     def test_direct_account_requires_project_name(self):
@@ -394,6 +434,22 @@ class TestInvoiceFinanceRequestForm:
         form = self._form(project_name="x" * 256)
 
         assert "project_name" in form.errors
+
+    @pytest.mark.parametrize(
+        "priority, note, is_valid",
+        [
+            ("urgent", "", False),
+            ("urgent", "asap", False),
+            ("urgent", "Clinic closes Friday", True),
+            ("expedited", "", True),
+            ("standard", "", True),
+        ],
+    )
+    def test_urgent_requires_a_note(self, priority, note, is_valid):
+        form = self._form(priority=priority, note=note, project_name="Project")
+
+        assert form.is_valid() is is_valid
+        assert ("note" in form.errors) is not is_valid
 
     @pytest.mark.parametrize("field, value", [("gl_account", "11"), ("contracted_entity", "9")])
     def test_rejects_choices_outside_the_offered_lists(self, field, value):
@@ -431,12 +487,25 @@ class TestFinanceRequestContext:
             "new_vendor": False,
         }
 
+    def test_priority_and_note_are_not_prefilled_from_the_last_request(self, invoice):
+        InvoiceFinanceRequestFactory(
+            invoice=PaymentInvoiceFactory(opportunity=invoice.opportunity),
+            priority=InvoiceFinanceRequestPriority.URGENT,
+            note="Clinic closes Friday",
+        )
+
+        form = get_finance_request_context(invoice)["finance_request_form"]
+
+        assert (form["priority"].value(), form["note"].value()) == (InvoiceFinanceRequestPriority.EXPEDITED, None)
+
     def test_failed_request_keeps_its_own_answers(self, invoice):
         failed = InvoiceFinanceRequestFactory(
             invoice=invoice,
             gl_account="30",
             project_name="",
             new_vendor=True,
+            priority=InvoiceFinanceRequestPriority.URGENT,
+            note="Clinic closes Friday",
             status=InvoiceFinanceRequestStatus.FAILED,
         )
         InvoiceFinanceRequestFactory(
@@ -450,6 +519,7 @@ class TestFinanceRequestContext:
 
         assert form.instance == failed
         assert (form.initial["gl_account"], form.initial["new_vendor"]) == ("30", True)
+        assert (form["priority"].value(), form["note"].value()) == ("urgent", "Clinic closes Friday")
 
     def test_stuck_request_can_be_resent(self, invoice):
         finance_request = InvoiceFinanceRequestFactory(invoice=invoice, status=InvoiceFinanceRequestStatus.PENDING)
@@ -480,7 +550,14 @@ class TestFinanceRequestContext:
 
 @pytest.mark.django_db
 class TestInvoiceFinanceRequestView:
-    DATA = {"contracted_entity": "1", "gl_account": "66", "project_name": "Malaria 2026", "new_vendor": "False"}
+    DATA = {
+        "priority": "expedited",
+        "note": "Deduct the advance",
+        "contracted_entity": "1",
+        "gl_account": "66",
+        "project_name": "Malaria 2026",
+        "new_vendor": "False",
+    }
 
     @pytest.fixture(autouse=True)
     def configured(self, settings):
@@ -516,6 +593,7 @@ class TestInvoiceFinanceRequestView:
         assert finance_request.status == InvoiceFinanceRequestStatus.PENDING
         assert finance_request.submitted_by == program_manager_org_user_admin
         assert (finance_request.contracted_entity, finance_request.gl_account) == ("1", "66")
+        assert (finance_request.priority, finance_request.note) == ("expedited", "Deduct the advance")
         delay.assert_called_once_with(finance_request.id)
 
     def test_retry_reuses_failed_request(

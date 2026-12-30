@@ -12,11 +12,13 @@
          target="_blank"
          rel="noopener">{{ finance_request.issue_key }}</a>.
     </p>
+    {% include "opportunity/partials/invoice_finance_request_details.html" %}
   {% elif finance_request.status == "pending" %}
     <p class="card_description">
       <i class="fa-solid fa-spinner fa-spin"></i>
       {% translate "Sending this invoice to Finance…" %}
     </p>
+    {% include "opportunity/partials/invoice_finance_request_details.html" %}
   {% elif invoice.invoice_ticket_link %}
     <p class="card_description">
       {% translate "A Finance ticket was added manually:" %}

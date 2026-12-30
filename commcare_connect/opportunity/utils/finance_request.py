@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 from commcare_connect.opportunity.models import (
     InvoiceFinanceRequest,
+    InvoiceFinanceRequestPriority,
     InvoiceFinanceRequestStatus,
     InvoiceStatus,
     Payment,
@@ -34,6 +35,8 @@ UNCONFIRMED_FINANCE_REQUEST_ERROR = _(
 
 class Question:
     PRIORITY = "2"
+    URGENT_REASON = "61"
+    EXPEDITED_REASON = "62"
     APPROVED = "19"
     APPROVER_NAME = "21"
     CONTRACTED_ENTITY = "63"
@@ -48,7 +51,25 @@ class Question:
     ADDITIONAL_INFORMATION = "59"
 
 
-PRIORITY_STANDARD = "3"
+PRIORITY_CHOICE_IDS = {
+    InvoiceFinanceRequestPriority.URGENT: "1",
+    InvoiceFinanceRequestPriority.EXPEDITED: "2",
+    InvoiceFinanceRequestPriority.STANDARD: "3",
+}
+# The turnaround times are Finance's.
+PRIORITY_CHOICES = [
+    (InvoiceFinanceRequestPriority.URGENT, _("Urgent (payment within 1 business day)")),
+    (InvoiceFinanceRequestPriority.EXPEDITED, _("Expedited (payment in 3-7 business days)")),
+    (InvoiceFinanceRequestPriority.STANDARD, _("Standard (payment within 30 days of the invoice date)")),
+]
+# Finance's form requires a reason for paying faster than its standard 30 days. Expedited is the usual
+# priority for these payments, so the PM isn't asked for one.
+EXPEDITED_REASON = (
+    "Connect payments to local organizations are processed as Expedited by default, as agreed with Finance."
+)
+# The shortest reason Finance's form accepts.
+MIN_REASON_LENGTH = 5
+
 APPROVED_WITH_INTERNAL_APPROVAL = "1"
 NEW_VENDOR_YES = "1"
 NEW_VENDOR_NO = "2"
@@ -146,7 +167,7 @@ def build_request_fields(finance_request) -> dict:
 def build_form_answers(finance_request, invoice_attachment_id: str) -> dict:
     invoice = finance_request.invoice
     answers = {
-        Question.PRIORITY: {"choices": [PRIORITY_STANDARD]},
+        Question.PRIORITY: {"choices": [PRIORITY_CHOICE_IDS[finance_request.priority]]},
         Question.APPROVED: {"choices": [APPROVED_WITH_INTERNAL_APPROVAL]},
         Question.APPROVER_NAME: {"text": _approver(finance_request)["name"]},
         Question.CONTRACTED_ENTITY: {"choices": [finance_request.contracted_entity]},
@@ -159,6 +180,11 @@ def build_form_answers(finance_request, invoice_attachment_id: str) -> dict:
         Question.BRIEF_DESCRIPTION: {"text": _brief_description(invoice)},
         Question.ADDITIONAL_INFORMATION: {"adf": _to_adf(get_additional_information_lines(finance_request))},
     }
+    # The form only shows each reason question for its own priority.
+    if finance_request.priority == InvoiceFinanceRequestPriority.URGENT:
+        answers[Question.URGENT_REASON] = {"text": finance_request.note}
+    elif finance_request.priority == InvoiceFinanceRequestPriority.EXPEDITED:
+        answers[Question.EXPEDITED_REASON] = {"text": EXPEDITED_REASON}
     # The form only shows, and only accepts, a project name for Direct accounts.
     if requires_project_name(finance_request.gl_account):
         answers[Question.PROJECT_NAME] = {"text": finance_request.project_name}
@@ -172,7 +198,10 @@ def get_additional_information_lines(finance_request) -> list[str]:
     currency = opportunity.currency_code
     approver = _approver(finance_request)
 
-    lines = [
+    lines = []
+    if finance_request.note:
+        lines += [gettext("Note from the Program Manager:"), *finance_request.note.splitlines()]
+    lines += [
         gettext("Vendor: %(name)s") % {"name": opportunity.organization.name},
         gettext("Connect Opportunity: %(name)s") % {"name": opportunity.name},
         gettext("Invoice: %(number)s") % {"number": invoice.invoice_number},

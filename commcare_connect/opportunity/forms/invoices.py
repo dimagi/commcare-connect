@@ -17,6 +17,7 @@ from commcare_connect.opportunity.models import (
     BilledEntity,
     ExchangeRate,
     InvoiceFinanceRequest,
+    InvoiceFinanceRequestPriority,
     InvoiceStatus,
     PaymentInvoice,
 )
@@ -39,6 +40,18 @@ class PaymentInvoiceInvoiceTicketLinkForm(forms.Form):
 class InvoiceFinanceRequestForm(forms.ModelForm):
     """The answers a Program Manager gives when sending an approved invoice to Finance."""
 
+    priority = forms.ChoiceField(
+        label=_("Priority"),
+        choices=finance_request_utils.PRIORITY_CHOICES,
+        initial=InvoiceFinanceRequestPriority.EXPEDITED,
+    )
+    note = forms.CharField(
+        label=_("Note for Finance"),
+        required=False,
+        max_length=1000,
+        help_text=_("Anything Finance should know before paying. Required for Urgent, to say why it can't wait."),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
     contracted_entity = forms.ChoiceField(
         label=_("Contracted entity"),
         choices=[("", "---------"), *finance_request_utils.CONTRACTED_ENTITY_CHOICES],
@@ -65,7 +78,7 @@ class InvoiceFinanceRequestForm(forms.ModelForm):
 
     class Meta:
         model = InvoiceFinanceRequest
-        fields = ["contracted_entity", "gl_account", "project_name", "new_vendor"]
+        fields = ["priority", "note", "contracted_entity", "gl_account", "project_name", "new_vendor"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -80,6 +93,13 @@ class InvoiceFinanceRequestForm(forms.ModelForm):
                 self.add_error("project_name", _("A project name is required for Direct accounts."))
         else:
             cleaned_data["project_name"] = ""
+        if cleaned_data.get("priority") == InvoiceFinanceRequestPriority.URGENT and "note" in cleaned_data:
+            if len(cleaned_data["note"]) < finance_request_utils.MIN_REASON_LENGTH:
+                self.add_error(
+                    "note",
+                    _("Tell Finance why this payment is urgent, in at least %(min_length)s characters.")
+                    % {"min_length": finance_request_utils.MIN_REASON_LENGTH},
+                )
         return cleaned_data
 
 
