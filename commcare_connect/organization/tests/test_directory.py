@@ -1,9 +1,12 @@
 import re
+import uuid
+from datetime import date
 from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
+from django.core.files.base import ContentFile
 from django.template.loader import render_to_string
 from django.urls import reverse
 
@@ -14,7 +17,7 @@ from commcare_connect.organization.models import Contact, Organization, Organiza
 from commcare_connect.organization.tables import ContactDirectoryTable, OrganizationDirectoryTable
 from commcare_connect.organization.tasks import export_contacts
 from commcare_connect.users.tests.factories import ContactFactory, OrganizationFactory
-from commcare_connect.utils.celery import get_export_storage
+from commcare_connect.utils.celery import CELERY_TASK_SUCCESS, get_export_storage
 
 
 def _filtered_organizations(params):
@@ -707,7 +710,7 @@ class TestContactExportViews:
         }
 
         with mock.patch("commcare_connect.utils.celery.AsyncResult", return_value=other_users_task):
-            response = client.get(reverse("organization_directory:contact_export_status", args=("task-id",)))
+            response = client.get(reverse("organization_directory:export_status", args=("task-id",)))
 
         assert response.status_code == 200
         assert "Start a new export" in response.content.decode()
@@ -718,6 +721,25 @@ class TestContactExportViews:
         other_users_task = mock.Mock(args=("", user_with_directory_access.pk + 1, "csv"))
 
         with mock.patch("commcare_connect.organization.views.AsyncResult", return_value=other_users_task):
-            response = client.get(reverse("organization_directory:contact_export_download", args=("task-id",)))
+            response = client.get(reverse("organization_directory:export_download", args=("task-id",)))
 
         assert response.status_code == 404
+
+    def test_download_is_named_after_the_listing(self, client, user_with_directory_access):
+        client.force_login(user_with_directory_access)
+
+        with mock.patch.dict("sys.modules", {"commcare_connect.utils.storages": None}):
+            saved_name = get_export_storage().save(f"contacts-{uuid.uuid4()}.csv", ContentFile(b"Name\n"))
+            own_task = mock.Mock(
+                args=("", user_with_directory_access.pk, "csv"),
+                status=CELERY_TASK_SUCCESS,
+                result=saved_name,
+            )
+            own_task.name = export_contacts.name
+            with (
+                mock.patch("commcare_connect.organization.views.AsyncResult", return_value=own_task),
+                mock.patch("commcare_connect.utils.celery.AsyncResult", return_value=own_task),
+            ):
+                response = client.get(reverse("organization_directory:export_download", args=("task-id",)))
+
+        assert f'filename="contacts_{date.today().isoformat()}.csv"' in response.headers["Content-Disposition"]

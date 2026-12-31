@@ -391,6 +391,8 @@ class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView
 
     tab_title = None
     tab_url_name = None
+    # The URL name of the view starting the listing's export, if it has one.
+    export_url_name = None
 
     def get_paginate_by(self, table_data):
         return get_validated_page_size(self.request)
@@ -413,7 +415,17 @@ class LLODirectoryListView(LLODirectoryAccessMixin, SingleTableMixin, FilterView
             context["solicitations_count"] = SolicitationDirectoryFilterSet(
                 queryset=Solicitation.objects.all()
             ).qs.count()
+        if self.export_url_name:
+            context.update(self._export_context())
         return context
+
+    def _export_context(self):
+        task_id = self.request.GET.get("export_task_id")
+        return {
+            "export_form": ExportFormatForm(),
+            "export_url": reverse(self.export_url_name),
+            "export_status_url": reverse("organization_directory:export_status", args=(task_id,)) if task_id else None,
+        }
 
 
 class OrganizationListView(LLODirectoryListView):
@@ -433,15 +445,10 @@ class ContactListView(LLODirectoryListView):
     template_name = "organization/directory/contact_list.html"
     tab_title = gettext_lazy("Contacts")
     tab_url_name = "organization_directory:contacts"
+    export_url_name = "organization_directory:contact_export"
 
     def get_queryset(self):
         return Contact.objects.select_related("organization").order_by("name")
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["export_task_id"] = self.request.GET.get("export_task_id")
-        context["export_form"] = ExportFormatForm()
-        return context
 
 
 class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
@@ -571,8 +578,12 @@ class ContactRestoreView(ContactArchiveView):
     success_message = gettext_lazy("Contact {name} restored.")
 
 
-class ContactExportView(LLODirectoryAccessMixin, View):
+class DirectoryExportView(LLODirectoryAccessMixin, View):
+    """Starts exporting a listing, filtered as the request's query string says, and returns to the listing."""
+
     http_method_names = ["post"]
+    task = None
+    list_url_name = None
 
     def post(self, request, *args, **kwargs):
         form = ExportFormatForm(data=request.POST)
@@ -582,17 +593,24 @@ class ContactExportView(LLODirectoryAccessMixin, View):
         task_id = str(uuid.uuid4())
         transaction.on_commit(
             partial(
-                export_contacts.apply_async,
+                self.task.apply_async,
                 args=(request.GET.urlencode(), request.user.pk, export_format),
                 task_id=task_id,
             )
         )
         filters = request.GET.copy()
         filters["export_task_id"] = task_id
-        return redirect(f"{reverse('organization_directory:contacts')}?{filters.urlencode()}")
+        return redirect(f"{reverse(self.list_url_name)}?{filters.urlencode()}")
 
 
-class ContactExportStatusView(LLODirectoryAccessMixin, View):
+class ContactExportView(DirectoryExportView):
+    task = export_contacts
+    list_url_name = "organization_directory:contacts"
+
+
+class DirectoryExportStatusView(LLODirectoryAccessMixin, View):
+    """Shows the progress of any directory export, to the user who started it."""
+
     http_method_names = ["get"]
 
     def get(self, request, task_id):
@@ -600,8 +618,8 @@ class ContactExportStatusView(LLODirectoryAccessMixin, View):
             return render_export_status(
                 request,
                 task_id=task_id,
-                download_url=reverse("organization_directory:contact_export_download", args=(task_id,)),
-                export_status_url=reverse("organization_directory:contact_export_status", args=(task_id,)),
+                download_url=reverse("organization_directory:export_download", args=(task_id,)),
+                export_status_url=reverse("organization_directory:export_status", args=(task_id,)),
                 ownership_check=lambda request, task_meta: _check_export_requester(
                     request, task_meta.get("args") or []
                 ),
@@ -612,16 +630,22 @@ class ContactExportStatusView(LLODirectoryAccessMixin, View):
             return render(
                 request,
                 "organization/directory/export_unavailable.html",
-                {"contacts_url": reverse("organization_directory:contacts")},
+                {"listing_url": reverse("organization_directory:list")},
             )
 
 
-class ContactExportDownloadView(LLODirectoryAccessMixin, View):
+class DirectoryExportDownloadView(LLODirectoryAccessMixin, View):
+    """Serves any directory export's file, to the user who started it."""
+
     http_method_names = ["get"]
 
     def get(self, request, task_id):
-        _check_export_requester(request, AsyncResult(task_id).args or [])
-        return download_export_file(task_id=task_id, filename_without_ext=f"contacts_{date.today().isoformat()}")
+        task = AsyncResult(task_id)
+        _check_export_requester(request, task.args or [])
+        # The export tasks save files named "<listing>-<uuid>.<format>", e.g. "contacts-….csv".
+        saved_name = task.result if isinstance(task.result, str) else ""
+        listing = saved_name.split("-", 1)[0] or "export"
+        return download_export_file(task_id=task_id, filename_without_ext=f"{listing}_{date.today().isoformat()}")
 
 
 def _check_export_requester(request, task_args):

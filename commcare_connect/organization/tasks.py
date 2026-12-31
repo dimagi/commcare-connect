@@ -70,9 +70,14 @@ def export_contacts(query_string, user_id, export_format):
     """
     contacts = Contact.objects.select_related("organization").order_by("name")
     filterset = ContactFilterSet(QueryDict(query_string), queryset=contacts)
-    content = TableExport(export_format, ContactExportTable(filterset.qs)).export()
+    return _save_export("contacts", ContactExportTable(filterset.qs), export_format)
+
+
+def _save_export(name, table, export_format):
+    """Saves ``table`` as an ``export_format`` file whose name starts with ``name``, returning the file name."""
+    content = TableExport(export_format, table).export()
     if isinstance(content, str):
         # CSV comes back as text. Encoding it here keeps names with accents or other non-ASCII
         # characters intact, rather than leaving the encoding to the storage backend's default.
         content = content.encode()
-    return get_export_storage().save(f"contacts-{uuid.uuid4()}.{export_format}", ContentFile(content))
+    return get_export_storage().save(f"{name}-{uuid.uuid4()}.{export_format}", ContentFile(content))

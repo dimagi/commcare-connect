@@ -1,0 +1,26 @@
+{% load i18n %}
+{% comment %}
+  A listing's export button and modal, or the progress of the export it started.
+  Takes modal_title, export_label and export_help_text; the view's context gives export_url, export_status_url
+  and export_form.
+{% endcomment %}
+{% if export_status_url %}
+  <div hx-get="{{ export_status_url }}"
+       hx-trigger="load"
+       hx-swap="outerHTML">
+    <div class="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-brand-indigo"></div>
+    <span class="sr-only">{% translate "Loading..." %}</span>
+  </div>
+{% else %}
+  <div x-data="{ showExportModal: false }">
+    <button type="button"
+            class="button-icon shadow-sm"
+            @click="showExportModal = true"
+            aria-label="{{ export_label }}">
+      <i class="fa-solid fa-download text-brand-deep-purple"
+         aria-hidden="true"></i>
+    </button>
+    {% querystring as export_qs %}
+    {% include "components/worker_page/export_modal.html" with modal_name="showExportModal" modal_title=modal_title export_url=export_url|add:export_qs export_form=export_form export_help_text=export_help_text %}
+  </div>
+{% endif %}
