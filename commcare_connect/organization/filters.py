@@ -48,6 +48,11 @@ class AlwaysBoundFilterSet(django_filters.FilterSet):
         super().__init__(data if data is not None else {}, *args, **kwargs)
 
 
+def organization_test_toggle(field_name):
+    """A toggle listing only the records of test organizations, which are left out while it is off."""
+    return ToggleFilter(field_name=field_name, label=_("Test Organization"), off_value=False)
+
+
 class DirectoryFilterSet(AlwaysBoundFilterSet):
     """A filterset for an LLO Directory listing, with a search box each subclass matches in `filter_by_search_term`."""
 
@@ -77,7 +82,7 @@ class OrganizationFilterSet(DirectoryFilterSet):
         label=_("Status"),
         widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("Any Status")}),
     )
-    test = ToggleFilter(field_name="is_test", label=_("Test"), off_value=False)
+    test = organization_test_toggle("is_test")
 
     class Meta:
         form = CSRFExemptForm
@@ -106,7 +111,7 @@ class ContactFilterSet(DirectoryFilterSet):
     )
     main_poc = ToggleFilter(field_name="is_main_poc", label=_("Main Point of Contact"))
     archived = ToggleFilter(field_name="is_archived", label=_("Archived"), off_value=False)
-    organization_test = ToggleFilter(field_name="organization__is_test", label=_("Test"), off_value=False)
+    organization_test = organization_test_toggle("organization__is_test")
 
     class Meta:
         form = CSRFExemptForm
@@ -134,7 +139,7 @@ class SolicitationDirectoryFilterSet(DirectoryFilterSet):
         label=_("Status"),
         widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("Any Status")}),
     )
-    organization_test = ToggleFilter(field_name="organization__is_test", label=_("Test"), off_value=False)
+    organization_test = organization_test_toggle("organization__is_test")
 
     class Meta:
         form = CSRFExemptForm
