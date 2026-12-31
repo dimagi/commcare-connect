@@ -260,9 +260,7 @@ class OrganizationChangeForm(OrganizationProfileForm):
 
 
 class OrganizationDirectoryForm(OrganizationProfileForm):
-    """Organization profile form requiring countries, regions and sectors, with status and agreement links."""
-
-    REQUIRED_FIELDS = ("name", "short_name", "countries", "regions", "primary_sectors")
+    """Organization profile form with status, agreement links and the test flag."""
 
     class Meta(OrganizationProfileForm.Meta):
         fields = (
@@ -308,8 +306,6 @@ class OrganizationDirectoryForm(OrganizationProfileForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.REQUIRED_FIELDS:
-            self.fields[field].required = True
         self.fields["status"].choices = [("", "—"), *OrganizationStatus.choices]
         self.fields["status"].label = value_with_icon_tooltip(
             self.fields["status"].label,

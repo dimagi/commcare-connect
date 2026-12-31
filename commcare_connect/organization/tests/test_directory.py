@@ -198,6 +198,12 @@ class TestOrganizationDirectoryForm:
         assert not form.is_valid()
         assert field in form.errors
 
+    def test_only_the_name_is_required(self):
+        form = OrganizationDirectoryForm(data={"name": "Umoja Health Trust", "has_used_connect": "False"})
+
+        assert form.is_valid(), form.errors
+        assert form.save().name == "Umoja Health Trust"
+
     def test_saves_all_fields(self, countries, sectors):
         form = OrganizationDirectoryForm(data=_form_data(countries, sectors))
 
