@@ -8,11 +8,13 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from commcare_connect.opportunity.models import Country
+from commcare_connect.opportunity.tests.factories import OpportunityFactory
 from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
 from commcare_connect.organization.forms import ContactForm, ContactPocChangeForm, OrganizationDirectoryForm
 from commcare_connect.organization.models import Contact, Organization, OrganizationStatus, PrimarySector
 from commcare_connect.organization.tables import ContactDirectoryTable, OrganizationDirectoryTable
 from commcare_connect.organization.tasks import export_contacts
+from commcare_connect.program.tests.factories import ProgramFactory
 from commcare_connect.users.tests.factories import ContactFactory, OrganizationFactory
 from commcare_connect.utils.celery import get_export_storage
 
@@ -285,22 +287,50 @@ class TestOrganizationFormViews:
         assert "HX-Redirect" not in response.headers
         assert response.context["form"].errors["name"]
 
-    @pytest.mark.parametrize("url_name", ["organization_directory:create", "organization_directory:edit"])
+    def test_associations_list_the_programs_and_opportunities(self, client, user_with_directory_access):
+        org = OrganizationFactory()
+        ProgramFactory.create_batch(6, organization=org)
+        OpportunityFactory(organization=org, is_test=False, name="Malaria Round 2")
+        client.force_login(user_with_directory_access)
+
+        response = client.get(reverse("organization_directory:associations", args=(org.slug,)), HTTP_HX_REQUEST="true")
+
+        content = response.content.decode()
+        assert "Show all (6)" in content
+        assert "Malaria Round 2" in content
+        assert "Show all (1)" not in content
+
+    def test_edit_form_leaves_out_the_programs_and_opportunities(self, client, user_with_directory_access):
+        org = OrganizationFactory()
+        OpportunityFactory(organization=org, is_test=False, name="Malaria Round 2")
+        client.force_login(user_with_directory_access)
+
+        response = client.get(reverse("organization_directory:edit", args=(org.slug,)), HTTP_HX_REQUEST="true")
+
+        assert "Malaria Round 2" not in response.content.decode()
+
+    @pytest.mark.parametrize(
+        "url_name",
+        ["organization_directory:create", "organization_directory:edit", "organization_directory:associations"],
+    )
     def test_direct_visit_redirects_to_the_listing(self, client, user_with_directory_access, url_name):
         org = OrganizationFactory()
         client.force_login(user_with_directory_access)
-        args = (org.slug,) if url_name.endswith("edit") else ()
+        args = () if url_name.endswith("create") else (org.slug,)
 
         response = client.get(reverse(url_name, args=args))
 
         assert response.status_code == 302
         assert response.url == reverse("organization_directory:list")
 
-    @pytest.mark.parametrize("url_name", ["organization_directory:create", "organization_directory:edit"])
+    @pytest.mark.parametrize(
+        "url_name",
+        ["organization_directory:create", "organization_directory:edit", "organization_directory:associations"],
+    )
     def test_requires_permission(self, client, user, url_name):
         org = OrganizationFactory()
         client.force_login(user)
-        args = (org.slug,) if url_name.endswith("edit") else ()
+        args = () if url_name.endswith("create") else (org.slug,)
 
         assert client.get(reverse(url_name, args=args)).status_code == 403
 

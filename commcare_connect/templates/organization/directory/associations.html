@@ -1,0 +1,37 @@
+{% load i18n %}
+{% comment %}
+  A read-only list of the programs or opportunities an organization takes part in. The 5 newest show;
+  "Show all" reveals the rest in place.
+{% endcomment %}
+<section class="mt-6 border-t border-gray-200 pt-4"
+         x-data="{ showAll: false }">
+  <h3 class="title">{{ title }}</h3>
+  {% if associations %}
+    <ul class="mt-2 divide-y divide-gray-100">
+      {% for association in associations %}
+        <li class="flex items-start justify-between gap-3 py-2"
+            {% if forloop.counter > 5 %}x-show="showAll" x-cloak{% endif %}>
+          <div>
+            {% if association.url %}
+              <a href="{{ association.url }}" class="text-brand-indigo underline">{{ association.name }}</a>
+            {% else %}
+              <span>{{ association.name }}</span>
+            {% endif %}
+            <p class="hint">{{ association.roles|join:", " }}</p>
+          </div>
+          {% if association.status %}<span class="badge badge-sm label">{{ association.status }}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if associations|length > 5 %}
+      <button type="button" class="button-text" @click="showAll = !showAll">
+        <span x-show="!showAll">
+          {% blocktranslate with count=associations|length %}Show all ({{ count }}){% endblocktranslate %}
+        </span>
+        <span x-show="showAll" x-cloak>{% translate "Show fewer" %}</span>
+      </button>
+    {% endif %}
+  {% else %}
+    <p class="hint mt-2">{{ empty_text }}</p>
+  {% endif %}
+</section>

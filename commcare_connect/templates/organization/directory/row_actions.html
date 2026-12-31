@@ -2,6 +2,15 @@
 <div class="flex items-center gap-3">
   <button type="button"
           class="button-icon"
+          hx-get="{% url 'organization_directory:associations' record.slug %}"
+          hx-target="#directory-form"
+          aria-label="{% blocktranslate with name=record.name %}Programs and opportunities of {{ name }}{% endblocktranslate %}"
+          x-data
+          x-tooltip.raw="{% translate 'Programs and opportunities' %}">
+    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+  </button>
+  <button type="button"
+          class="button-icon"
           hx-get="{% url 'organization_directory:edit' record.slug %}?next={{ request.get_full_path|urlencode }}"
           hx-target="#directory-form"
           aria-label="{% blocktranslate with name=record.name %}Edit {{ name }}{% endblocktranslate %}"

@@ -1,0 +1,20 @@
+{% load i18n %}
+<div class="flex justify-between items-start mb-4">
+  <div>
+    <h2 id="directory-form-title"
+        class="text-xl font-bold text-brand-deep-purple">{% translate "Programs and Opportunities" %}</h2>
+    <p class="hint">{{ object.name }}</p>
+  </div>
+  <button type="button"
+          class="button-icon"
+          @click="formOpen = false"
+          aria-label="{% translate 'Close dialog' %}">
+    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+  </button>
+</div>
+{% translate "Programs" as programs_title %}
+{% translate "Not part of any program." as programs_empty_text %}
+{% include "organization/directory/associations.html" with title=programs_title associations=program_associations empty_text=programs_empty_text %}
+{% translate "Opportunities" as opportunities_title %}
+{% translate "Hasn't run or supervised any opportunity." as opportunities_empty_text %}
+{% include "organization/directory/associations.html" with title=opportunities_title associations=opportunity_associations empty_text=opportunities_empty_text %}
