@@ -8,11 +8,14 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from commcare_connect.opportunity.models import Country
+from commcare_connect.opportunity.tests.factories import DeliveryTypeFactory, OpportunityFactory
 from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
 from commcare_connect.organization.forms import ContactForm, ContactPocChangeForm, OrganizationDirectoryForm
+from commcare_connect.organization.interventions import with_interventions
 from commcare_connect.organization.models import Contact, Organization, OrganizationStatus, PrimarySector
 from commcare_connect.organization.tables import ContactDirectoryTable, OrganizationDirectoryTable
 from commcare_connect.organization.tasks import export_contacts
+from commcare_connect.program.tests.factories import ProgramFactory
 from commcare_connect.users.tests.factories import ContactFactory, OrganizationFactory
 from commcare_connect.utils.celery import get_export_storage
 
@@ -81,6 +84,21 @@ class TestOrganizationFilterSet:
 
 
 @pytest.mark.django_db
+def test_interventions_filter_finds_organizations_that_delivered_them(delivery_types):
+    chc, malaria, test_only = OrganizationFactory(), OrganizationFactory(), OrganizationFactory()
+    _implement(chc, delivery_types["chc"])
+    _implement(malaria, delivery_types["malaria"])
+    _implement(test_only, delivery_types["chc"], is_test=True)
+
+    assert _filtered_organizations({"interventions": [delivery_types["chc"].pk]}) == {chc, test_only}
+    assert _filtered_organizations({"interventions": [delivery_types["chc"].pk, delivery_types["malaria"].pk]}) == {
+        chc,
+        malaria,
+        test_only,
+    }
+
+
+@pytest.mark.django_db
 class TestOrganizationListAccess:
     def test_requires_permission(self, client, user):
         client.force_login(user)
@@ -144,6 +162,34 @@ def test_organizations_with_equal_flws_managed_keep_a_stable_order(order_by):
     table = OrganizationDirectoryTable(Organization.objects.all(), order_by=order_by)
 
     assert [row.record for row in table.rows] == [first, second]
+
+
+@pytest.fixture
+def delivery_types(db):
+    return {
+        "chc": DeliveryTypeFactory(name="Child Health Campaign", slug="chc"),
+        "malaria": DeliveryTypeFactory(name="Malaria", slug="malaria"),
+        "nutrition": DeliveryTypeFactory(name="Nutrition", slug="nutrition"),
+    }
+
+
+def _implement(organization, delivery_type, is_test=False):
+    OpportunityFactory(organization=organization, program=ProgramFactory(delivery_type=delivery_type), is_test=is_test)
+
+
+@pytest.mark.django_db
+def test_interventions_column_lists_what_each_organization_delivered(delivery_types):
+    implementer, newcomer = OrganizationFactory(), OrganizationFactory()
+    _implement(implementer, delivery_types["malaria"])
+    _implement(implementer, delivery_types["chc"])
+    _implement(implementer, delivery_types["chc"])
+    _implement(implementer, delivery_types["nutrition"], is_test=True)
+    organizations = with_interventions(Organization.objects.filter(pk__in=[implementer.pk, newcomer.pk]))
+
+    rows = {row.record: row for row in OrganizationDirectoryTable(organizations).rows}
+
+    assert rows[implementer].get_cell("interventions") == "Child Health Campaign, Malaria, Nutrition"
+    assert rows[newcomer].get_cell("interventions") == "—"
 
 
 @pytest.mark.django_db
