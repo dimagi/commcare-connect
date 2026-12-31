@@ -15,6 +15,9 @@
   {% translate "All organizations in the Connect network." %}
 {% endblock subheading %}
 {% block header_actions %}
+  {% translate "Export organizations" as export_label %}
+  {% translate "Exports the organizations matching the current filters." as export_help_text %}
+  {% include "organization/directory/export_action.html" with modal_title=_("Export Organizations") export_label=export_label export_help_text=export_help_text %}
   <button type="button"
           class="button button-md primary-dark"
           hx-get="{% url 'organization_directory:create' %}?next={{ request.get_full_path|urlencode }}"

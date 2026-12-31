@@ -15,7 +15,7 @@ from commcare_connect.organization.filters import ContactFilterSet, Organization
 from commcare_connect.organization.forms import ContactForm, ContactPocChangeForm, OrganizationDirectoryForm
 from commcare_connect.organization.models import Contact, Organization, OrganizationStatus, PrimarySector
 from commcare_connect.organization.tables import ContactDirectoryTable, OrganizationDirectoryTable
-from commcare_connect.organization.tasks import export_contacts
+from commcare_connect.organization.tasks import export_contacts, export_organizations
 from commcare_connect.users.tests.factories import ContactFactory, OrganizationFactory
 from commcare_connect.utils.celery import CELERY_TASK_SUCCESS, get_export_storage
 
@@ -637,10 +637,7 @@ class TestExportContacts:
         ContactFactory(name="Peter Otieno")
         ContactFactory(name="Grace Archived", is_archived=True)
 
-        with mock.patch.dict("sys.modules", {"commcare_connect.utils.storages": None}):
-            saved_name = export_contacts("search=grace", user_id=1, export_format="csv")
-            with get_export_storage().open(saved_name) as saved:
-                rows = saved.read().decode().splitlines()
+        rows = _exported_rows(export_contacts, "search=grace")
 
         assert rows[0].startswith("Contact Name,Organization,Role / Title,Main Point of Contact")
         assert len(rows) == 2
@@ -650,10 +647,7 @@ class TestExportContacts:
     def test_text_cannot_become_a_spreadsheet_formula(self):
         ContactFactory(name="=HYPERLINK(1)", phone="+254 722 118 340", email="grace@example.com")
 
-        with mock.patch.dict("sys.modules", {"commcare_connect.utils.storages": None}):
-            saved_name = export_contacts("", user_id=1, export_format="csv")
-            with get_export_storage().open(saved_name) as saved:
-                row = saved.read().decode().splitlines()[1]
+        row = _exported_rows(export_contacts)[1]
 
         assert row.startswith("'=HYPERLINK(1),")
         assert ",grace@example.com,'+254 722 118 340," in row
@@ -669,30 +663,92 @@ class TestExportContacts:
 
 
 @pytest.mark.django_db
-class TestContactExportViews:
+class TestExportOrganizations:
+    def test_exports_the_filtered_organizations_that_are_not_test_ones(self, countries, sectors):
+        umoja = OrganizationFactory(name="Umoja Health Trust", short_name="UCHT", status=OrganizationStatus.ACTIVE)
+        umoja.countries.add(countries["KEN"], countries["TZA"])
+        umoja.primary_sectors.add(sectors["health"])
+        OrganizationFactory(name="Umoja Test Organization", is_test=True)
+        OrganizationFactory(name="Another Organization")
+
+        rows = _exported_rows(export_organizations, "search=umoja")
+
+        assert rows[0].startswith("Name,Short Name,Status,Countries of Operation")
+        assert len(rows) == 2
+        assert rows[1].startswith('Umoja Health Trust,UCHT,Active,"Kenya, United Republic of Tanzania",')
+        assert ",Health," in rows[1]
+
+    def test_text_cannot_become_a_spreadsheet_formula(self):
+        OrganizationFactory(name="=HYPERLINK(1)")
+
+        row = _exported_rows(export_organizations)[1]
+
+        assert row.startswith("'=HYPERLINK(1),")
+
+
+def _exported_rows(export_task, query_string=""):
+    """The lines of the CSV file ``export_task`` saves for the listing filtered by ``query_string``."""
+    with mock.patch.dict("sys.modules", {"commcare_connect.utils.storages": None}):
+        saved_name = export_task(query_string, user_id=1, export_format="csv")
+        with get_export_storage().open(saved_name) as saved:
+            return saved.read().decode().splitlines()
+
+
+DIRECTORY_EXPORTS = [
+    pytest.param(
+        export_contacts,
+        "organization_directory:contact_export",
+        "organization_directory:contacts",
+        "Export Contacts",
+        id="contacts",
+    ),
+    pytest.param(
+        export_organizations,
+        "organization_directory:organization_export",
+        "organization_directory:list",
+        "Export Organizations",
+        id="organizations",
+    ),
+]
+
+
+@pytest.mark.django_db
+class TestDirectoryExportViews:
+    @pytest.mark.parametrize("export_task, export_url_name, listing_url_name, modal_title", DIRECTORY_EXPORTS)
     def test_starts_the_export_with_the_listing_filters(
-        self, client, user_with_directory_access, django_capture_on_commit_callbacks
+        self,
+        client,
+        user_with_directory_access,
+        django_capture_on_commit_callbacks,
+        export_task,
+        export_url_name,
+        listing_url_name,
+        modal_title,
     ):
         client.force_login(user_with_directory_access)
-        url = f"{reverse('organization_directory:contact_export')}?search=grace"
+        url = f"{reverse(export_url_name)}?search=grace"
 
-        with mock.patch.object(export_contacts, "apply_async") as apply_async:
+        with mock.patch.object(export_task, "apply_async") as apply_async:
             with django_capture_on_commit_callbacks(execute=True):
                 response = client.post(url, {"format": "xlsx"})
 
         task_id = parse_qs(urlparse(response.url).query)["export_task_id"][0]
+        assert urlparse(response.url).path == reverse(listing_url_name)
         apply_async.assert_called_once_with(
             args=("search=grace", user_with_directory_access.pk, "xlsx"), task_id=task_id
         )
 
-    def test_listing_offers_the_export_modal_with_the_listing_filters(self, client, user_with_directory_access):
+    @pytest.mark.parametrize("export_task, export_url_name, listing_url_name, modal_title", DIRECTORY_EXPORTS)
+    def test_listing_offers_the_export_modal_with_the_listing_filters(
+        self, client, user_with_directory_access, export_task, export_url_name, listing_url_name, modal_title
+    ):
         client.force_login(user_with_directory_access)
 
-        response = client.get(reverse("organization_directory:contacts"), {"search": "grace"})
+        response = client.get(reverse(listing_url_name), {"search": "grace"})
 
         content = response.content.decode()
-        assert "Export Contacts" in content
-        assert f'action="{reverse("organization_directory:contact_export")}?search=grace"' in content
+        assert modal_title in content
+        assert f'action="{reverse(export_url_name)}?search=grace"' in content
 
     def test_rejects_an_unsupported_format(self, client, user_with_directory_access):
         client.force_login(user_with_directory_access)

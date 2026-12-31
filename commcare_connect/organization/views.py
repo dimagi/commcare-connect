@@ -62,7 +62,7 @@ from commcare_connect.organization.tables import (
     PendingInviteTable,
     SolicitationDirectoryTable,
 )
-from commcare_connect.organization.tasks import export_contacts, send_org_invite
+from commcare_connect.organization.tasks import export_contacts, export_organizations, send_org_invite
 from commcare_connect.program.utils import AccessLevel, org_access_level_from_request
 from commcare_connect.solicitation.models import Solicitation, SolicitationReviewer
 from commcare_connect.users.helpers import remember_organization
@@ -434,6 +434,7 @@ class OrganizationListView(LLODirectoryListView):
     template_name = "organization/directory/organization_list.html"
     tab_title = gettext_lazy("Organizations")
     tab_url_name = "organization_directory:list"
+    export_url_name = "organization_directory:organization_export"
 
     def get_queryset(self):
         return Organization.objects.prefetch_related("countries", "primary_sectors").order_by("-date_created")
@@ -601,6 +602,11 @@ class DirectoryExportView(LLODirectoryAccessMixin, View):
         filters = request.GET.copy()
         filters["export_task_id"] = task_id
         return redirect(f"{reverse(self.list_url_name)}?{filters.urlencode()}")
+
+
+class OrganizationExportView(DirectoryExportView):
+    task = export_organizations
+    list_url_name = "organization_directory:list"
 
 
 class ContactExportView(DirectoryExportView):

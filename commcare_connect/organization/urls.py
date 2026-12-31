@@ -19,6 +19,7 @@ urlpatterns = [
 directory_urlpatterns = [
     path("", views.OrganizationListView.as_view(), name="list"),
     path("new/", views.OrganizationCreateView.as_view(), name="create"),
+    path("export/", views.OrganizationExportView.as_view(), name="organization_export"),
     path("contacts/", views.ContactListView.as_view(), name="contacts"),
     path("contacts/new/", views.ContactCreateView.as_view(), name="contact_create"),
     path("contacts/poc-warning/", views.ContactPocWarningView.as_view(), name="contact_poc_warning"),

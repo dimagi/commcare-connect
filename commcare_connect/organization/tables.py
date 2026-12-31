@@ -222,6 +222,36 @@ class ContactExportTable(tables.Table):
         return _("Yes") if value else _("No")
 
 
+class OrganizationExportTable(tables.Table):
+    name = SpreadsheetSafeColumn(verbose_name=_("Name"))
+    short_name = SpreadsheetSafeColumn(verbose_name=_("Short Name"))
+    status = columns.Column(verbose_name=_("Status"))
+    countries = columns.ManyToManyColumn(verbose_name=_("Countries of Operation"))
+    regions = SpreadsheetSafeColumn(verbose_name=_("Regions / States of Operation"))
+    primary_sectors = columns.ManyToManyColumn(verbose_name=_("Primary Sector(s)"))
+    year_of_establishment = columns.Column(verbose_name=_("Year of Establishment"))
+    has_used_connect = columns.BooleanColumn(verbose_name=_("Has Used Connect"))
+    team_size = columns.Column(verbose_name=_("Org Team Size"))
+    flws_managed = columns.Column(verbose_name=_("No. of FLWs Managed"))
+    website = SpreadsheetSafeColumn(verbose_name=_("Website"))
+    office_address = SpreadsheetSafeColumn(verbose_name=_("Office Address"))
+    contact_emails = SpreadsheetSafeColumn(verbose_name=_("Email Addresses"))
+    eoi_links = SpreadsheetSafeColumn(verbose_name=_("EOI Links"))
+    latest_msa_link = SpreadsheetSafeColumn(verbose_name=_("Latest MSA Link"))
+    latest_work_order_link = SpreadsheetSafeColumn(verbose_name=_("Latest Work Order Link"))
+    notes = SpreadsheetSafeColumn(verbose_name=_("Organization Notes"))
+    is_test = columns.BooleanColumn(verbose_name=_("Test Organization?"))
+
+    def value_status(self, record):
+        return record.get_status_display()
+
+    def value_has_used_connect(self, value):
+        return _("Yes") if value else _("No")
+
+    def value_is_test(self, value):
+        return _("Yes") if value else _("No")
+
+
 class PrimarySectorTable(ManagedOptionTable):
     organization_count = columns.Column(verbose_name=_("Organizations"), attrs=STAT_COLUMN_ATTRS)
 
