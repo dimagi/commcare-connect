@@ -203,6 +203,11 @@ class TestOrganizationDirectoryForm:
         assert form.is_valid(), form.errors
         assert form.save().name == "Umoja Health Trust"
 
+    def test_office_address_takes_several_lines(self):
+        form = OrganizationDirectoryForm()
+
+        assert form["office_address"].as_widget().startswith("<textarea")
+
     def test_saves_all_fields(self, countries, sectors):
         form = OrganizationDirectoryForm(data=_form_data(countries, sectors))
 
