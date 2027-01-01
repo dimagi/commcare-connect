@@ -214,7 +214,7 @@ Staging runs the `autostaging` branch: `main` with every branch listed in
 [`commcare-connect-staging.yml`](https://github.com/dimagi/staging-branches/blob/main/commcare-connect-staging.yml)
 merged in. The `rebuild-staging` workflow rebuilds and deploys it when a listed branch gets a push or the list changes,
 and removes branches from the list once they are merged to `main`. A git conflict, an error from `manage.py check`, or a
-migration problem found by `makemigrations --check` (such as two branches adding a migration to the same app) stops the
+migration problem found by `makemigrations --check` (such as a model change without a migration) stops the
 rebuild before `autostaging` is pushed; staging keeps its current version until the list builds again.
 
 The failure is posted to the staging deploy Slack channel by `deploy/staging_report.py`, which names the branches that
@@ -232,6 +232,23 @@ It checks the branch is pushed, runs a trial build to catch conflicts, and puts 
 two listed branches) above the branches it contains. Options: `--branch <name>`, `--yes`, `--skip-trial`.
 
 `deploy/rebuildstaging --no-push` runs the same build locally without pushing.
+
+### Migration conflicts on staging
+
+Two listed branches that add a migration to the same app conflict on that app's `max_migration.txt` (see
+[Migrations](https://github.com/dimagi/commcare-connect/blob/main/README.md#migrations)). Resolve it in a
+compatibility branch that keeps both migrations and joins them with a merge migration:
+
+```bash
+git checkout -b a+b a
+git merge b                      # stops on <app>/migrations/max_migration.txt
+git checkout --ours commcare_connect/<app>/migrations/max_migration.txt
+./manage.py makemigrations <app> --merge --skip-checks   # also points max_migration.txt at the merge migration
+git add commcare_connect/<app>/migrations/ && git commit --no-edit
+```
+
+The merge migration stays in the compatibility branch and never reaches `main`. Don't use `rebase_migration` here: it
+renames one branch's migration, so staging's database would record a name that branch doesn't have.
 
 ### Deploy labels on PRs
 
