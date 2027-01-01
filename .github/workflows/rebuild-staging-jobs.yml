@@ -81,7 +81,7 @@ jobs:
           DJANGO_SETTINGS_MODULE: config.settings.test
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: |
-          # Two staged branches that each add a migration to the same app give it two leaf nodes
+          # Two branches adding a migration to the same app already conflict on max_migration.txt in the build above
           set -o pipefail
           uv run python manage.py makemigrations --check --dry-run 2>&1 | tee migrations.log
 

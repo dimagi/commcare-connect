@@ -58,3 +58,5 @@ STORAGES["staticfiles"]["BACKEND"] = "django.contrib.staticfiles.storage.StaticF
 # ------------------------------------------------------------------------------
 # Not in base: it imports dev-only packages. Installed here so CI runs every simulation scenario.
 INSTALLED_APPS += ["commcare_connect.simulation"]  # noqa: F405
+# Dev-only, like simulation. Installed here so CI's `manage.py check` verifies every max_migration.txt.
+INSTALLED_APPS += ["django_linear_migrations"]
