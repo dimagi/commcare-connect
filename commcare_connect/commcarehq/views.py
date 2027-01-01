@@ -14,6 +14,7 @@ from commcare_connect.commcarehq.const import (
     APP_PLACEHOLDER_CHOICE,
     DOMAIN_PLACEHOLDER_CHOICE,
 )
+from commcare_connect.commcarehq.serializers import ApplicationOptionsQuerySerializer, DomainOptionsQuerySerializer
 from commcare_connect.opportunity.models import HQApiKey, Opportunity
 from commcare_connect.utils.commcarehq_api import (
     CommCareHQAccessDenied,
@@ -38,12 +39,12 @@ class OptionsUnavailable(Exception):
 @require_GET
 @login_required
 def get_domains(request):
-    hq_server = request.GET.get("hq_server")
-    api_key_id = request.GET.get("api_key")
-    if not hq_server or not api_key_id:
+    query = DomainOptionsQuerySerializer(data=request.GET)
+    if not query.is_valid():
         return render_options([DOMAIN_PLACEHOLDER_CHOICE])
+    params = query.validated_data
     try:
-        options = domain_options(get_users_api_key(request, hq_server, api_key_id))
+        options = domain_options(get_users_api_key(request, params["hq_server"], params["api_key"]))
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
@@ -53,13 +54,16 @@ def get_domains(request):
 @require_GET
 @login_required
 def get_application(request):
-    hq_server = request.GET.get("hq_server")
-    api_key_id = request.GET.get("api_key")
-    domain = request.GET.get("learn_app_domain") or request.GET.get("deliver_app_domain")
-    if not hq_server or not api_key_id or not domain:
+    query = ApplicationOptionsQuerySerializer(data=request.GET)
+    if not query.is_valid():
         return render_options([APP_DOMAIN_PLACEHOLDER_CHOICE])
+    params = query.validated_data
     try:
-        options = application_options(get_users_api_key(request, hq_server, api_key_id), domain)
+        options = application_options(
+            get_users_api_key(request, params["hq_server"], params["api_key"]),
+            params["domain"],
+            editing_opportunity_id=params["opportunity"],
+        )
     except OptionsUnavailable as e:
         options = [("", e.message)]
     return render_options(options)
@@ -77,15 +81,12 @@ def get_users_api_key(request, hq_server, api_key_id):
     """Return the user's own API key with this ID.
 
     The Edit page can show the opportunity's current key though a colleague added it. The selects only ever use
-    the user's own keys, so for any other key (or an ID that isn't a number) they say what to do instead."""
-    try:
-        api_key = (
-            HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
-            .select_related("hq_server", "user")
-            .first()
-        )
-    except (TypeError, ValueError):
-        api_key = None
+    the user's own keys, so for any other key they say what to do instead."""
+    api_key = (
+        HQApiKey.objects.filter(id=api_key_id, hq_server=hq_server, user=request.user)
+        .select_related("hq_server", "user")
+        .first()
+    )
     if api_key is None:
         raise OptionsUnavailable(_("Select one of your own API keys to load project spaces and apps."))
     return api_key
@@ -108,9 +109,10 @@ def domain_options(api_key):
     return [("", _("Select a Domain.")), *((domain, domain) for domain in domains)]
 
 
-def application_options(api_key, domain):
+def application_options(api_key, domain, editing_opportunity_id=None):
     """Return the `(value, label)` options for an app select, leaving out apps that active opportunities already
-    use."""
+    use. The opportunity being edited (`editing_opportunity_id`, a UUID or None) doesn't count, so its own apps stay on
+    offer when the selects reload."""
     # The domain goes into the HQ URL path, so text like "../" must never reach HQ.
     if not is_valid_hq_domain_name(domain):
         raise OptionsUnavailable(_("This isn't a valid project space name. Select another domain."))
@@ -129,19 +131,24 @@ def application_options(api_key, domain):
     if not applications:
         raise OptionsUnavailable(_("No apps found in this project space."))
 
-    used_app_ids = _app_ids_used_by_active_opportunities(domain)
+    used_app_ids = _app_ids_used_by_active_opportunities(domain, exclude_opportunity_id=editing_opportunity_id)
     available = [(json.dumps(app), app["name"]) for app in applications if app["id"] not in used_app_ids]
     if not available:
         raise OptionsUnavailable(_("All apps in this project space are already used by active opportunities."))
     return [APP_PLACEHOLDER_CHOICE, *available]
 
 
-def _app_ids_used_by_active_opportunities(domain):
-    active_opp_apps = Opportunity.objects.filter(
+def _app_ids_used_by_active_opportunities(domain, exclude_opportunity_id=None):
+    active_opps = Opportunity.objects.filter(
         Q(learn_app__cc_domain=domain) | Q(deliver_app__cc_domain=domain),
         active=True,
         end_date__gte=datetime.date.today(),
-    ).values_list("learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id")
+    )
+    if exclude_opportunity_id is not None:
+        active_opps = active_opps.exclude(opportunity_id=exclude_opportunity_id)
+    active_opp_apps = active_opps.values_list(
+        "learn_app__cc_domain", "learn_app__cc_app_id", "deliver_app__cc_domain", "deliver_app__cc_app_id"
+    )
     used_app_ids = set()
     for learn_domain, learn_app_id, deliver_domain, deliver_app_id in active_opp_apps:
         if learn_domain == domain:
