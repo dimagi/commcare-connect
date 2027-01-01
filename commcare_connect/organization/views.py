@@ -26,7 +26,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.http import require_GET
-from django.views.generic import CreateView, FormView, UpdateView, View
+from django.views.generic import CreateView, DetailView, FormView, UpdateView, View
 from django.views.generic.detail import SingleObjectMixin
 from django_filters.views import FilterView
 from django_tables2 import RequestConfig, SingleTableMixin
@@ -37,6 +37,7 @@ from waffle.mixins import WaffleSwitchMixin
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.opportunity.forms import ExportFormatForm
 from commcare_connect.opportunity.helpers import opportunities_orphaned_by_removal
+from commcare_connect.organization.associations import opportunity_associations, program_associations
 from commcare_connect.organization.context_selector import selector_tree
 from commcare_connect.organization.decorators import org_admin_access_required, org_profile_edit_access_required
 from commcare_connect.organization.filters import (
@@ -458,11 +459,10 @@ class SolicitationDirectoryListView(WaffleSwitchMixin, LLODirectoryListView):
         return Solicitation.objects.select_related("organization", "program").order_by("-date_created")
 
 
-class LLODirectoryFormMixin(LLODirectoryAccessMixin):
-    """Serves an add/edit form as a modal fragment to htmx; other requests are sent to `list_url_name`."""
+class LLODirectoryModalMixin(LLODirectoryAccessMixin):
+    """Serves a page as a modal fragment to htmx; other requests are sent to `list_url_name`."""
 
     list_url_name = None
-    success_message = None
 
     def get(self, request, *args, **kwargs):
         if not request.htmx:
@@ -477,6 +477,12 @@ class LLODirectoryFormMixin(LLODirectoryAccessMixin):
         ):
             return next_url
         return reverse(self.list_url_name)
+
+
+class LLODirectoryFormMixin(LLODirectoryModalMixin):
+    """Serves an add/edit form as a modal fragment to htmx."""
+
+    success_message = None
 
     def form_valid(self, form):
         if not form.instance.pk:
@@ -502,6 +508,21 @@ class OrganizationCreateView(OrganizationDirectoryFormMixin, CreateView):
 
 class OrganizationUpdateView(OrganizationDirectoryFormMixin, UpdateView):
     success_message = gettext_lazy("Organization {name} updated.")
+
+
+class OrganizationAssociationsView(LLODirectoryModalMixin, DetailView):
+    """The programs and opportunities an organization takes part in, read-only."""
+
+    model = Organization
+    slug_field = "slug"
+    template_name = "organization/directory/organization_associations.html"
+    list_url_name = "organization_directory:list"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["program_associations"] = program_associations(self.object, self.request.user)
+        context["opportunity_associations"] = opportunity_associations(self.object, self.request.user)
+        return context
 
 
 class ContactFormMixin(LLODirectoryFormMixin):

@@ -35,4 +35,5 @@ directory_urlpatterns = [
     path("solicitations/", views.SolicitationDirectoryListView.as_view(), name="solicitations"),
     path("solicitations/new/", views.SolicitationDirectoryCreateView.as_view(), name="solicitation_create"),
     path("<slug:slug>/edit/", views.OrganizationUpdateView.as_view(), name="edit"),
+    path("<slug:slug>/associations/", views.OrganizationAssociationsView.as_view(), name="associations"),
 ]
