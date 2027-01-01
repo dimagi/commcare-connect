@@ -78,6 +78,7 @@ urlpatterns = [
     ),
     path("opportunity/<int:opp_id>/work_areas/", views.WorkAreaDataView.as_view(), name="work_area_data"),
     path("organizations/", views.OrganizationDataView.as_view(), name="organization_data"),
+    path("organization_merges/", views.OrganizationMergeDataView.as_view(), name="organization_merge_data"),
     path("llo_entity/", views.LLOEntityDataView.as_view(), name="llo_entity_data"),
     path(
         "opportunity/<int:opp_id>/work_area_groups/write/",

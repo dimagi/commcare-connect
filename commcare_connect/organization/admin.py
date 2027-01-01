@@ -157,7 +157,7 @@ class OrganizationAdmin(admin.ModelAdmin):
         # Captured up front: ``source.delete()`` clears the instance's pk, and the log entry needs it.
         source_pk, source_repr = source.pk, str(source)
         try:
-            summary = merge_organizations(source, target)
+            summary = merge_organizations(source, target, merged_by=request.user)
         except MergeNotAllowed as error:
             self.message_user(request, str(error), messages.ERROR)
             return None

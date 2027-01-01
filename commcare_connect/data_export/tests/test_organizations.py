@@ -8,8 +8,9 @@ from rest_framework.request import Request
 from commcare_connect.data_export.tests.helpers import add_export_credentials, add_v2_header
 from commcare_connect.data_export.views.base import filter_modified_since
 from commcare_connect.opportunity.models import Country
+from commcare_connect.organization.merge import merge_organizations
 from commcare_connect.organization.models import Organization, OrganizationStatus, PrimarySector
-from commcare_connect.users.tests.factories import OrganizationFactory
+from commcare_connect.users.tests.factories import OrganizationFactory, UserFactory
 from commcare_connect.utils.tests.api import add_token_credentials
 
 
@@ -96,6 +97,29 @@ def test_filter_modified_since_includes_rows_changed_at_the_cutoff(api_rf):
     filtered = filter_modified_since(request, Organization.objects.order_by("pk"))
 
     assert list(filtered) == [at, after]
+
+
+@pytest.mark.django_db
+class TestOrganizationMergeDataView:
+    @property
+    def url(self):
+        return reverse("data_export:organization_merge_data")
+
+    def test_returns_merges_in_order(self, v2_llo_directory_management_client):
+        first, second, target = OrganizationFactory(), OrganizationFactory(), OrganizationFactory()
+        merge_organizations(first, target, merged_by=UserFactory())
+        merge_organizations(second, target, merged_by=UserFactory())
+
+        response = v2_llo_directory_management_client.get(self.url)
+
+        assert response.status_code == 200
+        rows = response.json()["results"]
+        assert [row["source_slug"] for row in rows] == [first.slug, second.slug]
+        expected_fields = {"id", "source_id", "source_slug", "source_name", "target_id", "target_slug", "merged_at"}
+        assert set(rows[0]) == expected_fields
+
+    def test_without_llo_directory_management_access_is_forbidden(self, v2_export_client):
+        assert v2_export_client.get(self.url).status_code == 403
 
 
 def test_llo_entity_is_deprecated_in_schema(admin_client):

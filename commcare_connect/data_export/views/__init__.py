@@ -25,6 +25,7 @@ from .opportunities import (
 from .organizations import (
     LLOEntityDataView,
     OrganizationDataView,
+    OrganizationMergeDataView,
     OrganizationProgramDataView,
     ProgramOpportunityDataView,
     ProgramOpportunityOrganizationDataView,
@@ -53,6 +54,7 @@ __all__ = [
     "OpportunityAccessCheckView",
     "OpportunityUserDataView",
     "OrganizationDataView",
+    "OrganizationMergeDataView",
     "OrganizationProgramDataView",
     "PaymentDataView",
     "ProgramOpportunityDataView",
