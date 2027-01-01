@@ -1,5 +1,7 @@
 > Only raise an issue you are confident is a real defect. This is a generated Django migration; most of it is boilerplate. Judge it against the deploy, not against general Python style.
 
+`docs/migrations.md` explains these rules to developers. Keep the two in step.
+
 #### Deploy Compatibility
 
 Each deploy runs `migrate_multi` once, from the Kamal `pre-deploy` hook (`deploy/.kamal/hooks/pre-deploy`), before the new containers start. The previous release keeps serving requests against the migrated schema until they are up, so every operation must be correct against both the old and the new code.
