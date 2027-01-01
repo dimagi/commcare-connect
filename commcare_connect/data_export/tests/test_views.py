@@ -22,6 +22,7 @@ from commcare_connect.data_export.serializer import WorkAreaBulkUpdateListSerial
 from commcare_connect.data_export.tests.helpers import (
     add_export_credentials,
     add_export_only_credentials,
+    add_v2_header,
     export_url,
 )
 from commcare_connect.data_export.views import ImplementationAreaBulkCreateView, WorkAreaBulkCreateView
@@ -91,25 +92,12 @@ def _assert_rejected(response, expected_error):
     assert expected_error in " ".join(response.json()["errors"]).lower()
 
 
-def _add_v2_header(api_client):
-    api_client.credentials(
-        **{**getattr(api_client, "_credentials", {}), "HTTP_ACCEPT": "application/json; version=2.0"}
-    )
-
-
-@pytest.fixture
-def v2_export_client(api_client, org_user_member):
-    add_export_credentials(api_client, org_user_member)
-    _add_v2_header(api_client)
-    return api_client
-
-
 @pytest.fixture
 def v2_write_client(api_client, org_user_admin):
     """Write endpoints additionally require org-admin (mirroring opp_manage_access_required on the
     equivalent htmx views), so member-level v2_export_client isn't enough for them."""
     add_export_credentials(api_client, org_user_admin)
-    _add_v2_header(api_client)
+    add_v2_header(api_client)
     return api_client
 
 
@@ -138,7 +126,7 @@ class TestTaskTypeDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:task_type_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -163,7 +151,7 @@ class TestAssignedTaskDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:assigned_task_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -358,7 +346,7 @@ class TestWorkAreaGroupDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:work_area_group_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -397,7 +385,7 @@ class TestWorkAreaDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:work_area_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -422,7 +410,7 @@ class TestImplementationAreaDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:implementation_area_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -729,7 +717,7 @@ class TestLLOEntityDataView:
         permission = Permission.objects.get(codename="llo_entity_internal_access")
         user.user_permissions.add(permission)
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:llo_entity_data")
         response = api_client.get(url)
         assert response.status_code == 200
@@ -743,14 +731,14 @@ class TestLLOEntityDataView:
         assert sorted(result["members"]) == sorted(org.get_member_emails())
 
     def test_requires_export_scope(self, api_client, user):
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:llo_entity_data")
         response = api_client.get(url)
         assert response.status_code == 401
 
     def test_requires_internal_access_permission(self, api_client, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:llo_entity_data")
         response = api_client.get(url)
         assert response.status_code == 404
@@ -800,7 +788,7 @@ class TestAuditReportDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:audit_report_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -870,7 +858,7 @@ class TestAuditReportEntryDataView:
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         url = reverse("data_export:audit_report_entry_data", kwargs={"opp_id": opportunity.id})
         response = api_client.get(url)
         assert response.status_code == 404
@@ -1147,13 +1135,13 @@ class TestWorkAreaGroupWriteView(BaseMicroplanningFlagTest):
 
     def test_requires_write_scope(self, api_client, opportunity, user):
         add_export_only_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         response = api_client.post(self.url(opportunity.id), data={"name": "new-name", "ward": "ward-a"})
         assert response.status_code == 403
 
     def test_returns_404_for_unauthorized_opportunity(self, api_client, opportunity, user):
         add_export_credentials(api_client, user)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         response = api_client.post(self.url(opportunity.id), data={"name": "new-name", "ward": "ward-a"})
         assert response.status_code == 404
 
@@ -1301,7 +1289,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
             admin = org.memberships.filter(role="admin").first().user
 
         add_export_credentials(api_client, admin)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         access = OpportunityAccessFactory(opportunity=pm_opportunity)
         area = WorkAreaFactory(opportunity=pm_opportunity, status=WorkAreaStatus.UNASSIGNED)
 
@@ -1388,7 +1376,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
     ):
         """PATCH as a program manager admin and run the after-commit callbacks."""
         add_export_credentials(api_client, program_manager_org_user_admin)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
 
         def patch(payload):
             with django_capture_on_commit_callbacks(execute=True):
@@ -1525,7 +1513,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
         self, mock_hq_unassign, api_client, pm_opportunity, program_manager_org_user_admin
     ):
         add_export_credentials(api_client, program_manager_org_user_admin)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         access = OpportunityAccessFactory(opportunity=pm_opportunity)
         area = WorkAreaFactory(
             opportunity=pm_opportunity, opportunity_access=access, status=WorkAreaStatus.NOT_VISITED
@@ -1546,7 +1534,7 @@ class TestWorkAreaBulkUpdateView(BaseMicroplanningFlagTest):
         self, api_client, pm_opportunity, program_manager_org_user_admin
     ):
         add_export_credentials(api_client, program_manager_org_user_admin)
-        _add_v2_header(api_client)
+        add_v2_header(api_client)
         access = OpportunityAccessFactory(opportunity=pm_opportunity)
         area = WorkAreaFactory(opportunity=pm_opportunity, opportunity_access=access, status=WorkAreaStatus.VISITED)
 
