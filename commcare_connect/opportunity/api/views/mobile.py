@@ -90,7 +90,7 @@ class ClaimOpportunityView(APIView):
 
     def post(self, *args, **kwargs):
         opportunity_access = get_object_or_list_by_uuid_or_int(
-            queryset=OpportunityAccess.objects.filter(user=self.request.user),
+            queryset=OpportunityAccess.objects.filter(user=self.request.user).select_related("opportunity__learn_app"),
             pk_or_pk_list=kwargs.get("pk"),
             uuid_field="opportunity__opportunity_id",
             int_field="opportunity_id",
@@ -98,6 +98,9 @@ class ClaimOpportunityView(APIView):
 
         if OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists():
             return Response(status=200, data="Opportunity is already claimed")
+
+        if not opportunity_access.is_learning_requirements_met:
+            return Response({"error_code": ErrorCodes.LEARNING_INCOMPLETE}, status=400)
 
         # Lock the opportunity so concurrent claims can't both pass the budget check before either
         # has saved its claim limits.

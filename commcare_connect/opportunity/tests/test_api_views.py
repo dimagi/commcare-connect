@@ -46,7 +46,9 @@ from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, Mob
 from commcare_connect.utils.error_codes import ErrorCodes
 
 
-def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0):
+def _setup_opportunity_and_access(
+    mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0, completed_learning=True
+):
     opportunity = OpportunityFactory(
         total_budget=total_budget,
         end_date=end_date,
@@ -59,6 +61,9 @@ def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, bud
         domain=opportunity.deliver_app.cc_domain,
         hq_server=opportunity.hq_server,
     )
+    if completed_learning:
+        # The learn app has no modules, so a passed assessment is all that learning takes.
+        AssessmentFactory(opportunity_access=opportunity_access)
     return opportunity, opportunity_access
 
 
@@ -83,6 +88,7 @@ def test_claim_endpoint_budget_exhausted(opportunity: Opportunity, api_client: A
 
     mobile_user_1 = MobileUserFactory()
     opportunity_access_1 = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user_1)
+    AssessmentFactory(opportunity_access=opportunity_access_1)
     ConnectIdUserLinkFactory(
         user=mobile_user_1,
         commcare_username="test_1@ccc-test.commcarehq.org",
@@ -96,7 +102,7 @@ def test_claim_endpoint_budget_exhausted(opportunity: Opportunity, api_client: A
     assert claim.exists()
 
     mobile_user_2 = MobileUserFactory()
-    OpportunityAccessFactory(opportunity=opportunity, user=mobile_user_2)
+    AssessmentFactory(opportunity_access=OpportunityAccessFactory(opportunity=opportunity, user=mobile_user_2))
     ConnectIdUserLinkFactory(
         user=mobile_user_2,
         commcare_username="test_2@ccc-test.commcarehq.org",
@@ -125,24 +131,32 @@ def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_clien
 
 
 @pytest.mark.parametrize(
-    "total_budget, days_until_end, budget_per_visit, error_code",
+    "total_budget, days_until_end, budget_per_visit, completed_learning, error_code",
     [
-        (1000, -100, 10, ErrorCodes.OPPORTUNITY_ENDED),
+        (1000, -100, 10, True, ErrorCodes.OPPORTUNITY_ENDED),
         # The budget doesn't cover a single visit.
-        (1, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
+        (1, 100, 2, True, ErrorCodes.OPPORTUNITY_FULL),
         # The budget covers one visit, but not the worker's full limit of 100 visits.
-        (3, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
+        (3, 100, 2, True, ErrorCodes.OPPORTUNITY_FULL),
+        (1000, 100, 10, False, ErrorCodes.LEARNING_INCOMPLETE),
     ],
-    ids=["end_date_exceeded", "less_budget_than_visit", "budget_for_partial_limit"],
+    ids=["end_date_exceeded", "less_budget_than_visit", "budget_for_partial_limit", "learning_incomplete"],
 )
 def test_claim_endpoint_rejects_claim(
-    mobile_user: User, api_client: APIClient, total_budget, days_until_end, budget_per_visit, error_code
+    mobile_user: User,
+    api_client: APIClient,
+    total_budget,
+    days_until_end,
+    budget_per_visit,
+    completed_learning,
+    error_code,
 ):
     opportunity, opportunity_access = _setup_opportunity_and_access(
         mobile_user,
         total_budget=total_budget,
         end_date=datetime.date.today() + datetime.timedelta(days=days_until_end),
         budget_per_visit=budget_per_visit,
+        completed_learning=completed_learning,
     )
     api_client.force_authenticate(mobile_user)
     response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
@@ -214,7 +228,10 @@ def _assert_full_claim_limits(opportunity: Opportunity, opportunity_access: Oppo
 @pytest.mark.django_db
 def test_learn_progress_endpoint(mobile_user: User, api_client: APIClient):
     opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
+        mobile_user,
+        total_budget=1000,
+        end_date=datetime.date.today() + datetime.timedelta(days=100),
+        completed_learning=False,
     )
     learn_module = LearnModuleFactory(slug="module_1", app=opportunity.learn_app)
     CompletedModuleFactory(
