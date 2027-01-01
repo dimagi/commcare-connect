@@ -22,6 +22,7 @@ from commcare_connect.opportunity.api.views.mobile import (
     UserVisitViewSet,
 )
 from commcare_connect.opportunity.api.views.task_completion import TaskCompletedView
+from commcare_connect.organization.api import views as organization_api
 from commcare_connect.program.api.views import (
     ProgramApplicationAcceptView,
     ProgramApplicationCreateView,
@@ -49,6 +50,11 @@ urlpatterns = [
     path("opportunity/<slug:pk>/delivery_progress", DeliveryProgressView.as_view(), name="deliver_progress"),
     path("payment/<slug:pk>/confirm", ConfirmPaymentView.as_view(), name="confirm_payment"),
     path("payment/confirm", ConfirmPaymentsView.as_view(), name="confirm_payments"),
+    # Contacts
+    path("contacts/", organization_api.ContactListView.as_view(), name="contact_list"),
+    path("contacts/<uuid:contact_id>/", organization_api.ContactDetailView.as_view(), name="contact_detail"),
+    path("contacts/<uuid:contact_id>/archive/", organization_api.ContactArchiveView.as_view(), name="contact_archive"),
+    path("contacts/<uuid:contact_id>/restore/", organization_api.ContactRestoreView.as_view(), name="contact_restore"),
     # Automation API (programs, program opportunities, payment units, user invites, microplanning)
     path("programs/", ProgramCreateView.as_view(), name="program_create"),
     path(
