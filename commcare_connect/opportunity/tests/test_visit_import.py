@@ -1049,6 +1049,16 @@ class TestBulkReviewVisitImport:
         assert status.seen_visits == expected_seen
         assert status.missing_visits == expected_missing
 
+    def test_visits_of_other_opportunities_are_missing(self):
+        other_visit = UserVisitFactory.create(review_created_on=self.now_time, status=VisitValidationStatus.approved)
+
+        status = _bulk_update_visit_review_status(self.opp, self._prepare_dataset([other_visit], "agree"))
+
+        assert status.seen_visits == set()
+        assert status.missing_visits == {other_visit.xform_id}
+        other_visit.refresh_from_db()
+        assert other_visit.review_status == VisitReviewStatus.pending
+
     @pytest.mark.parametrize(
         "initial_status, new_status",
         [

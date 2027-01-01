@@ -806,6 +806,20 @@ def test_user_visit_review(
 
 
 @pytest.mark.django_db
+def test_user_visit_review_ignores_visits_of_other_opportunities(
+    client, program_manager_org, program_manager_org_user_admin, pm_opportunity
+):
+    other_visit = UserVisitFactory.create(status=VisitValidationStatus.approved)
+    client.force_login(program_manager_org_user_admin)
+    url = reverse("opportunity:user_visit_review", args=(program_manager_org.slug, pm_opportunity.id))
+
+    client.post(url, {"review_status": "agree", "pk": [other_visit.id]})
+
+    other_visit.refresh_from_db()
+    assert other_visit.review_status == VisitReviewStatus.pending
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "filters, expected_count",
     [

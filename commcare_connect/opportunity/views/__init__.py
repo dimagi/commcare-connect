@@ -1422,7 +1422,9 @@ def user_visit_review(request, org_slug, opp_id):
     if request.POST and request.is_opportunity_pm:
         review_status = request.POST.get("review_status").lower()
         updated_reviews = request.POST.getlist("pk")
-        user_visits = UserVisit.objects.filter(pk__in=updated_reviews).exclude(review_status=VisitReviewStatus.agree)
+        user_visits = UserVisit.objects.filter(pk__in=updated_reviews, opportunity=request.opportunity).exclude(
+            review_status=VisitReviewStatus.agree
+        )
         if review_status in [VisitReviewStatus.agree.value, VisitReviewStatus.disagree.value]:
             users = [visit.user for visit in user_visits]
             user_visits.update(review_status=review_status, review_status_modified_date=now())
