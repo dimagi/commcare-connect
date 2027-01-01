@@ -446,6 +446,21 @@ class TestContactForm:
 
 @pytest.mark.django_db
 class TestContactFormViews:
+    def test_an_archived_contact_cannot_be_made_the_main_contact(self, client, user_with_directory_access):
+        contact = ContactFactory(is_archived=True)
+        client.force_login(user_with_directory_access)
+
+        response = client.post(
+            reverse("organization_directory:contact_edit", args=(contact.contact_id,)),
+            _contact_form_data(contact.organization, email=contact.email, is_main_poc="True"),
+            HTTP_HX_REQUEST="true",
+        )
+
+        contact.refresh_from_db()
+        assert "HX-Redirect" not in response.headers
+        assert "archived contact can" in response.content.decode()
+        assert not contact.is_main_poc
+
     def test_create_returns_to_the_contacts_listing(self, client, user_with_directory_access, organization):
         client.force_login(user_with_directory_access)
 

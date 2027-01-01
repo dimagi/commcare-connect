@@ -20,6 +20,7 @@ from commcare_connect.organization.models import (
     PrimarySector,
     TeamSizeRange,
 )
+from commcare_connect.organization.services import check_contact_email
 from commcare_connect.solicitation.forms import SEARCHABLE_SELECT
 from commcare_connect.users.models import User
 from commcare_connect.utils.forms import ManagedOptionForm
@@ -397,17 +398,7 @@ class ContactForm(forms.ModelForm):
         )
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip()
-        existing = (
-            Contact.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).select_related("organization")
-        )
-        if contact := existing.first():
-            if contact.is_archived:
-                message = gettext("This email already belongs to %(name)s (archived) at %(organization)s.")
-            else:
-                message = gettext("This email already belongs to %(name)s at %(organization)s.")
-            raise ValidationError(message, params={"name": contact.name, "organization": contact.organization.name})
-        return email
+        return check_contact_email(self.cleaned_data["email"], self.instance)
 
     def _get_validation_exclusions(self):
         # Contact.save() unmarks the organization's other main contact first, so the one-main-contact

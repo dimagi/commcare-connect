@@ -10,6 +10,7 @@ from celery.result import AsyncResult
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import (
     Http404,
@@ -55,6 +56,13 @@ from commcare_connect.organization.forms import (
     SolicitationOrganizationForm,
 )
 from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
+from commcare_connect.organization.services import (
+    archive_contact,
+    contacts_visible_to,
+    create_contact,
+    restore_contact,
+    update_contact,
+)
 from commcare_connect.organization.tables import (
     ContactDirectoryTable,
     OrganizationDirectoryTable,
@@ -435,7 +443,7 @@ class ContactListView(LLODirectoryListView):
     tab_url_name = "organization_directory:contacts"
 
     def get_queryset(self):
-        return Contact.objects.select_related("organization").order_by("name")
+        return contacts_visible_to(self.request.user).select_related("organization").order_by("name")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -479,12 +487,19 @@ class LLODirectoryFormMixin(LLODirectoryAccessMixin):
         return reverse(self.list_url_name)
 
     def form_valid(self, form):
+        try:
+            self.object = self.save_object(form)
+        except ValidationError as error:
+            form.add_error(None, error)
+            return self.form_invalid(form)
+        messages.success(self.request, self.success_message.format(name=self.object.name))
+        return HttpResponse(headers={"HX-Redirect": self.get_return_url()})
+
+    def save_object(self, form):
         if not form.instance.pk:
             form.instance.created_by = self.request.user.email
         form.instance.modified_by = self.request.user.email
-        self.object = form.save()
-        messages.success(self.request, self.success_message.format(name=self.object.name))
-        return HttpResponse(headers={"HX-Redirect": self.get_return_url()})
+        return form.save()
 
 
 class OrganizationDirectoryFormMixin(LLODirectoryFormMixin):
@@ -516,9 +531,15 @@ class ContactFormMixin(LLODirectoryFormMixin):
 class ContactCreateView(ContactFormMixin, CreateView):
     success_message = gettext_lazy("Contact {name} added.")
 
+    def save_object(self, form):
+        return create_contact(self.request.user, **form.cleaned_data)
+
 
 class ContactUpdateView(ContactFormMixin, UpdateView):
     success_message = gettext_lazy("Contact {name} updated.")
+
+    def save_object(self, form):
+        return update_contact(self.request.user, form.instance, **form.cleaned_data)
 
 
 class SolicitationDirectoryCreateView(WaffleSwitchMixin, LLODirectoryFormMixin, FormView):
@@ -551,23 +572,17 @@ class ContactArchiveView(LLODirectoryAccessMixin, SingleObjectMixin, View):
     slug_field = "contact_id"
     slug_url_kwarg = "contact_id"
     http_method_names = ["post"]
-    is_archived = True
+    service = staticmethod(archive_contact)
     success_message = gettext_lazy("Contact {name} archived.")
 
     def post(self, request, *args, **kwargs):
-        contact = self.get_object()
-        contact.is_archived = self.is_archived
-        if contact.is_archived:
-            # An archived contact can't be the point of contact, so the organization is left without one.
-            contact.is_main_poc = False
-        contact.modified_by = request.user.email
-        contact.save(update_fields=["is_archived", "is_main_poc", "modified_by", "date_modified"])
+        contact = self.service(request.user, self.get_object())
         messages.success(request, self.success_message.format(name=contact.name))
         return redirect(f"{reverse('organization_directory:contacts')}?{request.GET.urlencode()}")
 
 
 class ContactRestoreView(ContactArchiveView):
-    is_archived = False
+    service = staticmethod(restore_contact)
     success_message = gettext_lazy("Contact {name} restored.")
 
 
