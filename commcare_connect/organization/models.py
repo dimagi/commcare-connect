@@ -209,7 +209,7 @@ class Contact(BaseModel):
             if self.is_main_poc:
                 Contact.objects.filter(organization_id=self.organization_id, is_main_poc=True).exclude(
                     pk=self.pk
-                ).update(is_main_poc=False)
+                ).update(is_main_poc=False, date_modified=timezone.now())
             super().save(*args, **kwargs)
 
 

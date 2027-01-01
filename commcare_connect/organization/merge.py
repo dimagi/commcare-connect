@@ -6,6 +6,7 @@ from functools import cached_property
 from django.apps import apps
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils import timezone
 
 from commcare_connect.opportunity.models import Opportunity
 from commcare_connect.organization.models import Organization, OrganizationInvite, OrganizationMerge
@@ -26,6 +27,8 @@ class OrganizationReassignment:
     app_label: str
     model_name: str
     field_name: str
+    # Set for models an incremental sync reads by date_modified, which a queryset update() leaves alone.
+    touch_date_modified: bool = False
 
     @cached_property
     def model(self):
@@ -36,8 +39,10 @@ class OrganizationReassignment:
         return f"{self.model._meta.label}.{self.field_name}"
 
     def reassign(self, source: Organization, target: Organization) -> int:
-        manager = self.model._default_manager
-        return manager.filter(**{self.field_name: source}).update(**{self.field_name: target})
+        changes = {self.field_name: target}
+        if self.touch_date_modified:
+            changes["date_modified"] = timezone.now()
+        return self.model._default_manager.filter(**{self.field_name: source}).update(**changes)
 
 
 # Repointing these before the delete is what clears the two PROTECT relations:
@@ -47,7 +52,7 @@ SIMPLE_REASSIGNMENTS: Sequence[OrganizationReassignment] = (
     OrganizationReassignment("opportunity", "Opportunity", "supervising_organization"),
     OrganizationReassignment("opportunity", "Payment", "organization"),
     OrganizationReassignment("opportunity", "LabsRecord", "organization"),
-    OrganizationReassignment("organization", "Contact", "organization"),
+    OrganizationReassignment("organization", "Contact", "organization", touch_date_modified=True),
     OrganizationReassignment("program", "Program", "organization"),
     OrganizationReassignment("program", "Program", "funder"),
     OrganizationReassignment("solicitation", "Solicitation", "organization"),
@@ -181,7 +186,7 @@ def merge_organizations(source: Organization, target: Organization, merged_by: U
 def _keep_target_main_contact(source: Organization, target: Organization) -> None:
     """Unmark the source's main contact when the target has one, as an organization has at most one."""
     if target.contacts.filter(is_main_poc=True).exists():
-        source.contacts.filter(is_main_poc=True).update(is_main_poc=False)
+        source.contacts.filter(is_main_poc=True).update(is_main_poc=False, date_modified=timezone.now())
 
 
 def _reject_invalid_merge(source: Organization, target: Organization) -> None:
