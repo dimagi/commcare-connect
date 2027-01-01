@@ -187,16 +187,26 @@ def _form_data(country_by_code, sector_by_key, **overrides):
 
 @pytest.mark.django_db
 class TestOrganizationDirectoryForm:
-    @pytest.mark.parametrize("field", OrganizationDirectoryForm.REQUIRED_FIELDS)
     @pytest.mark.parametrize("editing", [False, True])
-    def test_required_fields(self, field, editing, countries, sectors):
+    def test_name_is_required(self, editing, countries, sectors):
         instance = OrganizationFactory() if editing else None
-        data = _form_data(countries, sectors, **{field: ""})
+        data = _form_data(countries, sectors, name="")
 
         form = OrganizationDirectoryForm(data=data, instance=instance)
 
         assert not form.is_valid()
-        assert field in form.errors
+        assert "name" in form.errors
+
+    def test_only_the_name_is_required(self):
+        form = OrganizationDirectoryForm(data={"name": "Umoja Health Trust", "has_used_connect": "False"})
+
+        assert form.is_valid(), form.errors
+        assert form.save().name == "Umoja Health Trust"
+
+    def test_office_address_takes_several_lines(self):
+        form = OrganizationDirectoryForm()
+
+        assert form["office_address"].as_widget().startswith("<textarea")
 
     def test_saves_all_fields(self, countries, sectors):
         form = OrganizationDirectoryForm(data=_form_data(countries, sectors))

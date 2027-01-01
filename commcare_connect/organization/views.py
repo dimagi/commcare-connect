@@ -497,7 +497,9 @@ class OrganizationDirectoryFormMixin(LLODirectoryFormMixin):
 
 class OrganizationCreateView(OrganizationDirectoryFormMixin, CreateView):
     # Does not make the requesting user a member of the new organization.
-    success_message = gettext_lazy("Organization {name} added.")
+    success_message = gettext_lazy(
+        "Organization {name} added. Don't see it in the list? Check the filters and toggles."
+    )
 
 
 class OrganizationUpdateView(OrganizationDirectoryFormMixin, UpdateView):
@@ -514,7 +516,7 @@ class ContactFormMixin(LLODirectoryFormMixin):
 
 
 class ContactCreateView(ContactFormMixin, CreateView):
-    success_message = gettext_lazy("Contact {name} added.")
+    success_message = gettext_lazy("Contact {name} added. Don't see it in the list? Check the filters and toggles.")
 
 
 class ContactUpdateView(ContactFormMixin, UpdateView):

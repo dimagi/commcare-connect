@@ -260,9 +260,7 @@ class OrganizationChangeForm(OrganizationProfileForm):
 
 
 class OrganizationDirectoryForm(OrganizationProfileForm):
-    """Organization profile form requiring countries, regions and sectors, with status and agreement links."""
-
-    REQUIRED_FIELDS = ("name", "short_name", "countries", "regions", "primary_sectors")
+    """Organization profile form with status, agreement links and the test flag."""
 
     class Meta(OrganizationProfileForm.Meta):
         fields = (
@@ -289,7 +287,6 @@ class OrganizationDirectoryForm(OrganizationProfileForm):
             "has_used_connect": forms.Select(choices=((True, gettext_lazy("Yes")), (False, gettext_lazy("No")))),
             "is_test": forms.Select(choices=((False, gettext_lazy("No")), (True, gettext_lazy("Yes")))),
             "regions": forms.TextInput(),
-            "office_address": forms.TextInput(),
         }
         labels = OrganizationProfileForm.Meta.labels | {
             "has_used_connect": gettext_lazy("Has Used Connect"),
@@ -308,8 +305,6 @@ class OrganizationDirectoryForm(OrganizationProfileForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.REQUIRED_FIELDS:
-            self.fields[field].required = True
         self.fields["status"].choices = [("", "—"), *OrganizationStatus.choices]
         self.fields["status"].label = value_with_icon_tooltip(
             self.fields["status"].label,
@@ -334,7 +329,7 @@ class OrganizationDirectoryForm(OrganizationProfileForm):
                 _full_width("regions"),
                 _full_width("primary_sectors"),
                 "website",
-                "office_address",
+                _full_width("office_address"),
                 _full_width("contact_emails"),
                 _full_width("eoi_links"),
                 "latest_msa_link",
