@@ -65,6 +65,7 @@ def test_solicitations_shows_every_state(sim):
     assert solicitations.filter(status=Solicitation.Status.DRAFT).count() == 1
     assert solicitations.filter(status=Solicitation.Status.SCHEDULED).count() == 1
     assert solicitations.filter(status=Solicitation.Status.CLOSED).count() == 1
+    assert solicitations.filter(status=Solicitation.Status.CANCELLED).count() == 1
     assert ("Solicitations Marketplace", reverse("marketplace:list")) in sim.links
 
 

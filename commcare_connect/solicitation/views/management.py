@@ -14,12 +14,14 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import UpdateView
+from django_filters.views import FilterView
 from django_htmx.http import push_url
-from django_tables2 import SingleTableView
+from django_tables2 import SingleTableMixin
 from waffle.mixins import WaffleSwitchMixin
 
 from commcare_connect.flags.switch_names import SOLICITATIONS
 from commcare_connect.organization.decorators import org_pm_admin_or_llo_directory_access_required
+from commcare_connect.solicitation.filters import SolicitationFilterSet
 from commcare_connect.solicitation.forms import (
     CriterionInlineFormSet,
     QuestionInlineFormSet,
@@ -50,32 +52,6 @@ STEP_LABELS = {
 }
 
 
-@method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
-class SolicitationListView(WaffleSwitchMixin, SingleTableView):
-    waffle_switch = SOLICITATIONS
-    table_class = SolicitationTable
-    template_name = "solicitation/solicitation_list.html"
-
-    def get_paginate_by(self, table_data):
-        return get_validated_page_size(self.request)
-
-    def get_queryset(self):
-        return (
-            Solicitation.objects.filter(organization=self.request.org)
-            # distinct, since counting several relations joins them all and would multiply the counts together.
-            .annotate(
-                response_count=Count(
-                    "applications",
-                    filter=~Q(applications__status__in=SolicitationApplication.NON_RESPONSE_STATUSES),
-                    distinct=True,
-                ),
-                invited_count=Count("invitations", distinct=True),
-                reviewer_count=Count("reviewer_assignments", distinct=True),
-            )
-            .order_by("-date_created")
-        )
-
-
 class FiltersAppliedMixin:
     def get_context_data(self, **kwargs):
         return super().get_context_data(
@@ -96,6 +72,43 @@ class FiltersAppliedMixin:
         rather than the query string: a custom range with no dates, say, narrows nothing."""
         form = self.filterset.form
         return form.is_bound and (not form.is_valid() or any(form.cleaned_data.values()))
+
+
+@method_decorator(org_pm_admin_or_llo_directory_access_required, name="dispatch")
+class SolicitationListView(WaffleSwitchMixin, FiltersAppliedMixin, SingleTableMixin, FilterView):
+    waffle_switch = SOLICITATIONS
+    table_class = SolicitationTable
+    filterset_class = SolicitationFilterSet
+    template_name = "solicitation/solicitation_list.html"
+
+    def get_paginate_by(self, table_data):
+        return get_validated_page_size(self.request)
+
+    def get_table_kwargs(self):
+        """An empty list says whether the filters matched nothing or were refused, and why."""
+        form = self.filterset.form
+        if form.is_bound and not form.is_valid():
+            reasons = " ".join(str(error) for errors in form.errors.values() for error in errors)
+            return {"empty_text": _("These filters can't be applied. %(reasons)s") % {"reasons": reasons}}
+        if self._filters_applied():
+            return {"empty_text": _("No solicitations match these filters.")}
+        return {}
+
+    def get_queryset(self):
+        return (
+            Solicitation.objects.filter(organization=self.request.org)
+            # distinct, since counting several relations joins them all and would multiply the counts together.
+            .annotate(
+                response_count=Count(
+                    "applications",
+                    filter=~Q(applications__status__in=SolicitationApplication.NON_RESPONSE_STATUSES),
+                    distinct=True,
+                ),
+                invited_count=Count("invitations", distinct=True),
+                reviewer_count=Count("reviewer_assignments", distinct=True),
+            )
+            .order_by("-date_created")
+        )
 
 
 class SolicitationPageMixin:
