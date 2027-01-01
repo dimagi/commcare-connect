@@ -602,7 +602,7 @@ def update_visit_status_import(request, org_slug=None, opp_id=None):
     return redirect(redirect_url)
 
 
-@opp_standard_access_required
+@opportunity_pm_required
 @require_POST
 @opportunity_required
 @require_manual_visit_verification

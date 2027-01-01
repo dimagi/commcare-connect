@@ -821,6 +821,34 @@ def test_user_visit_review_ignores_visits_of_other_opportunities(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
+    "actor, expected_status_code, expected_review_status",
+    [
+        ("nm", HTTPStatus.NOT_FOUND, VisitReviewStatus.pending),
+        ("pm", HTTPStatus.FOUND, VisitReviewStatus.agree),
+    ],
+)
+@mock.patch("commcare_connect.opportunity.visit_import.bulk_update_payment_accrued")
+def test_only_program_manager_can_import_reviews(
+    mock_bulk_update_payment_accrued, client, pm_opportunity, actor, expected_status_code, expected_review_status
+):
+    visit = UserVisitFactory.create(
+        opportunity=pm_opportunity, status=VisitValidationStatus.approved, review_created_on=now()
+    )
+    org = {"nm": pm_opportunity.organization, "pm": pm_opportunity.program.organization}[actor]
+    client.force_login(MembershipFactory(organization=org, role="admin").user)
+    url = reverse("opportunity:review_visit_import", args=(org.slug, pm_opportunity.opportunity_id))
+    content = f"Visit ID,Program Manager Review\n{visit.xform_id},agree".encode()
+    file = SimpleUploadedFile("reviews.csv", content, content_type="text/csv")
+
+    response = client.post(url, {"visits": file})
+
+    visit.refresh_from_db()
+    assert visit.review_status == expected_review_status
+    assert response.status_code == expected_status_code
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
     "filters, expected_count",
     [
         ({}, 4),
