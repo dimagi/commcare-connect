@@ -166,26 +166,31 @@ def start_learn_app(request):
         pk_or_pk_list=opportunity_id,
         uuid_field="opportunity_id",
     )
-    app = opportunity.learn_app
-    domain = app.cc_domain
-    if error_response := hq_user_error_response(request.user, domain, opportunity):
-        return error_response
+    # Checked first, so a caller without access learns nothing about the opportunity and gets no HQ user.
     try:
         access_object = OpportunityAccess.objects.get(user=request.user, opportunity=opportunity)
     except OpportunityAccess.DoesNotExist:
         return Response({"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS}, status=400)
+    if opportunity.learn_app_id is None:
+        # Phone apps that support learn-less opportunities claim them instead; this guards older or buggy callers.
+        return Response({"error_code": ErrorCodes.NO_LEARN_APP}, status=400)
+    domain = opportunity.learn_app.cc_domain
+    if error_response := hq_user_error_response(request.user, domain, opportunity):
+        return error_response
     with transaction.atomic():
+        # Only the fields changed here are saved: the access was read before the HQ call, and a full save would
+        # undo anything committed meanwhile, such as the worker being suspended or a form updating last_active.
+        changed_fields = ["accepted"]
         if access_object.date_learn_started is None:
             access_object.date_learn_started = now()
+            changed_fields.append("date_learn_started")
 
             if not access_object.last_active or access_object.last_active < access_object.date_learn_started:
                 access_object.last_active = access_object.date_learn_started
+                changed_fields.append("last_active")
 
-        access_object.accepted = True
-        access_object.save()
-        user_invite = UserInvite.objects.get(opportunity_access=access_object)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
+        access_object.accept_invite()
+        access_object.save(update_fields=changed_fields)
     return Response()
 
 
@@ -240,11 +245,8 @@ class AcceptInviteView(View):
                 )
             )
 
-        o.accepted = True
+        o.accept_invite()
         o.save()
-        user_invite = UserInvite.objects.get(opportunity_access=o)
-        user_invite.status = UserInviteStatus.accepted
-        user_invite.save()
         return HttpResponse(
             _(
                 "Thank you for accepting the invitation. Open your Connect App to "

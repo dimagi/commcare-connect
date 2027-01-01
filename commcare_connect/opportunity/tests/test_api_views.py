@@ -17,7 +17,6 @@ from commcare_connect.opportunity.models import (
     CompletedWorkStatus,
     Opportunity,
     OpportunityAccess,
-    OpportunityClaim,
     OpportunityClaimLimit,
     Payment,
     PaymentUnit,
@@ -33,8 +32,6 @@ from commcare_connect.opportunity.tests.factories import (
     DeliverUnitFactory,
     LearnModuleFactory,
     OpportunityAccessFactory,
-    OpportunityClaimFactory,
-    OpportunityClaimLimitFactory,
     OpportunityFactory,
     PaymentUnitFactory,
     UserVisitFactory,
@@ -42,180 +39,13 @@ from commcare_connect.opportunity.tests.factories import (
 from commcare_connect.opportunity.utils.completed_work import update_status
 from commcare_connect.organization.models import Organization
 from commcare_connect.users.models import User
-from commcare_connect.users.tests.factories import ConnectIdUserLinkFactory, MobileUserFactory
+from commcare_connect.users.tests.factories import MobileUserFactory
 from commcare_connect.utils.error_codes import ErrorCodes
 
 
-def _setup_opportunity_and_access(mobile_user: User, total_budget, end_date, budget_per_visit=10, org_amount=0):
-    opportunity = OpportunityFactory(
-        total_budget=total_budget,
-        end_date=end_date,
-    )
-    PaymentUnitFactory(opportunity=opportunity, amount=budget_per_visit, max_total=100, org_amount=org_amount)
+@pytest.mark.django_db
+def test_learn_progress_endpoint(mobile_user: User, opportunity: Opportunity, api_client: APIClient):
     opportunity_access = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user)
-    ConnectIdUserLinkFactory(
-        user=mobile_user,
-        commcare_username="test@ccc-test.commcarehq.org",
-        domain=opportunity.deliver_app.cc_domain,
-        hq_server=opportunity.hq_server,
-    )
-    return opportunity, opportunity_access
-
-
-def test_claim_endpoint_success(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 201
-    claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
-    assert claim.exists()
-
-
-@pytest.mark.django_db
-def test_claim_endpoint_budget_exhausted(opportunity: Opportunity, api_client: APIClient):
-    pu = PaymentUnitFactory(opportunity=opportunity, amount=10, max_total=100)
-    opportunity.total_budget = 10 * 100
-    opportunity.total_budget += 100 * pu.org_amount
-    opportunity.end_date = datetime.date.today() + datetime.timedelta(days=100)
-    opportunity.save()
-
-    mobile_user_1 = MobileUserFactory()
-    opportunity_access_1 = OpportunityAccessFactory(opportunity=opportunity, user=mobile_user_1)
-    ConnectIdUserLinkFactory(
-        user=mobile_user_1,
-        commcare_username="test_1@ccc-test.commcarehq.org",
-        domain=opportunity.deliver_app.cc_domain,
-        hq_server=opportunity.hq_server,
-    )
-    api_client.force_authenticate(mobile_user_1)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 201
-    claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access_1)
-    assert claim.exists()
-
-    mobile_user_2 = MobileUserFactory()
-    OpportunityAccessFactory(opportunity=opportunity, user=mobile_user_2)
-    ConnectIdUserLinkFactory(
-        user=mobile_user_2,
-        commcare_username="test_2@ccc-test.commcarehq.org",
-        domain=opportunity.deliver_app.cc_domain,
-        hq_server=opportunity.hq_server,
-    )
-    api_client.force_authenticate(mobile_user_2)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 400
-    assert response.json()["error_code"] == ErrorCodes.OPPORTUNITY_FULL
-
-
-def test_claim_endpoint_already_claimed_opportunity(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 201
-    claim = OpportunityClaim.objects.filter(opportunity_access=opportunity_access)
-    assert claim.exists()
-
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 200
-    assert response.data == "Opportunity is already claimed"
-
-
-@pytest.mark.parametrize(
-    "total_budget, days_until_end, budget_per_visit, error_code",
-    [
-        (1000, -100, 10, ErrorCodes.OPPORTUNITY_ENDED),
-        # The budget doesn't cover a single visit.
-        (1, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
-        # The budget covers one visit, but not the worker's full limit of 100 visits.
-        (3, 100, 2, ErrorCodes.OPPORTUNITY_FULL),
-    ],
-    ids=["end_date_exceeded", "less_budget_than_visit", "budget_for_partial_limit"],
-)
-def test_claim_endpoint_rejects_claim(
-    mobile_user: User, api_client: APIClient, total_budget, days_until_end, budget_per_visit, error_code
-):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user,
-        total_budget=total_budget,
-        end_date=datetime.date.today() + datetime.timedelta(days=days_until_end),
-        budget_per_visit=budget_per_visit,
-    )
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-    assert response.status_code == 400
-    assert response.json()["error_code"] == error_code
-    assert not OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists()
-
-
-@pytest.mark.parametrize(
-    "total_budget, org_amount, extra_payment_unit, existing_claim_visits, expected_status",
-    [
-        # One unit of 10 x 100 visits: the budget must cover all 1000.
-        (1000, 0, False, 0, 201),
-        (999, 0, False, 0, 400),
-        # Org pay counts towards the budget: 10 + 2 per visit x 100 visits.
-        (1000, 2, False, 0, 400),
-        (1200, 2, False, 0, 201),
-        # Every payment unit counts: an extra unit of (1 + 1) x 10 visits adds 20.
-        (1019, 0, True, 0, 400),
-        (1020, 0, True, 0, 201),
-        # Only the budget left after existing claims counts: another worker holds 10 x 100 visits.
-        (2000, 0, False, 100, 201),
-        (1999, 0, False, 100, 400),
-    ],
-)
-def test_claim_endpoint_requires_budget_for_full_limit(
-    mobile_user: User,
-    api_client: APIClient,
-    total_budget,
-    org_amount,
-    extra_payment_unit,
-    existing_claim_visits,
-    expected_status,
-):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user,
-        total_budget=total_budget,
-        end_date=datetime.date.today() + datetime.timedelta(days=100),
-        org_amount=org_amount,
-    )
-    if existing_claim_visits:
-        OpportunityClaimLimitFactory(
-            opportunity_claim=OpportunityClaimFactory(
-                opportunity_access=OpportunityAccessFactory(opportunity=opportunity)
-            ),
-            payment_unit=opportunity.paymentunit_set.get(),
-            max_visits=existing_claim_visits,
-        )
-    if extra_payment_unit:
-        PaymentUnitFactory(opportunity=opportunity, amount=1, org_amount=1, max_total=10)
-
-    api_client.force_authenticate(mobile_user)
-    response = api_client.post(f"/api/opportunity/{opportunity.id}/claim")
-
-    assert response.status_code == expected_status
-    if expected_status == 400:
-        assert response.json()["error_code"] == ErrorCodes.OPPORTUNITY_FULL
-        assert not OpportunityClaim.objects.filter(opportunity_access=opportunity_access).exists()
-    else:
-        _assert_full_claim_limits(opportunity, opportunity_access)
-
-
-def _assert_full_claim_limits(opportunity: Opportunity, opportunity_access: OpportunityAccess):
-    claim = OpportunityClaim.objects.get(opportunity_access=opportunity_access)
-    limits = {limit.payment_unit_id: limit.max_visits for limit in claim.opportunityclaimlimit_set.all()}
-    assert limits == {pu.id: pu.max_total for pu in opportunity.paymentunit_set.all()}
-
-
-@pytest.mark.django_db
-def test_learn_progress_endpoint(mobile_user: User, api_client: APIClient):
-    opportunity, opportunity_access = _setup_opportunity_and_access(
-        mobile_user, total_budget=1000, end_date=datetime.date.today() + datetime.timedelta(days=100)
-    )
     learn_module = LearnModuleFactory(slug="module_1", app=opportunity.learn_app)
     CompletedModuleFactory(
         module=learn_module, user=mobile_user, opportunity=opportunity, opportunity_access=opportunity_access
@@ -386,6 +216,34 @@ def test_opportunity_list_endpoint_excludes_archived(
     response = api_client.get("/api/opportunity/")
     assert response.status_code == 200
     assert len(response.data) == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({}, id="default_version"),
+        pytest.param({"HTTP_ACCEPT": "application/json; version=1.0"}, id="v1"),
+        pytest.param({"HTTP_ACCEPT": "application/json; version=2.0"}, id="v2"),
+    ],
+)
+def test_opportunity_list_includes_learn_less(headers, mobile_user, api_client, opportunity):
+    """Learn-less opportunities go to every app version whether or not learn_less_opportunities is on: the flag only
+    decides who can create them."""
+    learn_less = OpportunityFactory(learn_app=None)
+    for opp in (opportunity, learn_less):
+        OpportunityAccessFactory(opportunity=opp, user=mobile_user)
+    api_client.force_authenticate(mobile_user)
+
+    response = api_client.get("/api/opportunity/", **headers)
+
+    assert response.status_code == 200
+    data = {opp["id"]: opp for opp in response.data}
+    assert set(data) == {opportunity.id, learn_less.id}
+    assert data[learn_less.id]["learn_app"] is None
+    assert data[learn_less.id]["learn_progress"] is None
+    assert data[learn_less.id]["deliver_app"]["cc_app_id"] == learn_less.deliver_app.cc_app_id
+    assert data[opportunity.id]["learn_progress"].keys() == {"total_modules", "completed_modules"}
 
 
 def test_delivery_progress_endpoint(

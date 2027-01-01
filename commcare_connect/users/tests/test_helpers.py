@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from django.test import RequestFactory
 from django_htmx.middleware import HtmxDetails
@@ -83,6 +84,23 @@ class TestCreateHqUserAndLink:
         assert create_hq_user_and_link(mobile_user, domain, opportunity)
         link = ConnectIDUserLink.objects.get(user=mobile_user, domain=domain)
         assert link.hq_user_uuid is None
+
+    def test_tolerates_link_created_by_concurrent_request(self, mobile_user, opportunity, httpx_mock):
+        """A concurrent request, such as a phone retrying a claim, can create the link after this one checked for
+        it; this request must reuse that link rather than fail on the unique constraint."""
+        domain = "test-domain"
+        cc_username = f"{mobile_user.username.lower()}@{domain}.commcarehq.org"
+
+        def concurrent_request_creates_link(request):
+            ConnectIDUserLink.objects.create(
+                user=mobile_user, commcare_username=cc_username, domain=domain, hq_server=opportunity.hq_server
+            )
+            return httpx.Response(400, text="username already taken")
+
+        httpx_mock.add_callback(concurrent_request_creates_link, url=self._get_api_url(opportunity, domain))
+
+        assert create_hq_user_and_link(mobile_user, domain, opportunity)
+        assert ConnectIDUserLink.objects.filter(user=mobile_user, domain=domain).count() == 1
 
     def test_raises_on_other_errors(self, mobile_user, opportunity, httpx_mock):
         domain = "test-domain"

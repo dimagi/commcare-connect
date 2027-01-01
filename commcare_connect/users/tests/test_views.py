@@ -1,3 +1,4 @@
+import datetime
 import json
 from unittest import mock
 from unittest.mock import patch
@@ -7,13 +8,20 @@ from django.contrib import messages
 from django.contrib.auth.models import Permission
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.db import connection
 from django.http import HttpRequest
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.timezone import now
 
 from commcare_connect.flags.tests.factories import FlagFactory, SwitchFactory
-from commcare_connect.opportunity.models import UserInviteStatus
-from commcare_connect.opportunity.tests.factories import OpportunityAccessFactory, UserInviteFactory
+from commcare_connect.opportunity.models import OpportunityAccess, UserInviteStatus
+from commcare_connect.opportunity.tests.factories import (
+    OpportunityAccessFactory,
+    OpportunityFactory,
+    UserInviteFactory,
+)
 from commcare_connect.organization.models import Organization
 from commcare_connect.users.forms import UserAdminChangeForm
 from commcare_connect.users.helpers import CURRENT_ORG_SESSION_KEY
@@ -250,7 +258,7 @@ class TestStartLearnAppView:
             # Case 1: Missing opportunity
             ({}, True, False, ErrorCodes.OPPORTUNITY_REQUIRED),
             # Case 2: HQ user creation fails
-            (lambda opp: {"opportunity": opp.id}, False, False, ErrorCodes.FAILED_USER_CREATE),
+            (lambda opp: {"opportunity": opp.id}, False, True, ErrorCodes.FAILED_USER_CREATE),
             # Case 3: No access for the given opportunity
             (lambda opp: {"opportunity": opp.id}, True, False, ErrorCodes.NO_OPPORTUNITY_ACCESS),
         ],
@@ -279,15 +287,16 @@ class TestStartLearnAppView:
         )
 
         assert response.status_code == 400
-        if expected_error == ErrorCodes.OPPORTUNITY_REQUIRED:
-            mock_create.assert_not_called()
-        else:
+        if expected_error == ErrorCodes.FAILED_USER_CREATE:
             mock_create.assert_called_once()
+        else:
+            mock_create.assert_not_called()
         assert response.json()["error_code"] == expected_error
 
     def test_hq_failure_is_reported_not_raised(self, opportunity, user, api_client):
         """HQ refusing to create the mobile worker, e.g. a key without "Edit Mobile Workers", is a 502 the app
         can show rather than a 500."""
+        OpportunityAccessFactory(opportunity=opportunity, user=user)
         api_client.force_authenticate(user)
         with patch(
             "commcare_connect.users.helpers.create_hq_user_and_link",
@@ -309,6 +318,74 @@ class TestStartLearnAppView:
         )
         assert response.status_code == 200
         mock_create.assert_called_once()
+
+    @pytest.mark.parametrize("already_started", [False, True])
+    def test_start_learning_accepts_invite_in_one_update(self, already_started, user, api_client):
+        started = now() - datetime.timedelta(days=1) if already_started else None
+        access = OpportunityAccessFactory(user=user, accepted=False, date_learn_started=started, last_active=started)
+        invite = UserInviteFactory(
+            opportunity=access.opportunity, opportunity_access=access, status=UserInviteStatus.invited
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            response, _ = self._post(api_client, user, data={"opportunity": access.opportunity_id})
+
+        assert response.status_code == 200
+        # pghistory prefixes each write with its context, so the UPDATE isn't at the start of the statement.
+        access_update = f'UPDATE "{OpportunityAccess._meta.db_table}"'
+        assert sum(access_update in query["sql"] for query in queries.captured_queries) == 1
+        access.refresh_from_db()
+        invite.refresh_from_db()
+        assert access.accepted is True
+        assert invite.status == UserInviteStatus.accepted
+        if already_started:
+            assert access.date_learn_started == started
+        else:
+            assert access.date_learn_started is not None
+            assert access.last_active == access.date_learn_started
+
+    def test_start_learning_keeps_changes_made_during_hq_call(self, user, api_client):
+        """The access is read before the HQ call; a suspension committed while HQ responds must survive."""
+        access = OpportunityAccessFactory(user=user, accepted=False, suspended=False)
+        UserInviteFactory(opportunity=access.opportunity, opportunity_access=access)
+
+        def suspend_during_hq_call(*args):
+            OpportunityAccess.objects.filter(pk=access.pk).update(suspended=True)
+            return True
+
+        api_client.force_authenticate(user)
+        with patch("commcare_connect.users.helpers.create_hq_user_and_link", side_effect=suspend_during_hq_call):
+            response = api_client.post(self.url, data={"opportunity": access.opportunity_id})
+
+        assert response.status_code == 200
+        access.refresh_from_db()
+        assert access.suspended is True
+        assert access.accepted is True
+
+    def test_start_learning_learn_less(self, user, api_client):
+        opportunity = OpportunityFactory(learn_app=None)
+        access = OpportunityAccessFactory(opportunity=opportunity, user=user, accepted=False)
+        invite = UserInviteFactory(opportunity=opportunity, opportunity_access=access, status=UserInviteStatus.invited)
+
+        response, mock_create = self._post(api_client, user, data={"opportunity": opportunity.id})
+
+        assert (response.status_code, response.json()) == (400, {"error_code": ErrorCodes.NO_LEARN_APP})
+        mock_create.assert_not_called()
+        access.refresh_from_db()
+        invite.refresh_from_db()
+        assert access.accepted is False
+        assert access.date_learn_started is None
+        assert invite.status == UserInviteStatus.invited
+
+    def test_start_learning_without_access_hides_learn_less(self, user, api_client):
+        """A caller without access gets NO_OPPORTUNITY_ACCESS, not NO_LEARN_APP, so they can't tell how the
+        opportunity is set up."""
+        opportunity = OpportunityFactory(learn_app=None)
+
+        response, mock_create = self._post(api_client, user, data={"opportunity": opportunity.id})
+
+        assert (response.status_code, response.json()) == (400, {"error_code": ErrorCodes.NO_OPPORTUNITY_ACCESS})
+        mock_create.assert_not_called()
 
 
 class TestUserToggleView:

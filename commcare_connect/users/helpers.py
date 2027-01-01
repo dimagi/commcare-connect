@@ -90,12 +90,13 @@ def create_hq_user_and_link(user, domain, opportunity):
             return False
         hq_user_uuid = response.json().get("id") if response.status_code == 201 else None
         cc_username = f"{user.username.lower()}@{domain}.commcarehq.org"
-        ConnectIDUserLink.objects.create(
-            commcare_username=cc_username,
+        # get_or_create, because a concurrent request for the same user, such as a phone retrying a claim, can
+        # create the link between the check above and here. HQ answers that request's POST with "already taken".
+        ConnectIDUserLink.objects.get_or_create(
             user=user,
-            domain=domain,
+            commcare_username=cc_username,
             hq_server=hq_server,
-            hq_user_uuid=hq_user_uuid,
+            defaults={"domain": domain, "hq_user_uuid": hq_user_uuid},
         )
     return True
 
