@@ -63,6 +63,14 @@ class TestUpdateContact:
         target_main.refresh_from_db()
         assert not target_main.is_main_poc
 
+    def test_archived_contact_cannot_become_main_contact(self, user_with_directory_access):
+        contact = ContactFactory(is_archived=True)
+
+        with pytest.raises(ValidationError) as error:
+            update_contact(user_with_directory_access, contact, is_main_poc=True)
+
+        assert "is_main_poc" in error.value.message_dict
+
 
 class TestArchiveContact:
     def test_archive_unmarks_the_main_contact(self, user_with_directory_access):

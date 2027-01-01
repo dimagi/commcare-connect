@@ -28,9 +28,13 @@ def create_contact(user, **values):
 
 
 def update_contact(user, contact, **values):
-    """Changes the given `CONTACT_FIELDS` of `contact`."""
+    """Changes the given `CONTACT_FIELDS` of `contact`. An archived contact can't become the main contact."""
     _check_access(user)
     _check_fields("update_contact", values)
+    if contact.is_archived and values.get("is_main_poc"):
+        raise ValidationError(
+            {"is_main_poc": gettext("An archived contact can't be the main point of contact. Restore it first.")}
+        )
     if "email" in values and values["email"].strip().lower() != contact.email.lower():
         values["email"] = _checked_email(values["email"], contact)
     for field, value in values.items():
