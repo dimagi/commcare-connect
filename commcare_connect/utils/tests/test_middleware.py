@@ -1,9 +1,15 @@
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.http import HttpResponseRedirect
+from django.http import HttpResponse, HttpResponseRedirect
 
-from commcare_connect.utils.middleware import XSS_PROTECTION_HEADER_VALUE, CustomErrorHandlingMiddleware
+from commcare_connect.organization.models import OrganizationEvent
+from commcare_connect.utils.middleware import (
+    XSS_PROTECTION_HEADER_VALUE,
+    CustomErrorHandlingMiddleware,
+    CustomPGHistoryMiddleware,
+)
 from commcare_connect.utils.oauth_tokens import SocialTokenMissingError
 
 
@@ -64,3 +70,61 @@ def test_no_store_for_logged_in_user(client, user):
 
     assert "no-store" in response.headers["Cache-Control"]
     assert response.headers["Pragma"] == "no-cache"
+
+
+def _rename_organization_as(organization, view_user):
+    """A view that sets request.user after the middleware has run, as DRF does once it authenticates a token."""
+
+    def view(request):
+        request.user = view_user
+        organization.name = "Renamed"
+        organization.save()
+        return HttpResponse()
+
+    return view
+
+
+def _last_organization_event(organization):
+    return OrganizationEvent.objects.filter(pgh_obj=organization).select_related("pgh_context").last()
+
+
+@pytest.mark.django_db
+def test_pghistory_records_user_authenticated_in_the_view(rf, user, organization):
+    request = rf.post("/api/anything/")
+    request.user = AnonymousUser()
+
+    CustomPGHistoryMiddleware(_rename_organization_as(organization, user))(request)
+
+    metadata = _last_organization_event(organization).pgh_context.metadata
+    assert metadata["username"] == user.username
+    assert metadata["user_email"] == user.email
+
+
+@pytest.mark.django_db
+def test_pghistory_ignores_anonymous_user_set_in_the_view(rf, organization):
+    request = rf.post("/api/anything/")
+    request.user = AnonymousUser()
+
+    response = CustomPGHistoryMiddleware(_rename_organization_as(organization, AnonymousUser()))(request)
+
+    assert response.status_code == 200
+    assert "username" not in _last_organization_event(organization).pgh_context.metadata
+
+
+def test_pghistory_request_class_without_a_custom_class_fails(rf, monkeypatch):
+    monkeypatch.setattr("commcare_connect.utils.middleware._CUSTOM_REQUEST_CLASSES", {})
+    request = rf.post("/api/anything/")
+    request.user = AnonymousUser()
+
+    with pytest.raises(KeyError):
+        CustomPGHistoryMiddleware(lambda request: HttpResponse())(request)
+
+
+def test_request_method_pghistory_does_not_track_passes_through(rf, monkeypatch):
+    monkeypatch.setattr("commcare_connect.utils.middleware._CUSTOM_REQUEST_CLASSES", {})
+    request = rf.head("/api/anything/")
+    request.user = AnonymousUser()
+
+    response = CustomPGHistoryMiddleware(lambda request: HttpResponse())(request)
+
+    assert response.status_code == 200

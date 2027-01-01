@@ -11,6 +11,8 @@ saying who made the change. Because the triggers run in the database, every writ
 - `CustomPGHistoryMiddleware` (`commcare_connect/utils/middleware.py`) opens a context for every request and adds
   the user's `username` and `user_email` to it. They are stored as text so the record still names the user after
   the user is deleted. Read them from `event.pgh_context.metadata`.
+  API requests authenticated by an OAuth token are covered too: DRF sets the user in the view, after the
+  middleware has opened the context, and the middleware adds the user's details at that point.
 - Outside a request there is no context, so events are recorded with no actor. Wherever a change is made on
   someone's behalf outside a request (Celery tasks, form processing, management commands), wrap it:
 
