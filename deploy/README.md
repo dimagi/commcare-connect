@@ -149,9 +149,10 @@ themselves run the image's default command, `/start`, which does not migrate. `k
 also run the hook, and `kamal deploy --skip-hooks` skips it, so that deploy runs no migrations. A rollback runs the
 older image's migrations, which are already applied, so it changes nothing: rollbacks never reverse migrations.
 
-When a new container is healthy, Kamal stops the old one. The old container gets 60 seconds (`stop_wait_time` in
-`config/deploy.yml`) to finish its requests or Celery tasks, and is then killed. A Celery task that is killed isn't
-retried unless it sets `acks_late`, so make long tasks safe to run again.
+When a new container is healthy, Kamal stops the old one. Requests then get 50 seconds to finish
+(`GUNICORN_GRACEFUL_TIMEOUT` in `docker/start`) and Celery tasks get 60 (`stop_wait_time` in `config/deploy.yml`),
+after which they are killed. A killed Celery task isn't run again unless it sets `acks_late`. Even then it waits about an
+hour (Celery's default visibility timeout for Redis), and the task must be safe to run twice.
 
 A deploy restarts the app containers only. Changes to Traefik's own arguments (`traefik.args` in
 `config/deploy.yml`, such as the forwarded-header range it trusts) need the proxy restarted as well:
