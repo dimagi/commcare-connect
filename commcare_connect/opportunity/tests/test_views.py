@@ -126,7 +126,7 @@ def test_add_budget_existing_users(
     claim = OpportunityClaimFactory(opportunity_access=access, end_date=opportunity.end_date)
     ocl = OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=payment_units[0], max_visits=10)
     assert opportunity.total_budget == 200
-    assert opportunity.claimed_budget == 10
+    assert opportunity.claimed_budget() == 10
     end_date = now().date()
 
     url = reverse("opportunity:add_budget_existing_users", args=(organization.slug, opportunity.pk))
@@ -143,7 +143,7 @@ def test_add_budget_existing_users(
     assert response.status_code == 302
     opportunity = Opportunity.objects.get(pk=opportunity.pk)
     assert opportunity.total_budget == 200
-    assert opportunity.claimed_budget == 15
+    assert opportunity.claimed_budget() == 15
     limit = OpportunityClaimLimit.objects.get(pk=ocl.pk)
     assert limit.max_visits == 15
     assert limit.opportunity_claim.end_date == end_date
@@ -171,7 +171,7 @@ def test_add_budget_existing_users_for_opportunity(
     )
 
     assert opportunity.total_budget == initial_total_budget
-    assert opportunity.claimed_budget == budget_per_user
+    assert opportunity.claimed_budget() == budget_per_user
 
     url = reverse("opportunity:add_budget_existing_users", args=(opportunity.organization.slug, opportunity.pk))
     client.force_login(org_user_admin)
@@ -196,7 +196,7 @@ def test_add_budget_existing_users_for_opportunity(
     claim_limit.refresh_from_db()
 
     assert opportunity.total_budget == initial_total_budget
-    assert opportunity.claimed_budget == expected_claimed_budget
+    assert opportunity.claimed_budget() == expected_claimed_budget
     assert claim_limit.max_visits == max_visits_per_user + number_of_visits
 
     number_of_visits = 1
@@ -323,7 +323,7 @@ def test_decrease_budget_existing_users(
     claim = OpportunityClaimFactory(opportunity_access=access, end_date=opportunity.end_date)
     ocl = OpportunityClaimLimitFactory(opportunity_claim=claim, payment_unit=payment_units[0], max_visits=10)
     assert opportunity.total_budget == 200
-    assert opportunity.claimed_budget == 10
+    assert opportunity.claimed_budget() == 10
     end_date = now().date()
 
     url = reverse("opportunity:add_budget_existing_users", args=(organization.slug, opportunity.pk))
@@ -340,7 +340,7 @@ def test_decrease_budget_existing_users(
     assert response.status_code == 302
     opportunity = Opportunity.objects.get(pk=opportunity.pk)
     assert opportunity.total_budget == 200
-    assert opportunity.claimed_budget == 5
+    assert opportunity.claimed_budget() == 5
     limit = OpportunityClaimLimit.objects.get(pk=ocl.pk)
     assert limit.max_visits == 5
     assert limit.opportunity_claim.end_date == end_date
@@ -369,7 +369,7 @@ def test_decrease_budget_existing_users_for_opportunity(
     )
 
     assert opportunity.total_budget == initial_total_budget
-    assert opportunity.claimed_budget == budget_per_user
+    assert opportunity.claimed_budget() == budget_per_user
 
     url = reverse("opportunity:add_budget_existing_users", args=(opportunity.organization.slug, opportunity.pk))
     client.force_login(org_user_admin)
@@ -395,7 +395,7 @@ def test_decrease_budget_existing_users_for_opportunity(
 
     # Total budget should remain the same
     assert opportunity.total_budget == initial_total_budget
-    assert opportunity.claimed_budget == expected_claimed_budget
+    assert opportunity.claimed_budget() == expected_claimed_budget
     assert claim_limit.max_visits == max_visits_per_user - decrease_visits
 
 
