@@ -373,16 +373,20 @@ that file for you; commit it with the migration. When two branches each add a mi
 that file, so the second branch gets a merge conflict instead of merging cleanly and leaving `main` with two leaf
 migrations.
 
-When rebasing your branch on `main`, or merging `main` into it, stops on a conflict in `max_migration.txt`:
+To bring your branch up to date when `main` has a new migration in the same app:
 
 ```bash
 ./manage.py migrate <app> <your-migration's-parent>  # only if your migration is applied to your local database
+git fetch origin && git rebase origin/main           # or `git merge`; stops on a conflict in max_migration.txt
 ./manage.py rebase_migration <app>                   # renumbers your migration to follow main's and fixes the file
 git add commcare_connect/<app>/migrations/
 git rebase --continue                                # or `git commit` for a merge
 ```
 
-`rebase_migration` refuses to move a migration your local database has applied, which is why you reverse it first.
+Reverse your migration before you start. Once the rebase has stopped, both migrations are on disk, so `migrate` refuses
+to run, and `rebase_migration` refuses to move a migration your local database has applied. If you are already stuck
+there, run `git rebase --abort` (or `git merge --abort`) and start again from the first step.
+
 A rebase replays your commits one at a time, so a branch with several migrations in one app stops once per
 migration; run `rebase_migration` at each stop. If one commit adds several migrations to the same app, or you are
 merging and your branch has several, move them by hand: rename each file, point its `dependencies` at the migration
