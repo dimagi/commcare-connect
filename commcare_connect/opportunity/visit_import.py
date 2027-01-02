@@ -19,6 +19,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from tablib import Dataset
 from tablib.exceptions import TablibException
 
+from commcare_connect.microplanning.services import update_work_area_statuses
 from commcare_connect.opportunity.models import (
     CompletedWorkStatus,
     ExchangeRate,
@@ -169,6 +170,7 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
     locked_visits = set()
     seen_visits = set()
     user_ids = set()
+    approved_work_area_ids = set()
     approved_count = 0
     rejected_count = 0
     with transaction.atomic():
@@ -215,6 +217,11 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
             UserVisit.objects.bulk_update(
                 to_update, fields=["status", "reason", "review_created_on", "justification", "status_modified_date"]
             )
+            approved_work_area_ids.update(
+                visit.work_area_id
+                for visit in to_update
+                if visit.work_area_id and visit.status == VisitValidationStatus.approved
+            )
             missing_visits |= set(visit_batch) - seen_visits
 
         # Raised after every batch, so the message names all of them; the transaction undoes the writes.
@@ -222,6 +229,9 @@ def bulk_update_visit_status(opportunity_id: int, headers: list[str], rows: list
             raise ImportException(get_missing_justification_message(missing_justifications))
         if missing_reasons:
             raise ImportException(get_missing_reason_message(missing_reasons))
+
+        # Last, because the areas stay locked until commit and form submissions for them wait.
+        update_work_area_statuses(opportunity, approved_work_area_ids)
     bulk_update_payment_accrued.delay(opportunity.id, list(user_ids))
     return VisitImportStatus(seen_visits, missing_visits, locked_visits, approved_count, rejected_count)
 

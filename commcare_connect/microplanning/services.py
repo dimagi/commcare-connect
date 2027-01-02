@@ -115,6 +115,19 @@ def assign_work_areas_and_sync_to_hq(opportunity, work_areas, user):
     return {"assigned_ids": assigned_ids, "failed_ids": failed_ids}
 
 
+def update_work_area_statuses(opportunity, work_area_ids):
+    """Recalculate the areas' statuses from their visits. Call it inside a transaction: the areas are locked until
+    it commits, so a concurrent change such as an exclusion isn't overwritten."""
+    work_areas = (
+        WorkArea.objects.filter(opportunity=opportunity, pk__in=work_area_ids)
+        .select_related("opportunity_access__user")
+        .select_for_update(of=("self",))
+        .order_by("pk")
+    )
+    for work_area in work_areas:
+        work_area.update_status()
+
+
 def set_microplanning(opportunity, enabled: bool, user):
     """Turn microplanning on or off for the opportunity itself (see `microplanning_enabled`). Raises
     `Flag.DoesNotExist` when turning it on if the microplanning flag hasn't been created on this server."""

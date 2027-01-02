@@ -14,6 +14,8 @@ from django.utils.timezone import now
 from tablib import Dataset
 
 from commcare_connect.conftest import MobileUserFactory
+from commcare_connect.microplanning.models import WorkAreaStatus
+from commcare_connect.microplanning.tests.factories import WorkAreaFactory
 from commcare_connect.opportunity.models import (
     CompletedWork,
     CompletedWorkStatus,
@@ -99,6 +101,40 @@ class TestBulkUpdateVisitStatus:
         visit.refresh_from_db()
         assert visit.status == VisitValidationStatus.approved.value
         assert visit.status_modified_date == initial_status_modified_date
+
+    @pytest.mark.parametrize(
+        "imported_statuses, expected_status",
+        [
+            (["approved"], WorkAreaStatus.VISITED),
+            (["approved", "approved"], WorkAreaStatus.EXPECTED_VISIT_REACHED),
+            (["rejected", "rejected"], WorkAreaStatus.NOT_VISITED),
+        ],
+    )
+    def test_only_approvals_update_work_area_status(
+        self, opportunity, mobile_user, imported_statuses, expected_status
+    ):
+        access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
+        work_area = WorkAreaFactory(
+            opportunity=opportunity,
+            opportunity_access=access,
+            status=WorkAreaStatus.NOT_VISITED,
+            expected_visit_count=2,
+        )
+        visits = UserVisitFactory.create_batch(
+            2,
+            opportunity=opportunity,
+            status=VisitValidationStatus.pending,
+            flagged=False,
+            user=mobile_user,
+            opportunity_access=access,
+            work_area=work_area,
+        )
+        rows = [[visit.xform_id, status, "reason"] for visit, status in zip(visits, imported_statuses)]
+
+        bulk_update_visit_status(opportunity.pk, ["visit id", "status", "rejected reason"], rows)
+
+        work_area.refresh_from_db()
+        assert work_area.status == expected_status
 
 
 @pytest.mark.django_db
