@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import datetime
 import logging
+from dataclasses import dataclass
 from operator import attrgetter
 from uuid import uuid4
 
+import pghistory
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils.timezone import now
+from django.utils.translation import gettext_lazy as _
 
 from commcare_connect.opportunity.models.commcare_app import CommCareApp
 from commcare_connect.opportunity.models.opportunity import Opportunity
@@ -44,6 +47,10 @@ class PaymentUnit(models.Model):
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
 
+    # Not a field: recorded as the creator of a new unit's Initial Pay Rate. Create paths that know the user set it
+    # before saving; factories and seed commands leave it as SYSTEM_USER.
+    pay_rate_created_by = SYSTEM_USER
+
     def __str__(self):
         return self.name
 
@@ -59,8 +66,8 @@ class PaymentUnit(models.Model):
                     flw_amount=self.amount,
                     org_amount=self.org_amount,
                     effective_from=now().date(),
-                    created_by=SYSTEM_USER,
-                    modified_by=SYSTEM_USER,
+                    created_by=self.pay_rate_created_by,
+                    modified_by=self.pay_rate_created_by,
                 )
             else:
                 self._sync_active_pay_rate()
@@ -81,6 +88,14 @@ class PaymentUnit(models.Model):
     def current_pay_rate(self):
         """The Active Pay Rate: what workers are paid today."""
         return self.pay_rate_on(now().date())
+
+    @property
+    def initial_pay_rate(self):
+        rates = [rate for rate in self.pay_rates.all() if rate.cancelled_on is None]
+        return min(rates, key=attrgetter("effective_from"), default=None)
+
+    def pay_rate_history(self) -> list[PaymentUnitRate]:
+        return sorted(self.pay_rates.all(), key=attrgetter("effective_from", "pk"), reverse=True)
 
     @property
     def current_flw_amount(self):
@@ -136,6 +151,32 @@ class PaymentUnit(models.Model):
         )
 
 
+class PayRateStatus(models.TextChoices):
+    SCHEDULED = "scheduled", _("Scheduled")
+    ACTIVE = "active", _("Active")
+    ENDED = "ended", _("Ended")
+    INITIAL = "initial", _("Initial Rate")
+    CANCELLED = "cancelled", _("Cancelled")
+
+
+@dataclass(frozen=True)
+class PayRateEdit:
+    # old_flw_amount and old_org_amount are None when the rate has no earlier event
+    old_flw_amount: int | None
+    old_org_amount: int | None
+    new_flw_amount: int
+    new_org_amount: int
+    edited_by: str
+    edited_on: datetime.datetime
+
+
+@pghistory.track(
+    pghistory.InsertEvent(),
+    pghistory.UpdateEvent(),
+    fields=["flw_amount", "org_amount"],
+    model_name="PaymentUnitRateEvent",
+    obj_field=pghistory.ObjForeignKey(related_name="amount_events"),
+)
 class PaymentUnitRate(BaseModel):
     """One pay rate in a payment unit's pay rate history. Rows are never deleted, except with their opportunity."""
 
@@ -156,6 +197,36 @@ class PaymentUnitRate(BaseModel):
                 condition=Q(cancelled_on__isnull=True),
                 name="unique_live_pay_rate_per_date",
             ),
+        ]
+
+    @property
+    def status(self) -> PayRateStatus:
+        if self.cancelled_on:
+            return PayRateStatus.CANCELLED
+        if self.effective_from > now().date():
+            return PayRateStatus.SCHEDULED
+        if self == self.payment_unit.current_pay_rate:
+            return PayRateStatus.ACTIVE
+        # The unit's first rate, once a later one has replaced it
+        if self == self.payment_unit.initial_pay_rate:
+            return PayRateStatus.INITIAL
+        return PayRateStatus.ENDED
+
+    def amount_edits(self) -> list[PayRateEdit]:
+        """Changes to its amounts, oldest first."""
+        events = sorted(self.amount_events.all(), key=attrgetter("pgh_id"))
+        return [
+            PayRateEdit(
+                old_flw_amount=before.flw_amount if before else None,
+                old_org_amount=before.org_amount if before else None,
+                new_flw_amount=event.flw_amount,
+                new_org_amount=event.org_amount,
+                edited_by=event.pgh_context.metadata.get("user_email", "") if event.pgh_context else "",
+                edited_on=event.pgh_created_at,
+            )
+            # Pair each event with the one before it; None stands in before the first event
+            for before, event in zip([None, *events], events)
+            if event.pgh_label == "update"
         ]
 
 

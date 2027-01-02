@@ -7,5 +7,7 @@
 {% block content %}
   <div class="container md:max-w-screen-lg mx-auto flex flex-col gap-6">
     {% include "components/partial_form.html" %}
+    {% block after_form %}
+    {% endblock after_form %}
   </div>
 {% endblock content %}
