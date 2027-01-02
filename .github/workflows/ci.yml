@@ -101,5 +101,12 @@ jobs:
       - name: Install Dependencies
         run: uv sync --frozen
 
+      # Includes django-linear-migrations' check: one leaf migration per app, matching max_migration.txt.
+      # Model changes without a migration are caught by utils/tests/test_migrations.py.
+      - name: Run Django checks
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
+        run: uv run python manage.py check
+
       - name: Test with pytest
         run: uv run pytest -n auto

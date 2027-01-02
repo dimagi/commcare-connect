@@ -58,6 +58,9 @@ INSTALLED_APPS += ["commcare_connect.deid"]
 # builds local data by driving the real app code; see commcare_connect/simulation/README.md
 INSTALLED_APPS += ["commcare_connect.simulation"]
 
+# keeps one migration leaf per app; its makemigrations replaces Django's. See "Migrations" in README.md
+INSTALLED_APPS += ["django_linear_migrations"]
+
 DATABASES["default"]["ENGINE"] = "django.contrib.gis.db.backends.postgis"  # noqa: F405
 
 # Set the paths to the GDAL and GEOS libraries if we're on a Mac

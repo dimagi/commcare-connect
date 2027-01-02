@@ -365,6 +365,36 @@ celery -A config.celery_app worker -B -l info
 `inv celery` runs that last command for you. Pass `--no-beat` to leave out the beat scheduler, or
 `--loglevel debug` for more output.
 
+### Migrations
+
+Each app's migrations form a single chain. [django-linear-migrations](https://github.com/adamchainz/django-linear-migrations)
+keeps the name of the app's latest migration in `<app>/migrations/max_migration.txt`, and `makemigrations` updates
+that file for you; commit it with the migration. When two branches each add a migration to the same app, both change
+that file, so the second branch gets a merge conflict instead of merging cleanly and leaving `main` with two leaf
+migrations.
+
+To bring your branch up to date when `main` has a new migration in the same app:
+
+```bash
+./manage.py migrate <app> <your-migration's-parent>  # only if your migration is applied to your local database
+git fetch origin && git rebase origin/main           # or `git merge`; stops on a conflict in max_migration.txt
+./manage.py rebase_migration <app>                   # renumbers your migration to follow main's and fixes the file
+git add commcare_connect/<app>/migrations/
+git rebase --continue                                # or `git commit` for a merge
+```
+
+Reverse your migration before you start. Once the rebase has stopped, both migrations are on disk, so `migrate` refuses
+to run, and `rebase_migration` refuses to move a migration your local database has applied. If you are already stuck
+there, run `git rebase --abort` (or `git merge --abort`) and start again from the first step.
+
+A rebase replays your commits one at a time, so a branch with several migrations in one app stops once per
+migration; run `rebase_migration` at each stop. If one commit adds several migrations to the same app, or you are
+merging and your branch has several, move them by hand: rename each file, point its `dependencies` at the migration
+before it, and put the last one's name in `max_migration.txt`.
+
+`./manage.py check` fails on a missing or stale `max_migration.txt` and on two leaf migrations. `runserver` and CI
+run it too. The app is installed under the local and test settings only.
+
 ### Tests
 
 Run the test suite:
