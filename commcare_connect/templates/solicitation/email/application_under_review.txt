@@ -1,0 +1,6 @@
+{% extends "email/base.txt" %}
+{% block content %}Hi {{ application.submitter_name }},
+
+{{ solicitation.organization.name }} has started reviewing {{ application.organization.name }}'s application to "{{ solicitation.title }}". We'll email you when there is a decision.
+
+For questions, contact {{ solicitation.contact_email }}.{% endblock %}
