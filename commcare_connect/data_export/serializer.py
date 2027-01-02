@@ -111,9 +111,11 @@ class OpportunityAccessCheckSerializer(serializers.Serializer):
 
 
 class OrganizationDataExportSerializer(serializers.ModelSerializer):
+    role = serializers.CharField(read_only=True, help_text="The requesting user's role: admin, member or viewer.")
+
     class Meta:
         model = Organization
-        fields = ["id", "slug", "name", "funder"]
+        fields = ["id", "slug", "name", "funder", "role"]
 
 
 class ProgramDataExportSerializer(serializers.ModelSerializer):
