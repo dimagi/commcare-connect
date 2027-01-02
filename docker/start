@@ -15,4 +15,9 @@ else
   GUNICORN_WORKERS=10
 fi
 
-exec gunicorn config.wsgi --bind 0.0.0.0:8000 --chdir=/app --timeout "$GUNICORN_TIMEOUT" -w "$GUNICORN_WORKERS"
+# How long requests get to finish once the container is told to stop. Keep it below stop_wait_time in
+# deploy/config/deploy.yml, after which Docker kills the container.
+GUNICORN_GRACEFUL_TIMEOUT=50
+
+exec gunicorn config.wsgi --bind 0.0.0.0:8000 --chdir=/app --timeout "$GUNICORN_TIMEOUT" \
+  --graceful-timeout "$GUNICORN_GRACEFUL_TIMEOUT" -w "$GUNICORN_WORKERS"

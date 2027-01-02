@@ -8,6 +8,10 @@ healthcheck:
   max_attempts: 20
   interval: 20s
 
+# Seconds an old container gets to finish its requests or Celery tasks before Docker kills it. Without this, Docker
+# allows 10. Keep it above GUNICORN_GRACEFUL_TIMEOUT in docker/start.
+stop_wait_time: 60
+
 ssh:
   user: connect
   proxy_command: "aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters 'portNumber=%p'"
