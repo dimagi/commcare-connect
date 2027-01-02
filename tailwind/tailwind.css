@@ -1040,11 +1040,13 @@
   display: none; /* https://github.com/django-crispy-forms/crispy-tailwind/issues/124 */
 }
 
-/* Readonly fields look disabled too, but unlike disabled fields they are still submitted. */
+/* Readonly fields look disabled too, but unlike disabled fields they are still submitted. A picker's
+   input (.picker-input, see static/js/flatpickr.js) is readonly only so the value is picked rather
+   than typed: it must stay clickable to open the picker. */
 select:disabled,
-.textinput:is(:disabled, [readonly]),
-.numberinput:is(:disabled, [readonly]),
-.dateinput:is(:disabled, [readonly]),
+.textinput:is(:disabled, [readonly]:not(.picker-input)),
+.numberinput:is(:disabled, [readonly]:not(.picker-input)),
+.dateinput:is(:disabled, [readonly]:not(.picker-input)),
 .textarea:is(:disabled, [readonly]) {
   @apply pointer-events-none opacity-50;
   @apply bg-gray-200;
