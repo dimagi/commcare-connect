@@ -198,7 +198,6 @@ class TestAutomaticVerificationBackendGuards:
             ("opportunity:reject_visits", {"visit_ids[]": [], "reason": "x"}),
             ("opportunity:user_visit_review", {"review_status": "agree"}),
             ("opportunity:visit_import", {}),
-            ("opportunity:review_visit_import", {}),
             ("opportunity:review_visit_export", {}),
         ],
     )
@@ -210,13 +209,27 @@ class TestAutomaticVerificationBackendGuards:
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert response["HX-Trigger"] == "reload_table"
 
+    def test_review_import_returns_403(
+        self, client, pm_opportunity, program_manager_org, program_manager_org_user_admin
+    ):
+        pm_opportunity.automatic_visit_verification = True
+        pm_opportunity.save()
+        client.force_login(program_manager_org_user_admin)
+        url = reverse(
+            "opportunity:review_visit_import", args=(program_manager_org.slug, pm_opportunity.opportunity_id)
+        )
+        response = client.post(url)
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert response["HX-Trigger"] == "reload_table"
+
 
 @pytest.mark.django_db
 class TestReviewVisitImportRequirePost:
-    def test_get_is_rejected(self, client, organization, org_user_member):
-        opp = OpportunityFactory(organization=organization, automatic_visit_verification=False)
-        client.force_login(org_user_member)
-        url = reverse("opportunity:review_visit_import", args=(organization.slug, opp.opportunity_id))
+    def test_get_is_rejected(self, client, pm_opportunity, program_manager_org, program_manager_org_user_admin):
+        client.force_login(program_manager_org_user_admin)
+        url = reverse(
+            "opportunity:review_visit_import", args=(program_manager_org.slug, pm_opportunity.opportunity_id)
+        )
         response = client.get(url)
         assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
 
