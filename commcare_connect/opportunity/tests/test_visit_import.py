@@ -102,12 +102,22 @@ class TestBulkUpdateVisitStatus:
         assert visit.status == VisitValidationStatus.approved.value
         assert visit.status_modified_date == initial_status_modified_date
 
-    def test_approval_updates_work_area_status(self, opportunity, mobile_user):
+    @pytest.mark.parametrize(
+        "imported_statuses, expected_status",
+        [
+            (["approved"], WorkAreaStatus.VISITED),
+            (["approved", "approved"], WorkAreaStatus.EXPECTED_VISIT_REACHED),
+            (["rejected", "rejected"], WorkAreaStatus.NOT_VISITED),
+        ],
+    )
+    def test_only_approvals_update_work_area_status(
+        self, opportunity, mobile_user, imported_statuses, expected_status
+    ):
         access = OpportunityAccess.objects.get(user=mobile_user, opportunity=opportunity)
         work_area = WorkAreaFactory(
             opportunity=opportunity,
             opportunity_access=access,
-            status=WorkAreaStatus.VISITED,
+            status=WorkAreaStatus.NOT_VISITED,
             expected_visit_count=2,
         )
         visits = UserVisitFactory.create_batch(
@@ -119,15 +129,12 @@ class TestBulkUpdateVisitStatus:
             opportunity_access=access,
             work_area=work_area,
         )
-        headers = ["visit id", "status", "rejected reason"]
+        rows = [[visit.xform_id, status, "reason"] for visit, status in zip(visits, imported_statuses)]
 
-        bulk_update_visit_status(opportunity.pk, headers, [[visits[0].xform_id, "approved", ""]])
-        work_area.refresh_from_db()
-        assert work_area.status == WorkAreaStatus.VISITED
+        bulk_update_visit_status(opportunity.pk, ["visit id", "status", "rejected reason"], rows)
 
-        bulk_update_visit_status(opportunity.pk, headers, [[visits[1].xform_id, "approved", ""]])
         work_area.refresh_from_db()
-        assert work_area.status == WorkAreaStatus.EXPECTED_VISIT_REACHED
+        assert work_area.status == expected_status
 
 
 @pytest.mark.django_db
