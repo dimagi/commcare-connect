@@ -46,6 +46,7 @@ In particular consider how existing data may be impacted by this change.
     Does it need a config value set, a management command run, a feature flag
     created, a migration applied out of band, or a coordinated release with
     another service?
+    If it adds a migration, check it against docs/migrations.md.
 -->
 
 - [ ] This PR can be deployed: any required configuration, commands, or other manual steps required before this PR can be deployed are done.

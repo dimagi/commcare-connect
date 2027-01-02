@@ -236,7 +236,7 @@ two listed branches) above the branches it contains. Options: `--branch <name>`,
 ### Migration conflicts on staging
 
 Two listed branches that add a migration to the same app conflict on that app's `max_migration.txt` (see
-[Migrations](https://github.com/dimagi/commcare-connect/blob/main/README.md#migrations)). Resolve it in a
+[Migrations](https://github.com/dimagi/commcare-connect/blob/main/docs/migrations.md)). Resolve it in a
 compatibility branch that keeps both migrations and joins them with a merge migration:
 
 ```bash
