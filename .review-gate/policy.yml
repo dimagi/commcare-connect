@@ -1,0 +1,66 @@
+# Review gate policy: which pull requests need a human reviewer.
+#
+# Read by scripts/review_gate.py, always from the PR's base commit, so a PR can't loosen its own
+# rules. Any reason found below means a human reviews the PR; no reasons means automated review
+# only. GitHub decides *when* the gate runs: see .github/workflows/review-gate.yml.
+#
+# Each verdict covers one commit. Every push re-runs the gate against the whole diff from the
+# merge base, and the new verdict replaces the old one.
+version: 1
+
+# shadow: post and log the verdict, never block. enforce: the job fails when a human is needed,
+# so the "Review gate" check can be made required.
+mode: shadow
+
+# Any check that errors adds a reason, so the PR goes to a human.
+fail_closed: true
+
+triggers:
+  persistence:
+    paths:
+      - 'commcare_connect/**/migrations/*.py'
+      - 'commcare_connect/**/models.py'
+      - 'commcare_connect/**/models/*.py'
+    checks:
+      - migration_operations # RunPython / RunSQL / RemoveField / DeleteModel in a changed migration
+      - makemigrations_check # a model changed without a migration
+
+  integrations: # data sent to or received from external systems
+    paths:
+      - 'commcare_connect/**/api/**'
+      - 'commcare_connect/**/serializers.py'
+      - 'commcare_connect/form_receiver/**'
+      - 'commcare_connect/commcarehq/**'
+      - 'commcare_connect/commcarehq_provider/**'
+      - 'commcare_connect/connect_id_client/**'
+      - 'commcare_connect/ocs_provider/**'
+      - 'commcare_connect/data_export/**'
+      - 'commcare_connect/jira_service_desk/**'
+      - 'commcare_connect/utils/commcarehq_api.py'
+      - 'commcare_connect/utils/ocs_api.py'
+      - 'config/api_router.py'
+    checks:
+      - openapi_diff # the generated API schema differs between base and head
+      - outbound_calls # a new or changed httpx/requests call
+
+  architecture:
+    checks:
+      - app_import_graph_diff # a Django app imports another app it never imported before
+
+  # Stopgap until behaviour stories exist: the files docs/core-flows.md lists as the start of
+  # each core flow. Retire a flow here once its behaviour stories and their tests exist.
+  protected_flows:
+    source: docs/core-flows.md
+    extra: {} # flow name -> list of globs, for flows the doc doesn't list
+
+  meta: # the gate guards itself
+    paths:
+      - '.review-gate/**'
+      - '.github/**'
+      - 'scripts/review_gate.py'
+      - 'CODEOWNERS'
+      - 'config/settings/**'
+
+shadow:
+  # Issue number that collects one comment per run. Logging is off while this is null.
+  log_issue: null
