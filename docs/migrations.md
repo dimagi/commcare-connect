@@ -65,7 +65,8 @@ A plain `AddIndex` blocks writes while it builds. On a large table such as `User
 For a check constraint, use `AddConstraintNotValid`, then `ValidateConstraint` in a later migration.
 
 For a unique constraint, build the index with `CREATE UNIQUE INDEX CONCURRENTLY`, then attach it with
-`ADD CONSTRAINT … UNIQUE USING INDEX` (`0104_*`). First make sure neither the existing rows nor the old code break it.
+`ADD CONSTRAINT … UNIQUE USING INDEX` (`0104_*`). This needs `atomic = False` too. First make sure neither the existing
+rows nor the old code break it.
 
 ### Backfill data
 
@@ -130,7 +131,7 @@ conflicts on staging" in [deploy/README.md](https://github.com/dimagi/commcare-c
 
 If staging has already run your migration and you then renumber it, staging sees a new migration. It runs it again and
 fails, for example with "column already exists", which blocks staging deploys for everyone. To repair it, run these on
-staging from the new image:
+staging [from the new image](#run-a-command-from-the-new-image):
 
 ```bash
 ./manage.py migrate_multi <app> <new-parent>             # apply main's migrations first
@@ -142,8 +143,8 @@ Only do this if you renumbered the migration without changing what it does.
 ## When a migration fails in a deploy
 
 The site is still running on the old release. Find the error in the deploy's log, then check what was applied to each
-database, because `migrate_multi` carries on with one when the other fails. Run these from the new image; the old one
-doesn't have the new migrations:
+database, because `migrate_multi` carries on with one when the other fails. Run these
+[from the new image](#run-a-command-from-the-new-image); the old one doesn't have the new migrations:
 
 ```bash
 ./manage.py showmigrations <app>
@@ -156,8 +157,9 @@ doesn't have the new migrations:
   itself has to change, reverse it on the database that has it first (`migrate <app> <parent> --database=<name>`).
 - **It has `atomic = False`:** it can stop halfway, so check which of its operations took effect.
 
-If a replicated table has a new column on the primary only, treat it as urgent. Replication can stop until the secondary
-has the column too, and the primary's disk fills with the changes it is holding back.
+If a replicated table has a column on the primary that the secondary lacks, treat it as urgent, whether it was added to
+one or dropped from the other. Replication can stop until the two match, and the primary's disk fills with the changes
+it is holding back.
 
 A failed `AddIndexConcurrently` leaves an invalid index behind, and the next attempt fails because the name is taken.
 List invalid indexes:
@@ -171,6 +173,16 @@ database that has it, and deploy again:
 
 ```sql
 DROP INDEX CONCURRENTLY IF EXISTS <index_name>;
+```
+
+### Run a command from the new image
+
+From `deploy/`, with the access a deploy needs, run the command the way the `pre-deploy` hook does. `<commit>` is the full
+SHA of the commit being deployed:
+
+```bash
+kamal app exec --primary --roles=web -d <staging|production> --version=<commit> \
+  "python manage.py showmigrations <app>"
 ```
 
 ## Before you ask for review
