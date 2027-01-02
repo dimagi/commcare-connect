@@ -7,9 +7,9 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django_tables2.export import TableExport
 
-from commcare_connect.organization.filters import ContactFilterSet
-from commcare_connect.organization.models import Contact, OrganizationInvite, UserOrganizationMembership
-from commcare_connect.organization.tables import ContactExportTable
+from commcare_connect.organization.filters import ContactFilterSet, OrganizationFilterSet
+from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
+from commcare_connect.organization.tables import ContactExportTable, OrganizationExportTable
 from commcare_connect.utils.celery import get_export_storage
 from commcare_connect.utils.tasks import send_mail_async
 from config import celery_app
@@ -70,9 +70,25 @@ def export_contacts(query_string, user_id, export_format):
     """
     contacts = Contact.objects.select_related("organization").order_by("name")
     filterset = ContactFilterSet(QueryDict(query_string), queryset=contacts)
-    content = TableExport(export_format, ContactExportTable(filterset.qs)).export()
+    return _save_export("contacts", ContactExportTable(filterset.qs), export_format)
+
+
+@celery_app.task()
+def export_organizations(query_string, user_id, export_format):
+    """Saves the organizations matching the listing filters in `query_string`, returning the file name.
+
+    `user_id` is read back from the task by the export status and download views, as for `export_contacts`.
+    """
+    organizations = Organization.objects.prefetch_related("countries", "primary_sectors").order_by("-date_created")
+    filterset = OrganizationFilterSet(QueryDict(query_string), queryset=organizations)
+    return _save_export("organizations", OrganizationExportTable(filterset.qs), export_format)
+
+
+def _save_export(name, table, export_format):
+    """Saves ``table`` as an ``export_format`` file whose name starts with ``name``, returning the file name."""
+    content = TableExport(export_format, table).export()
     if isinstance(content, str):
         # CSV comes back as text. Encoding it here keeps names with accents or other non-ASCII
         # characters intact, rather than leaving the encoding to the storage backend's default.
         content = content.encode()
-    return get_export_storage().save(f"contacts-{uuid.uuid4()}.{export_format}", ContentFile(content))
+    return get_export_storage().save(f"{name}-{uuid.uuid4()}.{export_format}", ContentFile(content))
