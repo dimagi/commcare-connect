@@ -54,6 +54,7 @@ from commcare_connect.organization.forms import (
     OrganizationInviteForm,
     SolicitationOrganizationForm,
 )
+from commcare_connect.organization.interventions import with_interventions
 from commcare_connect.organization.models import Contact, Organization, OrganizationInvite, UserOrganizationMembership
 from commcare_connect.organization.tables import (
     ContactDirectoryTable,
@@ -424,7 +425,8 @@ class OrganizationListView(LLODirectoryListView):
     tab_url_name = "organization_directory:list"
 
     def get_queryset(self):
-        return Organization.objects.prefetch_related("countries", "primary_sectors").order_by("-date_created")
+        organizations = Organization.objects.prefetch_related("countries", "primary_sectors").order_by("-date_created")
+        return with_interventions(organizations)
 
 
 class ContactListView(LLODirectoryListView):

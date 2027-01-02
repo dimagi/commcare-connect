@@ -103,6 +103,13 @@ class OrganizationDirectoryTable(DirectoryTable):
     # Free text listing several regions, so it sorts no more meaningfully than countries.
     regions = columns.Column(verbose_name=_("Regions"), attrs=WRAPPING_COLUMN_ATTRS, orderable=False)
     primary_sectors = columns.ManyToManyColumn(verbose_name=_("Primary Sectors"), attrs=WRAPPING_COLUMN_ATTRS)
+    # Filled by `with_interventions`. Not sortable: it lists several values, like countries.
+    interventions = columns.Column(
+        verbose_name=_("Interventions"),
+        attrs=WRAPPING_COLUMN_ATTRS,
+        orderable=False,
+        empty_values=(None, []),
+    )
     # Team size is stored as a bracket ("11-50"), which doesn't sort meaningfully as text.
     team_size = columns.Column(verbose_name=_("Org Team Size"), orderable=False)
     flws_managed = columns.Column(verbose_name=_("FLWs Managed"))
@@ -116,9 +123,22 @@ class OrganizationDirectoryTable(DirectoryTable):
     class Meta:
         model = Organization
         fields = ("name", "status", "countries", "regions", "primary_sectors", "team_size", "flws_managed")
-        sequence = (*fields, "actions")
+        sequence = (
+            "name",
+            "status",
+            "countries",
+            "regions",
+            "primary_sectors",
+            "interventions",
+            "team_size",
+            "flws_managed",
+            "actions",
+        )
         default = "—"
         empty_text = _("No organizations found.")
+
+    def render_interventions(self, value):
+        return ", ".join(value)
 
     def order_flws_managed(self, queryset, is_descending):
         # Organizations that haven't said how many FLWs they manage sort last.

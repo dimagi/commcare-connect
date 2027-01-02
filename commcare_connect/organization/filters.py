@@ -5,7 +5,8 @@ from django import forms
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
-from commcare_connect.opportunity.models import Country
+from commcare_connect.opportunity.models import Country, DeliveryType
+from commcare_connect.organization.interventions import delivered_any
 from commcare_connect.organization.models import Organization, OrganizationStatus, PrimarySector
 from commcare_connect.solicitation.models import Solicitation
 from commcare_connect.utils.filters import CSRFExemptForm
@@ -72,6 +73,12 @@ class OrganizationFilterSet(DirectoryFilterSet):
         label=_("Sectors"),
         widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("All Sectors")}),
     )
+    interventions = django_filters.ModelMultipleChoiceFilter(
+        queryset=DeliveryType.objects.order_by("name"),
+        method="filter_by_interventions",
+        label=_("Interventions"),
+        widget=forms.SelectMultiple(attrs={"data-tomselect": "1", "placeholder": _("All Interventions")}),
+    )
     status = django_filters.MultipleChoiceFilter(
         choices=OrganizationStatus.choices,
         label=_("Status"),
@@ -89,6 +96,9 @@ class OrganizationFilterSet(DirectoryFilterSet):
             | Q(countries__name__icontains=value)
             | Q(primary_sectors__name__icontains=value)
         ).distinct()
+
+    def filter_by_interventions(self, queryset, name, value):
+        return queryset.filter(delivered_any(value)) if value else queryset
 
 
 class ContactFilterSet(DirectoryFilterSet):
