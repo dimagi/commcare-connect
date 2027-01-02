@@ -9,13 +9,13 @@ Each deploy runs `migrate_multi` once, from the Kamal `pre-deploy` hook (`deploy
 - A `NOT NULL` column added without a DB-level default. Django's `AddField` drops the default afterwards, and the running release's inserts omit the column. Add it `null=True` or keep a DB default
 - A column or table removed, or renamed, in the same deploy as the code that stopped using it. The old release still selects it; this needs two deploys
 - A new unique constraint on a column the old code still writes duplicates into
-- A `UUIDField(default=uuid4, unique=True)` added to an existing table in one `AddField`. Django evaluates the default once, so every existing row gets the same value and the unique index fails. Add it nullable, fill it with `RunPython`, then make it unique (see `opportunity/migrations/0098_*` and `0099_*`)
+- A `UUIDField(default=uuid4, unique=True)` added to an existing table in one `AddField`. Django evaluates the default once, so every existing row gets the same value and the unique index fails. Add it nullable, fill it with `RunPython`, then make it unique (see `opportunity/migrations/0093_*`, `0094_*`, `0098_*`, `0099_*` and `0102_*`)
 
 #### Secondary Database
 
 `migrate_multi` applies every migration to the primary and, when configured, to a secondary database that receives its rows through logical replication.
 
-- A `RunPython` or `RunSQL` that writes rows without `hints={"run_on_secondary": False}`. On the secondary the rows arrive through replication, so writing them there as well duplicates or conflicts with them. Schema-only operations need no hint
+- A `RunPython` or `RunSQL` that writes rows without `hints={"run_on_secondary": False}`. The operation runs once per database. The router sends every ORM write to the primary, so a `RunPython` repeats its writes there; a `RunSQL` writes to the secondary, where it conflicts with the replicated rows. Schema-only operations need no hint
 
 #### RunPython
 
