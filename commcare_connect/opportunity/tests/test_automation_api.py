@@ -437,6 +437,9 @@ class TestFullPipeline:
         hq_server = HQServerFactory()
         hq_api_key = HQApiKeyFactory(user=program_manager_org_user_admin, hq_server=hq_server)
         api_client.force_authenticate(program_manager_org_user_admin)
+        # Dates around today, so the opportunity hasn't ended when the flow activates it.
+        start_date = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        end_date = (datetime.date.today() + datetime.timedelta(days=180)).isoformat()
 
         # Step 1: Create program
         response = api_client.post(
@@ -449,8 +452,8 @@ class TestFullPipeline:
                 "budget": 500000,
                 "currency": "USD",
                 "country": "United States of America",
-                "start_date": "2026-05-01",
-                "end_date": "2026-12-31",
+                "start_date": start_date,
+                "end_date": end_date,
             },
             format="json",
         )
@@ -478,8 +481,8 @@ class TestFullPipeline:
                 "description": "Test opportunity",
                 "short_description": "Short",
                 "organization": organization.slug,
-                "start_date": "2026-05-01",
-                "end_date": "2026-12-31",
+                "start_date": start_date,
+                "end_date": end_date,
                 "total_budget": 100000,
                 "learn_app": {
                     "hq_server_url": hq_server.url,
